@@ -70,3 +70,5 @@ Testing/
 # Visual Studio
 .vs/
 *.user
+/Bin/
+/Obj/

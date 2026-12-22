@@ -7,6 +7,12 @@
     <Filter Include="Doc">
       <UniqueIdentifier>{3944420b-d0a0-4661-96b3-e71fb9a6a1cb}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Hlp">
+      <UniqueIdentifier>{626f280a-0867-4b0a-8963-2edd24edb2f6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Res">
+      <UniqueIdentifier>{93e4fc54-8103-40b8-9caa-956f1dc4f353}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Src\main.cpp">
@@ -17,5 +23,13 @@
     <None Include="Doc\README.md">
       <Filter>Doc</Filter>
     </None>
+    <None Include="Hlp\README.md">
+      <Filter>Hlp</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Res\CbprojEditor.rc">
+      <Filter>Res</Filter>
+    </ResourceCompile>
   </ItemGroup>
 </Project>
