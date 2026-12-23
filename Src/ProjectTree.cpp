@@ -121,11 +121,14 @@ void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
 HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool active)
 {
     if (!project.error.empty()) {
-        return AddItem(parent, project.name, Icon::ProjectError, project.path.wstring() + L"\r\n" + project.error,
-                   &project.sections, active);
+        const HTREEITEM item = AddItem(parent, project.name, Icon::ProjectError,
+                                       project.path.wstring() + L"\r\n" + project.error, &project.sections, active);
+        nodes_.back().file = &project.path.native();
+        return item;
     }
 
     const HTREEITEM root = AddItem(parent, project.name, Icon::Project, project.path.wstring(), &project.sections, active);
+    nodes_.back().file    = &project.path.native();
     nodes_.back().pending = &project;
     TVITEMW button{}; // to expand it, although there are no children yet
     button.mask      = TVIF_CHILDREN;
@@ -197,6 +200,7 @@ void ProjectTree::Show(ProjectGroup group)
         return;
     }
     const HTREEITEM root = AddItem(TVI_ROOT, content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
+    nodes_.back().file = &content_.path.native(); // empty for a temporary group
     HTREEITEM active = root;
     for (size_t i = 0; i < content_.projects.size(); ++i) {
         const HTREEITEM item = AddProject(root, content_.projects[i], i == content_.active);

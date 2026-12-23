@@ -28,8 +28,8 @@ public:
     const ProjectGroup& Content() const { return content_; }
     /// The properties of the selected node; empty if none is selected.
     const std::vector<PropertySection>& SelectedSections() const;
-    /// The path of the selected node if it is a source file or an option set, otherwise empty. It may
-    /// contain MSBuild macros.
+    /// The path of the selected node if it stands for a file, otherwise empty. It may contain
+    /// MSBuild macros.
     const std::wstring& SelectedFile() const;
     /// True while Show() or Clear() runs; the selection changes on the way mean nothing.
     bool Updating() const { return updating_; }

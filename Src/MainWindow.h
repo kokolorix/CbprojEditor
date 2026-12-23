@@ -48,10 +48,11 @@ private:
     void SetStatus(const std::wstring& text);
     void UpdateState();
     void ShowSelection();
+    void ShowProperties(bool show);
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;
-    RECT FileSplitterRect() const;
+    RECT PropertiesSplitterRect() const;
     void StartDragging(POINT point);
     void Drag(POINT point);
 
@@ -59,7 +60,7 @@ private:
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
     ProjectTree tree_;
-    FileView file_; ///< Above the properties, while a file is selected.
+    FileView file_; ///< In the middle; empty while the selected node has no file.
     PropertyPanel properties_;
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading.
@@ -68,8 +69,9 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     int treeWidth_ = 320; ///< At 96 DPI, so it survives a change of monitor.
-    int propertiesHeight_ = 260; ///< Below a file; likewise at 96 DPI.
-    enum class Splitter { None, Tree, File };
+    int propertiesWidth_ = 400; ///< Likewise at 96 DPI.
+    bool showProperties_ = true;
+    enum class Splitter { None, Tree, Properties };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
 
