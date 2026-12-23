@@ -18,6 +18,8 @@ public:
 
     void Show(const std::vector<PropertySection>& sections);
     void SetFont(HFONT font, UINT dpi);
+    /// Takes over the colors of the theme.
+    void ApplyTheme();
     void Move(const RECT& area);
     void SetVisible(bool visible);
 

@@ -9,6 +9,7 @@
 
 #include "DfmLexer.h"
 #include "Project.h"
+#include "Theme.h"
 
 #pragma comment(lib, "imm32.lib")
 
@@ -21,116 +22,143 @@ extern const Lexilla::LexerModule lmXML;
 
 namespace {
 
-constexpr COLORREF kComment        = RGB(0, 128, 0);
-constexpr COLORREF kString         = RGB(165, 42, 42);
-constexpr COLORREF kNumber         = RGB(255, 0, 255);
-constexpr COLORREF kKeyword        = RGB(0, 0, 255);
-constexpr COLORREF kKey            = RGB(128, 0, 0);
-constexpr COLORREF kPreprocessor   = RGB(128, 128, 128);
-constexpr COLORREF kFunction       = RGB(43, 145, 175);
-constexpr COLORREF kTagBracket     = RGB(0, 0, 255);
-constexpr COLORREF kTagName        = RGB(128, 0, 0);
-constexpr COLORREF kAttributeName  = RGB(255, 0, 0);
-constexpr COLORREF kAttributeValue = RGB(0, 0, 255);
-constexpr COLORREF kEntity         = RGB(255, 0, 0);
-constexpr COLORREF kData           = RGB(128, 128, 128);
+enum class Token {
+    Comment,
+    String,
+    Number,
+    Keyword,
+    Key,
+    Preprocessor,
+    Function,
+    TagBracket,
+    TagName,
+    AttributeName,
+    AttributeValue,
+    Entity,
+    Data,
+};
 
-constexpr COLORREF kMarginBack        = RGB(245, 245, 245);
-constexpr COLORREF kLineNumber        = RGB(128, 128, 128);
-constexpr COLORREF kFoldFore          = RGB(255, 255, 255);
-constexpr COLORREF kFoldBack          = RGB(128, 128, 128);
-constexpr COLORREF kCaretLine         = RGB(232, 242, 254);
-constexpr COLORREF kInactiveSelection = RGB(200, 200, 200);
-constexpr COLORREF kBraceLight        = RGB(200, 230, 200);
-constexpr COLORREF kBraceBad          = RGB(220, 0, 0);
-constexpr COLORREF kWordMatch         = RGB(0, 160, 0);
+/// The colors of ClipWatch; the dark ones are those of "Dark+" in Visual Studio Code.
+COLORREF TokenColor(Token token)
+{
+    const bool dark = Theme::IsDark();
+    switch (token) {
+    case Token::Comment:
+        return dark ? RGB(106, 153, 85) : RGB(0, 128, 0);
+    case Token::String:
+        return dark ? RGB(206, 145, 120) : RGB(165, 42, 42);
+    case Token::Number:
+        return dark ? RGB(181, 206, 168) : RGB(255, 0, 255);
+    case Token::Keyword:
+        return dark ? RGB(86, 156, 214) : RGB(0, 0, 255);
+    case Token::Key:
+        return dark ? RGB(156, 220, 254) : RGB(128, 0, 0);
+    case Token::Preprocessor:
+        return dark ? RGB(155, 155, 155) : RGB(128, 128, 128);
+    case Token::Function:
+        return dark ? RGB(220, 220, 170) : RGB(43, 145, 175);
+    case Token::TagBracket:
+        return dark ? RGB(128, 128, 128) : RGB(0, 0, 255);
+    case Token::TagName:
+        return dark ? RGB(86, 156, 214) : RGB(128, 0, 0);
+    case Token::AttributeName:
+        return dark ? RGB(156, 220, 254) : RGB(255, 0, 0);
+    case Token::AttributeValue:
+        return dark ? RGB(206, 145, 120) : RGB(0, 0, 255);
+    case Token::Entity:
+        return dark ? RGB(215, 186, 125) : RGB(255, 0, 0);
+    case Token::Data:
+        return dark ? RGB(155, 155, 155) : RGB(128, 128, 128);
+    }
+    return Theme::Colors().text;
+}
 
-/// Lexer styles and their colors. Comments and strings are in italics.
-using StyleMap = std::initializer_list<std::pair<int, COLORREF>>;
+/// Lexer styles and what they stand for. Comments and strings are in italics.
+using StyleMap = std::initializer_list<std::pair<int, Token>>;
 
 const StyleMap kCppStyles{
-    {SCE_C_COMMENT, kComment},
-    {SCE_C_COMMENTLINE, kComment},
-    {SCE_C_COMMENTDOC, kComment},
-    {SCE_C_COMMENTLINEDOC, kComment},
-    {SCE_C_COMMENTDOCKEYWORD, kComment},
-    {SCE_C_COMMENTDOCKEYWORDERROR, kComment},
-    {SCE_C_PREPROCESSORCOMMENT, kComment},
-    {SCE_C_PREPROCESSORCOMMENTDOC, kComment},
-    {SCE_C_TASKMARKER, kComment},
-    {SCE_C_NUMBER, kNumber},
-    {SCE_C_UUID, kNumber},
-    {SCE_C_WORD, kKeyword},
-    {SCE_C_STRING, kString},
-    {SCE_C_CHARACTER, kString},
-    {SCE_C_STRINGEOL, kString},
-    {SCE_C_STRINGRAW, kString},
-    {SCE_C_USERLITERAL, kString},
-    {SCE_C_ESCAPESEQUENCE, kString},
-    {SCE_C_PREPROCESSOR, kPreprocessor},
+    {SCE_C_COMMENT, Token::Comment},
+    {SCE_C_COMMENTLINE, Token::Comment},
+    {SCE_C_COMMENTDOC, Token::Comment},
+    {SCE_C_COMMENTLINEDOC, Token::Comment},
+    {SCE_C_COMMENTDOCKEYWORD, Token::Comment},
+    {SCE_C_COMMENTDOCKEYWORDERROR, Token::Comment},
+    {SCE_C_PREPROCESSORCOMMENT, Token::Comment},
+    {SCE_C_PREPROCESSORCOMMENTDOC, Token::Comment},
+    {SCE_C_TASKMARKER, Token::Comment},
+    {SCE_C_NUMBER, Token::Number},
+    {SCE_C_UUID, Token::Number},
+    {SCE_C_WORD, Token::Keyword},
+    {SCE_C_STRING, Token::String},
+    {SCE_C_CHARACTER, Token::String},
+    {SCE_C_STRINGEOL, Token::String},
+    {SCE_C_STRINGRAW, Token::String},
+    {SCE_C_USERLITERAL, Token::String},
+    {SCE_C_ESCAPESEQUENCE, Token::String},
+    {SCE_C_PREPROCESSOR, Token::Preprocessor},
 };
 
 const StyleMap kPascalStyles{
-    {SCE_PAS_COMMENT, kComment},
-    {SCE_PAS_COMMENT2, kComment},
-    {SCE_PAS_COMMENTLINE, kComment},
-    {SCE_PAS_PREPROCESSOR, kPreprocessor},
-    {SCE_PAS_PREPROCESSOR2, kPreprocessor},
-    {SCE_PAS_NUMBER, kNumber},
-    {SCE_PAS_HEXNUMBER, kNumber},
-    {SCE_PAS_WORD, kKeyword},
-    {SCE_PAS_STRING, kString},
-    {SCE_PAS_STRINGEOL, kString},
-    {SCE_PAS_CHARACTER, kString},
-    {SCE_PAS_MULTILINESTRING, kString},
+    {SCE_PAS_COMMENT, Token::Comment},
+    {SCE_PAS_COMMENT2, Token::Comment},
+    {SCE_PAS_COMMENTLINE, Token::Comment},
+    {SCE_PAS_PREPROCESSOR, Token::Preprocessor},
+    {SCE_PAS_PREPROCESSOR2, Token::Preprocessor},
+    {SCE_PAS_NUMBER, Token::Number},
+    {SCE_PAS_HEXNUMBER, Token::Number},
+    {SCE_PAS_WORD, Token::Keyword},
+    {SCE_PAS_STRING, Token::String},
+    {SCE_PAS_STRINGEOL, Token::String},
+    {SCE_PAS_CHARACTER, Token::String},
+    {SCE_PAS_MULTILINESTRING, Token::String},
 };
 
 const StyleMap kFormStyles{
-    {SCE_DFM_KEYWORD, kKeyword},
-    {SCE_DFM_NAME, kTagName},
-    {SCE_DFM_CLASS, kFunction},
-    {SCE_DFM_PROPERTY, kKey},
-    {SCE_DFM_STRING, kString},
-    {SCE_DFM_CHARACTER, kString},
-    {SCE_DFM_NUMBER, kNumber},
-    {SCE_DFM_BINARY, kData},
+    {SCE_DFM_KEYWORD, Token::Keyword},
+    {SCE_DFM_NAME, Token::TagName},
+    {SCE_DFM_CLASS, Token::Function},
+    {SCE_DFM_PROPERTY, Token::Key},
+    {SCE_DFM_STRING, Token::String},
+    {SCE_DFM_CHARACTER, Token::String},
+    {SCE_DFM_NUMBER, Token::Number},
+    {SCE_DFM_BINARY, Token::Data},
 };
 
 const StyleMap kXmlStyles{
-    {SCE_H_TAG, kTagName},
-    {SCE_H_TAGUNKNOWN, kTagName},
-    {SCE_H_TAGEND, kTagName},
-    {SCE_H_ATTRIBUTE, kAttributeName},
-    {SCE_H_ATTRIBUTEUNKNOWN, kAttributeName},
-    {SCE_H_NUMBER, kAttributeValue},
-    {SCE_H_DOUBLESTRING, kAttributeValue},
-    {SCE_H_SINGLESTRING, kAttributeValue},
-    {SCE_H_VALUE, kAttributeValue},
-    {SCE_H_COMMENT, kComment},
-    {SCE_H_ENTITY, kEntity},
-    {SCE_H_XMLSTART, kTagBracket},
-    {SCE_H_XMLEND, kTagBracket},
-    {SCE_H_QUESTION, kTagBracket},
-    {SCE_H_CDATA, kData},
-    {SCE_H_SGML_DEFAULT, kTagBracket},
-    {SCE_H_SGML_COMMAND, kTagName},
-    {SCE_H_SGML_COMMENT, kComment},
+    {SCE_H_TAG, Token::TagName},
+    {SCE_H_TAGUNKNOWN, Token::TagName},
+    {SCE_H_TAGEND, Token::TagName},
+    {SCE_H_ATTRIBUTE, Token::AttributeName},
+    {SCE_H_ATTRIBUTEUNKNOWN, Token::AttributeName},
+    {SCE_H_NUMBER, Token::AttributeValue},
+    {SCE_H_DOUBLESTRING, Token::AttributeValue},
+    {SCE_H_SINGLESTRING, Token::AttributeValue},
+    {SCE_H_VALUE, Token::AttributeValue},
+    {SCE_H_COMMENT, Token::Comment},
+    {SCE_H_ENTITY, Token::Entity},
+    {SCE_H_XMLSTART, Token::TagBracket},
+    {SCE_H_XMLEND, Token::TagBracket},
+    {SCE_H_QUESTION, Token::TagBracket},
+    {SCE_H_CDATA, Token::Data},
+    {SCE_H_SGML_DEFAULT, Token::TagBracket},
+    {SCE_H_SGML_COMMAND, Token::TagName},
+    {SCE_H_SGML_COMMENT, Token::Comment},
 };
 
 const StyleMap kIniStyles{
-    {SCE_PROPS_COMMENT, kComment},
-    {SCE_PROPS_SECTION, kKeyword},
-    {SCE_PROPS_DEFVAL, kPreprocessor},
-    {SCE_PROPS_KEY, kKey},
+    {SCE_PROPS_COMMENT, Token::Comment},
+    {SCE_PROPS_SECTION, Token::Keyword},
+    {SCE_PROPS_DEFVAL, Token::Preprocessor},
+    {SCE_PROPS_KEY, Token::Key},
 };
 
 const StyleMap kBatchStyles{
-    {SCE_BAT_COMMENT, kComment},
-    {SCE_BAT_WORD, kKeyword},
-    {SCE_BAT_LABEL, kFunction},
-    {SCE_BAT_HIDE, kPreprocessor},
-    {SCE_BAT_IDENTIFIER, kKey},
-    {SCE_BAT_AFTER_LABEL, kComment},
+    {SCE_BAT_COMMENT, Token::Comment},
+    {SCE_BAT_WORD, Token::Keyword},
+    {SCE_BAT_LABEL, Token::Function},
+    {SCE_BAT_HIDE, Token::Preprocessor},
+    {SCE_BAT_IDENTIFIER, Token::Key},
+    {SCE_BAT_AFTER_LABEL, Token::Comment},
 };
 
 // The second part are the extensions of C++Builder.
@@ -207,16 +235,42 @@ void ResetStyles(const Sci& sci, int pointSize)
 {
     sci(SCI_STYLESETFONT, STYLE_DEFAULT, "Consolas");
     sci(SCI_STYLESETSIZE, STYLE_DEFAULT, pointSize);
-    sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOWTEXT)));
-    sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOW)));
+    const Palette& colors = Theme::Colors();
+    sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(colors.text));
+    sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(colors.window));
     sci(SCI_STYLECLEARALL);
 
-    sci(SCI_STYLESETFORE, STYLE_LINENUMBER, kLineNumber);
-    sci(SCI_STYLESETBACK, STYLE_LINENUMBER, kMarginBack);
+    sci(SCI_STYLESETFORE, STYLE_LINENUMBER, static_cast<sptr_t>(colors.lineNumber));
+    sci(SCI_STYLESETBACK, STYLE_LINENUMBER, static_cast<sptr_t>(colors.marginBack));
     sci(SCI_STYLESETBOLD, STYLE_BRACELIGHT, 1);
-    sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, kBraceLight);
-    sci(SCI_STYLESETFORE, STYLE_BRACEBAD, kBraceBad);
-    sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, kLineNumber);
+    sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, static_cast<sptr_t>(colors.braceLight));
+    sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(colors.braceBad));
+    sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colors.lineNumber));
+}
+
+constexpr int kFoldMarkers[]{SC_MARKNUM_FOLDEROPEN, SC_MARKNUM_FOLDER, SC_MARKNUM_FOLDERSUB, SC_MARKNUM_FOLDERTAIL,
+                             SC_MARKNUM_FOLDEREND, SC_MARKNUM_FOLDEROPENMID, SC_MARKNUM_FOLDERMIDTAIL};
+
+/// The colors that do not belong to a style.
+void ApplyEditorColors(const Sci& sci)
+{
+    const Palette& colors = Theme::Colors();
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, Opaque(colors.caretLine));
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Opaque(colors.inactiveSelection));
+    if (Theme::IsDark()) {
+        sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET, Opaque(colors.text));
+        sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, Opaque(colors.selection));
+    } else { // the defaults of Scintilla
+        sci(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_CARET);
+        sci(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK);
+    }
+    sci(SCI_SETFOLDMARGINCOLOUR, 1, static_cast<sptr_t>(colors.marginBack));
+    sci(SCI_SETFOLDMARGINHICOLOUR, 1, static_cast<sptr_t>(colors.marginBack));
+    for (const int marker : kFoldMarkers) {
+        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldFore));
+        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldBack));
+    }
+    sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
 }
 
 } // namespace
@@ -270,11 +324,7 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETTABWIDTH, 4);
     sci(SCI_SETSCROLLWIDTHTRACKING, 1);
     sci(SCI_SETMULTIPLESELECTION, 1);
-    ResetStyles(sci, pointSize);
-
     sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, Opaque(kCaretLine));
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Opaque(kInactiveSelection));
 
     // Margin 0 has the line numbers, margin 1 the fold marks.
     sci(SCI_SETMARGINS, 2);
@@ -282,8 +332,6 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETMARGINTYPEN, 1, SC_MARGIN_SYMBOL);
     sci(SCI_SETMARGINMASKN, 1, static_cast<sptr_t>(SC_MASK_FOLDERS));
     sci(SCI_SETMARGINSENSITIVEN, 1, 1);
-    sci(SCI_SETFOLDMARGINCOLOUR, 1, kMarginBack);
-    sci(SCI_SETFOLDMARGINHICOLOUR, 1, kMarginBack);
 
     for (const auto& [number, symbol] : std::initializer_list<std::pair<int, int>>{
              {SC_MARKNUM_FOLDEROPEN, SC_MARK_BOXMINUS},
@@ -294,10 +342,7 @@ void ConfigureEditor(const Sci& sci, int pointSize)
              {SC_MARKNUM_FOLDEROPENMID, SC_MARK_BOXMINUSCONNECTED},
              {SC_MARKNUM_FOLDERMIDTAIL, SC_MARK_TCORNER},
          }) {
-        const auto marker = static_cast<uptr_t>(number);
-        sci(SCI_MARKERDEFINE, marker, symbol);
-        sci(SCI_MARKERSETFORE, marker, kFoldFore);
-        sci(SCI_MARKERSETBACK, marker, kFoldBack);
+        sci(SCI_MARKERDEFINE, static_cast<uptr_t>(number), symbol);
     }
     sci(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CLICK | SC_AUTOMATICFOLD_CHANGE);
     sci(SCI_SETFOLDFLAGS, SC_FOLDFLAG_LINEAFTER_CONTRACTED);
@@ -305,10 +350,11 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETDEFAULTFOLDDISPLAYTEXT, 0, "...");
 
     sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_ROUNDBOX);
-    sci(SCI_INDICSETFORE, kWordIndicator, kWordMatch);
     sci(SCI_INDICSETALPHA, kWordIndicator, 50);
     sci(SCI_INDICSETOUTLINEALPHA, kWordIndicator, 140);
     sci(SCI_INDICSETUNDER, kWordIndicator, 1);
+
+    ApplyStyles(sci, Language::None, pointSize);
 }
 
 void ApplyLanguage(const Sci& sci, Language language, int pointSize)
@@ -316,13 +362,9 @@ void ApplyLanguage(const Sci& sci, Language language, int pointSize)
     const LanguageInfo& info = Info(language);
     // Scintilla owns the lexer from here on and releases the previous one.
     sci(SCI_SETILEXER, 0, info.lexer ? info.lexer->Create() : nullptr);
-    ResetStyles(sci, pointSize);
+    ApplyStyles(sci, language, pointSize);
     if (!info.lexer) {
         return;
-    }
-    for (const auto& [style, color] : *info.styles) {
-        sci(SCI_STYLESETFORE, static_cast<uptr_t>(style), static_cast<sptr_t>(color));
-        sci(SCI_STYLESETITALIC, static_cast<uptr_t>(style), color == kComment || color == kString);
     }
     for (const auto& [name, value] : std::initializer_list<std::pair<const char*, const char*>>{
              {"fold", "1"},
@@ -338,4 +380,16 @@ void ApplyLanguage(const Sci& sci, Language language, int pointSize)
         sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>(name), value);
     }
     sci(SCI_SETKEYWORDS, 0, info.keywords);
+}
+
+void ApplyStyles(const Sci& sci, Language language, int pointSize)
+{
+    ResetStyles(sci, pointSize);
+    ApplyEditorColors(sci);
+    if (const StyleMap* styles = Info(language).styles) {
+        for (const auto& [style, token] : *styles) {
+            sci(SCI_STYLESETFORE, static_cast<uptr_t>(style), static_cast<sptr_t>(TokenColor(token)));
+            sci(SCI_STYLESETITALIC, static_cast<uptr_t>(style), token == Token::Comment || token == Token::String);
+        }
+    }
 }

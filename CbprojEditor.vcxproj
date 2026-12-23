@@ -109,6 +109,8 @@
     <ClCompile Include="Src\Project.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
+    <ClCompile Include="Src\Settings.cpp" />
+    <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -125,6 +127,8 @@
     <ClInclude Include="Src\Project.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\PropertyPanel.h" />
+    <ClInclude Include="Src\Settings.h" />
+    <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Res\resource.h" />
   </ItemGroup>
   <ItemGroup>

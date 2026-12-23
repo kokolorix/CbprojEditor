@@ -1,13 +1,10 @@
 #include "PropertyPanel.h"
 
-#include <uxtheme.h>
-
 #include <algorithm>
 
 #include "Clipboard.h"
 #include "Json.h"
-
-#pragma comment(lib, "uxtheme.lib")
+#include "Theme.h"
 
 namespace {
 
@@ -45,7 +42,6 @@ bool PropertyPanel::Create(HWND parent, int listId, int valueId)
     SetWindowSubclass(value_, EditProc, 0, self);
     SetWindowSubclass(cell_, EditProc, 0, self);
     SendMessageW(cell_, EM_SETLIMITTEXT, 0, 0);
-    SetWindowTheme(list_, L"Explorer", nullptr);
     ListView_SetExtendedListViewStyle(list_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     SendMessageW(value_, EM_SETLIMITTEXT, 0, 0); // the default cuts off at 32 K
 
@@ -108,6 +104,12 @@ void PropertyPanel::SetFont(HFONT font, UINT dpi)
     SendMessageW(value_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(cell_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     ListView_SetColumnWidth(list_, 0, width);
+}
+
+void PropertyPanel::ApplyTheme()
+{
+    Theme::ApplyToControl(list_);
+    Theme::ApplyToControl(value_);
 }
 
 void PropertyPanel::Move(const RECT& area)
@@ -254,7 +256,7 @@ LRESULT CALLBACK PropertyPanel::ListProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         break;
     }
     case WM_CTLCOLORSTATIC: // a read-only edit control; gray would look disabled
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        return Theme::ColorText(wParam);
     case WM_NCDESTROY:
         RemoveWindowSubclass(hwnd, ListProc, id);
         break;
@@ -289,6 +291,21 @@ LRESULT CALLBACK PropertyPanel::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     case WM_CHAR: // of the keys above, which would only beep
         if (wParam == 1 || (isCell && (wParam == VK_ESCAPE || wParam == VK_RETURN || wParam == VK_TAB))) {
             return 0;
+        }
+        break;
+    case WM_NCPAINT:
+        if (!isCell && Theme::IsDark()) { // the sunken edge would be white
+            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+            RECT edge{};
+            GetWindowRect(hwnd, &edge);
+            OffsetRect(&edge, -edge.left, -edge.top);
+            if (HDC dc = GetWindowDC(hwnd)) {
+                FrameRect(dc, &edge, Theme::Brush(Theme::Colors().shadow));
+                InflateRect(&edge, -1, -1);
+                FrameRect(dc, &edge, Theme::Brush(Theme::Colors().window));
+                ReleaseDC(hwnd, dc);
+            }
+            return result;
         }
         break;
     case WM_KILLFOCUS:

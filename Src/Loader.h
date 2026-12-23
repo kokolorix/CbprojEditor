@@ -15,6 +15,7 @@ struct LoadRequest {
     std::vector<std::filesystem::path> files;
     bool temporary = false; ///< Put the projects into a temporary group; without it there is one file.
     bool add = false;       ///< Add them to what is open instead of replacing it.
+    bool reload = false;    ///< They are open already, so the list of recent files stays as it is.
 };
 
 struct LoadResult {

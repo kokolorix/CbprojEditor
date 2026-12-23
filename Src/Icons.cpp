@@ -19,8 +19,11 @@ namespace {
 
 // All coordinates are on a grid of 16 x 16 units.
 
-const Color kInk(255, 90, 90, 90);
-const Color kPaper(255, 255, 255, 255);
+// CreateIcons() sets these two for a light or a dark background.
+Color ink;
+Color paper;
+
+const Color kWhite(255, 255, 255, 255);
 const Color kBlue(255, 45, 125, 200);
 const Color kPurple(255, 134, 72, 160);
 const Color kGreen(255, 60, 150, 80);
@@ -45,12 +48,12 @@ void Line(Graphics& g, const Color& color, REAL width, REAL x1, REAL y1, REAL x2
 void Page(Graphics& g)
 {
     const PointF outline[]{{3.5f, 1.5f}, {9.5f, 1.5f}, {12.5f, 4.5f}, {12.5f, 14.5f}, {3.5f, 14.5f}};
-    SolidBrush brush(kPaper);
-    Pen pen(kInk, 1.0f);
+    SolidBrush brush(paper);
+    Pen pen(ink, 1.0f);
     g.FillPolygon(&brush, outline, ARRAYSIZE(outline));
     g.DrawPolygon(&pen, outline, ARRAYSIZE(outline));
-    Line(g, kInk, 1.0f, 9.5f, 1.5f, 9.5f, 4.5f);
-    Line(g, kInk, 1.0f, 9.5f, 4.5f, 12.5f, 4.5f);
+    Line(g, ink, 1.0f, 9.5f, 1.5f, 9.5f, 4.5f);
+    Line(g, ink, 1.0f, 9.5f, 4.5f, 12.5f, 4.5f);
 }
 
 void Badge(Graphics& g, const Color& color, const wchar_t* text)
@@ -64,13 +67,13 @@ void Badge(Graphics& g, const Color& color, const wchar_t* text)
     format.SetAlignment(StringAlignmentCenter);
     format.SetLineAlignment(StringAlignmentCenter);
     format.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
-    SolidBrush white(kPaper);
+    SolidBrush white(kWhite);
     g.DrawString(text, -1, &font, RectF(1.0f, 7.0f, 14.0f, 7.0f), &format, &white);
 }
 
 void Window(Graphics& g, const Color& color, REAL x, REAL y, REAL w, REAL h)
 {
-    Box(g, color, kPaper, x, y, w, h);
+    Box(g, color, paper, x, y, w, h);
     SolidBrush title(color);
     g.FillRectangle(&title, x, y, w, 3.0f);
 }
@@ -97,7 +100,7 @@ void Arc(Graphics& g, const Color& color, REAL start, REAL sweep)
 
 void PlusMinus(Graphics& g, bool plus)
 {
-    Box(g, kInk, kPaper, 2.5f, 2.5f, 11.0f, 11.0f);
+    Box(g, ink, paper, 2.5f, 2.5f, 11.0f, 11.0f);
     Line(g, kBlue, 1.8f, 5.0f, 8.0f, 11.0f, 8.0f);
     if (plus) {
         Line(g, kBlue, 1.8f, 8.0f, 5.0f, 8.0f, 11.0f);
@@ -113,10 +116,10 @@ void Draw(Graphics& g, Icon icon)
         break;
     case Icon::Project:
         Window(g, kBlue, 1.5f, 2.5f, 13.0f, 11.0f);
-        Line(g, kInk, 1.0f, 4.0f, 8.0f, 7.0f, 8.0f);
-        Line(g, kInk, 1.0f, 4.0f, 11.0f, 7.0f, 11.0f);
-        Line(g, kInk, 1.0f, 9.0f, 8.0f, 12.0f, 8.0f);
-        Line(g, kInk, 1.0f, 9.0f, 11.0f, 12.0f, 11.0f);
+        Line(g, ink, 1.0f, 4.0f, 8.0f, 7.0f, 8.0f);
+        Line(g, ink, 1.0f, 4.0f, 11.0f, 7.0f, 11.0f);
+        Line(g, ink, 1.0f, 9.0f, 8.0f, 12.0f, 8.0f);
+        Line(g, ink, 1.0f, 9.0f, 11.0f, 12.0f, 11.0f);
         break;
     case Icon::ProjectError: {
         const PointF triangle[]{{8.0f, 1.5f}, {15.0f, 14.0f}, {1.0f, 14.0f}};
@@ -127,11 +130,11 @@ void Draw(Graphics& g, Icon icon)
         break;
     }
     case Icon::Configurations:
-        Gear(g, kInk, 6.0f, 6.0f, 5.5f);
+        Gear(g, ink, 6.0f, 6.0f, 5.5f);
         Gear(g, kBlue, 11.5f, 11.5f, 4.2f);
         break;
     case Icon::Configuration:
-        Gear(g, kInk, 8.0f, 8.0f, 6.5f);
+        Gear(g, ink, 8.0f, 8.0f, 6.5f);
         break;
     case Icon::Platforms:
         Arc(g, Color(255, 215, 70, 60), 185.0f, 110.0f);
@@ -139,14 +142,14 @@ void Draw(Graphics& g, Icon icon)
         Arc(g, kGreen, 65.0f, 110.0f);
         break;
     case Icon::Platform:
-        Box(g, kInk, Color(255, 200, 225, 245), 1.5f, 2.5f, 13.0f, 8.0f);
-        Line(g, kInk, 1.5f, 8.0f, 10.5f, 8.0f, 13.5f);
-        Line(g, kInk, 1.0f, 4.5f, 13.5f, 11.5f, 13.5f);
+        Box(g, ink, Color(255, 200, 225, 245), 1.5f, 2.5f, 13.0f, 8.0f);
+        Line(g, ink, 1.5f, 8.0f, 10.5f, 8.0f, 13.5f);
+        Line(g, ink, 1.0f, 4.5f, 13.5f, 11.5f, 13.5f);
         break;
     case Icon::OptionSet:
         Page(g);
         for (const REAL y : {7.0f, 9.5f, 12.0f}) {
-            Line(g, kInk, 0.8f, 5.0f, y, 11.0f, y);
+            Line(g, ink, 0.8f, 5.0f, y, 11.0f, y);
         }
         Line(g, kBlue, 1.8f, 9.0f, 6.0f, 9.0f, 8.0f);
         Line(g, kBlue, 1.8f, 6.5f, 8.5f, 6.5f, 10.5f);
@@ -169,7 +172,7 @@ void Draw(Graphics& g, Icon icon)
         break;
     case Icon::Form:
         Window(g, kPurple, 1.5f, 2.5f, 13.0f, 11.0f);
-        Box(g, kInk, Color(255, 225, 225, 225), 8.5f, 9.5f, 4.0f, 2.0f);
+        Box(g, ink, Color(255, 225, 225, 225), 8.5f, 9.5f, 4.0f, 2.0f);
         break;
     case Icon::File:
         Page(g);
@@ -188,8 +191,8 @@ void Draw(Graphics& g, Icon icon)
     }
     case Icon::Add:
         Window(g, kBlue, 1.5f, 1.5f, 11.0f, 10.0f);
-        Line(g, kPaper, 5.0f, 11.5f, 7.0f, 11.5f, 16.0f);
-        Line(g, kPaper, 5.0f, 7.0f, 11.5f, 16.0f, 11.5f);
+        Line(g, paper, 5.0f, 11.5f, 7.0f, 11.5f, 16.0f);
+        Line(g, paper, 5.0f, 7.0f, 11.5f, 16.0f, 11.5f);
         Line(g, kGreen, 2.4f, 11.5f, 8.0f, 11.5f, 15.0f);
         Line(g, kGreen, 2.4f, 8.0f, 11.5f, 15.0f, 11.5f);
         break;
@@ -208,7 +211,7 @@ void Draw(Graphics& g, Icon icon)
         PlusMinus(g, false);
         break;
     case Icon::Properties:
-        Window(g, kInk, 1.5f, 2.5f, 13.0f, 11.0f);
+        Window(g, ink, 1.5f, 2.5f, 13.0f, 11.0f);
         Box(g, kBlue, Color(255, 200, 225, 245), 9.5f, 5.5f, 5.0f, 8.0f);
         break;
     case Icon::CopyJson:
@@ -221,8 +224,11 @@ void Draw(Graphics& g, Icon icon)
 
 } // namespace
 
-HIMAGELIST CreateIcons(int size)
+HIMAGELIST CreateIcons(int size, bool dark)
 {
+    ink   = dark ? Color(255, 190, 190, 190) : Color(255, 90, 90, 90);
+    paper = dark ? Color(255, 50, 50, 50) : kWhite;
+
     constexpr int count = static_cast<int>(Icon::Count);
     HIMAGELIST list = ImageList_Create(size, size, ILC_COLOR32, count, 0);
     for (int i = 0; list && i < count; ++i) {

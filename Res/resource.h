@@ -15,3 +15,12 @@
 #define IDM_VIEW_EXPAND_ALL   40011
 #define IDM_VIEW_COLLAPSE_ALL 40012
 #define IDM_VIEW_PROPERTIES   40013
+
+// View > Theme, consecutive for CheckMenuRadioItem
+#define IDM_THEME_SYSTEM      40031
+#define IDM_THEME_LIGHT       40032
+#define IDM_THEME_DARK        40033
+
+// File > Recent Files: one for each entry, from the first one on
+#define IDM_RECENT_CLEAR      40100
+#define IDM_RECENT_FIRST      40101

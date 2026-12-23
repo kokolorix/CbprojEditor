@@ -45,3 +45,6 @@ void ConfigureEditor(const Sci& sci, int pointSize);
 
 /// Sets the lexer with its keywords and colors. Nothing of the previous language stays.
 void ApplyLanguage(const Sci& sci, Language language, int pointSize);
+
+/// Only the font and the colors, after a change of the theme. Folded lines stay folded.
+void ApplyStyles(const Sci& sci, Language language, int pointSize);

@@ -28,6 +28,11 @@ public:
     std::wstring Description() const;
 
     void SetFont(HFONT font, UINT dpi);
+    /// Takes over the colors of the theme.
+    void ApplyTheme();
+    /// In points, added to the size of the font.
+    int Zoom() const { return static_cast<int>(sci_(SCI_GETZOOM)); }
+    void SetZoom(int points) { sci_(SCI_SETZOOM, static_cast<uptr_t>(points)); }
     void Move(const RECT& area);
 
     /// Handles a notification of the control.

@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <string>
 
+#include "Theme.h"
+
 namespace {
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
@@ -146,6 +148,13 @@ void FileView::SetFont(HFONT font, UINT dpi)
     SendMessageW(editor_, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
     ApplyLanguage(sci_, language_, pointSize_);
     UpdateMargins();
+}
+
+void FileView::ApplyTheme()
+{
+    ApplyStyles(sci_, language_, pointSize_);
+    Theme::ApplyToControl(editor_); // the scroll bars
+    InvalidateRect(message_, nullptr, TRUE);
 }
 
 void FileView::Move(const RECT& area)
