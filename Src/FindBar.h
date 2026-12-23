@@ -54,6 +54,7 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
     bool CreateControls();
+    int StatusWidth() const; ///< Of its text.
     void Layout();
     void OnCommand(int id, int code);
     /// Returns false if Alt and this key are no option.

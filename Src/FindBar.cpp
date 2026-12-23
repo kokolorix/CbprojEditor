@@ -118,7 +118,7 @@ bool FindBar::CreateControls()
     };
     for (const auto& [id, style, text, tip] : buttons) {
         if (id == kClose) { // between the others in the Tab order as well
-            status_ = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, kStatus);
+            status_ = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS, kStatus);
         }
         const HWND created = control(WC_BUTTONW, text, style, id);
         if (!created) {
@@ -223,6 +223,7 @@ void FindBar::SetStatus(const std::wstring& text, bool problem)
 {
     problem_ = problem;
     SetWindowTextW(status_, text.c_str());
+    Layout();
 }
 
 void FindBar::Focus() const
@@ -267,6 +268,20 @@ int FindBar::Height() const
 }
 
 /// One row: field, options, previous and next, status, close.
+int FindBar::StatusWidth() const
+{
+    std::wstring text(static_cast<size_t>(GetWindowTextLengthW(status_)) + 1, L'\0');
+    text.resize(static_cast<size_t>(GetWindowTextW(status_, text.data(), static_cast<int>(text.size()))));
+    HDC dc = GetDC(status_);
+    const auto font        = reinterpret_cast<HGDIOBJ>(SendMessageW(status_, WM_GETFONT, 0, 0));
+    const HGDIOBJ previous = SelectObject(dc, font ? font : GetStockObject(SYSTEM_FONT));
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    SelectObject(dc, previous);
+    ReleaseDC(status_, dc);
+    return size.cx;
+}
+
 void FindBar::Layout()
 {
     RECT client{};
@@ -276,23 +291,27 @@ void FindBar::Layout()
     const int gap    = Scale(kGap);
     const int height = RowHeight(); // the buttons are square
 
-    // In a narrow view the field gives way to the buttons.
-    constexpr int kButtons = kNext - kMatchCase + 1;
-    const int buttons   = kButtons * (height + gap) + 5 * gap;
-    const int rest      = width - 2 * pad - buttons - height;
-    const int editWidth = std::max(std::min(std::clamp(width / 3, Scale(160), Scale(360)), rest), Scale(kMinEditWidth));
-
     const auto move = [this, pad, height](int id, int x, int w) {
         MoveWindow(GetDlgItem(hwnd_, id), x, pad, std::max(0, w), height, TRUE);
     };
+
+    // The buttons stay at the right. The status takes what its text needs, but no more than half of
+    // the rest, and the field everything else.
+    constexpr int kButtons = kNext - kMatchCase + 1;
+    const int buttons   = kButtons * (height + gap) + 5 * gap;
+    const int free      = std::max(width - 2 * pad - buttons - height - 2 * gap, Scale(kMinEditWidth));
+    const int text      = StatusWidth();
+    const int status    = text > 0 ? std::min(text + 4 * gap, free / 2) : 0;
+    const int editWidth = free - status;
+
     int x = pad;
     move(kEdit, x, editWidth);
-    x += editWidth + 2 * gap;
+    x += editWidth;
+    move(kStatus, x + 2 * gap, status - 2 * gap);
+    x += status + 2 * gap;
     for (int id = kMatchCase; id <= kNext; ++id) {
         move(id, x, height);
         x += height + gap + (id == kFilterLines ? 3 * gap : 0);
     }
-    const int close = std::max(x, width - pad - height);
-    move(kStatus, x + 2 * gap, close - x - 4 * gap);
-    move(kClose, close, height);
+    move(kClose, std::max(x, width - pad - height), height);
 }
