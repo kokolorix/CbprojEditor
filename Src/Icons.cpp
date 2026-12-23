@@ -207,6 +207,10 @@ void Draw(Graphics& g, Icon icon)
     case Icon::CollapseAll:
         PlusMinus(g, false);
         break;
+    case Icon::Properties:
+        Window(g, kInk, 1.5f, 2.5f, 13.0f, 11.0f);
+        Box(g, kBlue, Color(255, 200, 225, 245), 9.5f, 5.5f, 5.0f, 8.0f);
+        break;
     case Icon::CopyJson:
         Badge(g, kBlue, L"{ }");
         break;

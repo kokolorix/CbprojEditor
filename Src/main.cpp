@@ -13,6 +13,7 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "FileView.h"
 #include "MainWindow.h"
 #include "resource.h"
 
@@ -66,7 +67,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     const Gdiplus::GdiplusStartupInput input;
     Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
 
-    const int result = Run(hInstance, nCmdShow);
+    const int result = FileView::Register(hInstance) ? Run(hInstance, nCmdShow) : 1;
+    FileView::Unregister();
 
     Gdiplus::GdiplusShutdown(gdiplus);
     CoUninitialize();

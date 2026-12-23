@@ -16,15 +16,29 @@ once; an open project or project group becomes a temporary group by that, and
 its file stays as it is. A project is never in the group twice. The properties
 of a group show the number of its projects and the time it took to read them.
 
+The middle shows the file of the selected node, be it a project, a group, an
+option set, a source file, a form or a header; it is empty for a node without a
+file, such as a configuration or a temporary group. The file is read-only, with
+syntax colors, line numbers and folding. Ctrl+wheel zooms. The status bar names
+the language, the encoding and the line ends. Without a byte order mark a file
+counts as UTF-8 if it is valid as such, otherwise as ANSI. Binary files are not
+shown.
+
 On the right are the properties of the selected node as the file sets them, by
-platform or configuration; inherited values are not repeated. The selected value
-is shown in full below the list. Option sets (`.optset`) are nodes below the
-configuration that imports them, and their values are listed there as well.
+platform or configuration; inherited values are not repeated. F4, or View →
+Properties, hides them and shows them again. The selected value is shown in full
+below the list. Option sets (`.optset`) are nodes below the configuration that
+imports them, and their values are listed there as well.
 
 A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
 Nothing is written yet.
+
+## Third-party code
+The file view is [Scintilla](https://www.scintilla.org) with the lexers of
+Lexilla, built from source and linked statically as in ClipWatch; see
+`ThirdParty/README.md`.
 
 ## Version
 The base version (`major.minor.patch`) is in `Version.txt`. Before each build

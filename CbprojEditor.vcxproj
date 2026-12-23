@@ -46,7 +46,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <AdditionalIncludeDirectories>$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;$(ProjectDir)ThirdParty\scintilla\include;$(ProjectDir)ThirdParty\lexilla\include;$(ProjectDir)ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -98,7 +98,11 @@
   <ItemGroup>
     <ClCompile Include="Hlp\Clipboard.cpp" />
     <ClCompile Include="Hlp\Json.cpp" />
+    <ClCompile Include="Hlp\TextFile.cpp" />
     <ClCompile Include="Hlp\Xml.cpp" />
+    <ClCompile Include="Src\CodeStyles.cpp" />
+    <ClCompile Include="Src\DfmLexer.cpp" />
+    <ClCompile Include="Src\FileView.cpp" />
     <ClCompile Include="Src\Icons.cpp" />
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
@@ -110,7 +114,11 @@
   <ItemGroup>
     <ClInclude Include="Hlp\Clipboard.h" />
     <ClInclude Include="Hlp\Json.h" />
+    <ClInclude Include="Hlp\TextFile.h" />
     <ClInclude Include="Hlp\Xml.h" />
+    <ClInclude Include="Src\CodeStyles.h" />
+    <ClInclude Include="Src\DfmLexer.h" />
+    <ClInclude Include="Src\FileView.h" />
     <ClInclude Include="Src\Icons.h" />
     <ClInclude Include="Src\Loader.h" />
     <ClInclude Include="Src\MainWindow.h" />
@@ -122,6 +130,7 @@
   <ItemGroup>
     <None Include="Doc\README.md" />
     <None Include="Hlp\README.md" />
+    <None Include="ThirdParty\README.md" />
     <None Include="Tools\GenerateVersion.ps1" />
     <None Include="Tools\WriteBuildInfo.ps1" />
     <None Include="Version.txt" />
@@ -131,6 +140,14 @@
   </ItemGroup>
   <ItemGroup>
     <Image Include="Res\CbprojEditor.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="ThirdParty\Lexilla.vcxproj">
+      <Project>{ba8aac5a-cce6-48f3-9bf8-a4bf53796dd2}</Project>
+    </ProjectReference>
+    <ProjectReference Include="ThirdParty\Scintilla.vcxproj">
+      <Project>{b87a796c-1a3f-437e-add7-ff5e50aac0ca}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

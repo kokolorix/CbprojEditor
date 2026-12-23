@@ -13,6 +13,9 @@
     <Filter Include="Res">
       <UniqueIdentifier>{93e4fc54-8103-40b8-9caa-956f1dc4f353}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ThirdParty">
+      <UniqueIdentifier>{ccedd924-20f3-48bb-8c9b-68cc70c8efed}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Tools">
       <UniqueIdentifier>{5b0c1d0e-6f43-4c0b-9d55-2f6c7e1a8b34}</UniqueIdentifier>
     </Filter>
@@ -24,8 +27,20 @@
     <ClCompile Include="Hlp\Json.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
+    <ClCompile Include="Hlp\TextFile.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
     <ClCompile Include="Hlp\Xml.cpp">
       <Filter>Hlp</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CodeStyles.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\DfmLexer.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FileView.cpp">
+      <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Icons.cpp">
       <Filter>Src</Filter>
@@ -56,6 +71,9 @@
     <None Include="Hlp\README.md">
       <Filter>Hlp</Filter>
     </None>
+    <None Include="ThirdParty\README.md">
+      <Filter>ThirdParty</Filter>
+    </None>
     <None Include="Tools\GenerateVersion.ps1">
       <Filter>Tools</Filter>
     </None>
@@ -76,8 +94,20 @@
     <ClInclude Include="Hlp\Json.h">
       <Filter>Hlp</Filter>
     </ClInclude>
+    <ClInclude Include="Hlp\TextFile.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
     <ClInclude Include="Hlp\Xml.h">
       <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\CodeStyles.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\DfmLexer.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FileView.h">
+      <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Icons.h">
       <Filter>Src</Filter>

@@ -24,6 +24,7 @@ enum class Icon {
     Reload,
     ExpandAll,
     CollapseAll,
+    Properties,
     CopyJson,
     Count
 };

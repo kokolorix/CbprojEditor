@@ -103,6 +103,7 @@ void ProjectTree::AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& 
         const std::wstring path = set.path.wstring();
         AddItem(parent, set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
             set.error.empty() ? path : path + L"\r\n" + set.error, &set.sections);
+        nodes_.back().file = &set.path.native();
     }
 }
 
@@ -111,6 +112,7 @@ void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
     const HTREEITEM item =
         AddItem(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path,
             &file.sections);
+    nodes_.back().file = &file.path;
     for (const SourceFile& member : file.members) {
         AddFile(item, member);
     }
@@ -119,11 +121,14 @@ void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
 HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool active)
 {
     if (!project.error.empty()) {
-        return AddItem(parent, project.name, Icon::ProjectError, project.path.wstring() + L"\r\n" + project.error,
-                   &project.sections, active);
+        const HTREEITEM item = AddItem(parent, project.name, Icon::ProjectError,
+                                       project.path.wstring() + L"\r\n" + project.error, &project.sections, active);
+        nodes_.back().file = &project.path.native();
+        return item;
     }
 
     const HTREEITEM root = AddItem(parent, project.name, Icon::Project, project.path.wstring(), &project.sections, active);
+    nodes_.back().file    = &project.path.native();
     nodes_.back().pending = &project;
     TVITEMW button{}; // to expand it, although there are no children yet
     button.mask      = TVIF_CHILDREN;
@@ -133,7 +138,7 @@ HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool
     return root;
 }
 
-ProjectTree::NodeInfo* ProjectTree::Info(HTREEITEM item)
+const ProjectTree::NodeInfo* ProjectTree::Info(HTREEITEM item) const
 {
     TVITEMW data{};
     data.mask  = TVIF_PARAM;
@@ -195,6 +200,7 @@ void ProjectTree::Show(ProjectGroup group)
         return;
     }
     const HTREEITEM root = AddItem(TVI_ROOT, content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
+    nodes_.back().file = &content_.path.native(); // empty for a temporary group
     HTREEITEM active = root;
     for (size_t i = 0; i < content_.projects.size(); ++i) {
         const HTREEITEM item = AddProject(root, content_.projects[i], i == content_.active);
@@ -255,14 +261,15 @@ void ProjectTree::Clear()
 const std::vector<PropertySection>& ProjectTree::SelectedSections() const
 {
     static const std::vector<PropertySection> none;
-    TVITEMW item{};
-    item.mask  = TVIF_PARAM;
-    item.hItem = TreeView_GetSelection(tree_);
-    if (!item.hItem || !TreeView_GetItem(tree_, &item)) {
-        return none;
-    }
-    const auto index = static_cast<size_t>(item.lParam);
-    return index < nodes_.size() && nodes_[index].sections ? *nodes_[index].sections : none;
+    const NodeInfo* info = Info(TreeView_GetSelection(tree_));
+    return info && info->sections ? *info->sections : none;
+}
+
+const std::wstring& ProjectTree::SelectedFile() const
+{
+    static const std::wstring none;
+    const NodeInfo* info = Info(TreeView_GetSelection(tree_));
+    return info && info->file ? *info->file : none;
 }
 
 void ProjectTree::ExpandBelow(HTREEITEM first, UINT code)

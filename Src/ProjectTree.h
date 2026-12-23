@@ -4,6 +4,7 @@
 #include <commctrl.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Icons.h"
@@ -27,6 +28,9 @@ public:
     const ProjectGroup& Content() const { return content_; }
     /// The properties of the selected node; empty if none is selected.
     const std::vector<PropertySection>& SelectedSections() const;
+    /// The path of the selected node if it stands for a file, otherwise empty. It may contain
+    /// MSBuild macros.
+    const std::wstring& SelectedFile() const;
     /// True while Show() or Clear() runs; the selection changes on the way mean nothing.
     bool Updating() const { return updating_; }
 
@@ -39,6 +43,7 @@ private:
     struct NodeInfo {
         std::wstring tip;
         const std::vector<PropertySection>* sections; ///< In content_; nullptr if there are none.
+        const std::wstring* file = nullptr; ///< In content_; the path if the node is a file to look at.
         const Project* pending = nullptr; ///< The project whose nodes are not added yet.
     };
 
@@ -46,7 +51,8 @@ private:
                   const std::vector<PropertySection>* sections, bool bold = false);
     HTREEITEM AddProject(HTREEITEM parent, const Project& project, bool active);
     void Populate(HTREEITEM item);
-    NodeInfo* Info(HTREEITEM item);
+    const NodeInfo* Info(HTREEITEM item) const;
+    NodeInfo* Info(HTREEITEM item) { return const_cast<NodeInfo*>(std::as_const(*this).Info(item)); }
     void AddConfigurations(HTREEITEM parent, const std::vector<BuildConfiguration>& configurations,
                            const std::wstring& active);
     void AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& optionSets);

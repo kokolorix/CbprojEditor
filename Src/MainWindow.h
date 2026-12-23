@@ -7,11 +7,12 @@
 #include <string>
 #include <vector>
 
+#include "FileView.h"
 #include "Loader.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
 
-/// The application window: menu, toolbar, project tree, splitter, properties and status bar.
+/// The application window: menu, toolbar, project tree, file, properties and status bar.
 class MainWindow {
 public:
     MainWindow() = default;
@@ -46,14 +47,20 @@ private:
     void HideProgress();
     void SetStatus(const std::wstring& text);
     void UpdateState();
+    void ShowSelection();
+    void ShowProperties(bool show);
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
-    RECT SplitterRect() const;
+    RECT TreeSplitterRect() const;
+    RECT PropertiesSplitterRect() const;
+    void StartDragging(POINT point);
+    void Drag(POINT point);
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
     ProjectTree tree_;
+    FileView file_; ///< In the middle; empty while the selected node has no file.
     PropertyPanel properties_;
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading.
@@ -62,6 +69,10 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     int treeWidth_ = 320; ///< At 96 DPI, so it survives a change of monitor.
+    int propertiesWidth_ = 400; ///< Likewise at 96 DPI.
+    bool showProperties_ = true;
+    enum class Splitter { None, Tree, Properties };
+    Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
 
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.

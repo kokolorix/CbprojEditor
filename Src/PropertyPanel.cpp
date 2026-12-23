@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr int kNameWidth   = 240; // at 96 DPI
+constexpr int kNameWidth   = 160; // at 96 DPI
 constexpr int kValueHeight = 84;  // at 96 DPI
 
 HMENU ControlId(int id)
@@ -123,6 +123,18 @@ void PropertyPanel::Move(const RECT& area)
     const int rest = width - ListView_GetColumnWidth(list_, 0) -
                      GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_ ? dpi_ : USER_DEFAULT_SCREEN_DPI);
     ListView_SetColumnWidth(list_, 1, std::max(rest, Scale(kNameWidth)));
+}
+
+void PropertyPanel::SetVisible(bool visible)
+{
+    if (!visible) {
+        CloseCell();
+        if (const HWND focus = GetFocus(); focus == list_ || focus == value_) {
+            SetFocus(GetParent(list_));
+        }
+    }
+    ShowWindow(list_, visible ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(value_, visible ? SW_SHOWNA : SW_HIDE);
 }
 
 void PropertyPanel::OnNotify(const NMHDR& header)

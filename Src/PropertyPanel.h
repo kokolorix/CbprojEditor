@@ -19,6 +19,7 @@ public:
     void Show(const std::vector<PropertySection>& sections);
     void SetFont(HFONT font, UINT dpi);
     void Move(const RECT& area);
+    void SetVisible(bool visible);
 
     /// Handles a notification of the list.
     void OnNotify(const NMHDR& header);

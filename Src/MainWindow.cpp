@@ -26,12 +26,14 @@ constexpr int kTreeId          = 101;
 constexpr int kPropertiesId    = 102;
 constexpr int kValueId         = 103;
 constexpr int kStatusId        = 104;
+constexpr int kFileId          = 105;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT_PTR kProgressTimer = 1;
 constexpr UINT kProgressInterval  = 100; // ms; a file that loads faster shows no progress at all
 constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
-constexpr int kMinPanelWidth   = 200; // at 96 DPI
+constexpr int kMinFileWidth    = 200; // at 96 DPI
+constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kProgressWidth   = 240; // at 96 DPI
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
@@ -101,6 +103,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         dpi_ = GetDpiForWindow(hwnd_);
         ApplyDpi();
+        ShowProperties(true);
         UpdateState();
         return 0;
     case WM_DPICHANGED: {
@@ -139,12 +142,16 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
-            properties_.Show(tree_.SelectedSections());
+            ShowSelection();
             return 0;
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_ITEMEXPANDINGW) {
             tree_.OnItemExpanding(*reinterpret_cast<NMTREEVIEWW*>(lParam));
             return FALSE; // allows it
+        }
+        if (header->hwndFrom == file_.Handle()) {
+            file_.OnNotify(*header);
+            return 0;
         }
         if (header->hwndFrom == properties_.ListHandle()) {
             properties_.OnNotify(*header);
@@ -152,7 +159,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     }
-    case WM_CTLCOLORSTATIC: // the read-only value below the list; gray would look disabled
+    case WM_CTLCOLORSTATIC: // the read-only value and the message of the file view; gray would look disabled
         return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
     case WM_CONTEXTMENU:
         if (reinterpret_cast<HWND>(wParam) == properties_.ListHandle()) {
@@ -163,8 +170,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        const RECT splitter = SplitterRect();
-        FillRect(dc, &splitter, GetSysColorBrush(COLOR_BTNFACE));
+        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect()}) {
+            FillRect(dc, &splitter, GetSysColorBrush(COLOR_BTNFACE));
+        }
         EndPaint(hwnd_, &ps);
         return 0;
     }
@@ -172,38 +180,27 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         POINT point{};
         GetCursorPos(&point);
         ScreenToClient(hwnd_, &point);
-        const RECT splitter = SplitterRect();
-        if (LOWORD(lParam) == HTCLIENT && PtInRect(&splitter, point)) {
+        const RECT treeSplitter = TreeSplitterRect();
+        const RECT propertiesSplitter = PropertiesSplitterRect();
+        if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&propertiesSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return TRUE;
         }
         break;
     }
-    case WM_LBUTTONDOWN: {
-        const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-        const RECT splitter = SplitterRect();
-        if (PtInRect(&splitter, point)) {
-            dragOffset_ = point.x - splitter.left;
-            SetCapture(hwnd_);
-        }
+    case WM_LBUTTONDOWN:
+        StartDragging({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         return 0;
-    }
     case WM_MOUSEMOVE:
-        if (GetCapture() == hwnd_) {
-            treeWidth_ = MulDiv(GET_X_LPARAM(lParam) - dragOffset_, USER_DEFAULT_SCREEN_DPI,
-                                static_cast<int>(dpi_));
-            RECT client{};
-            GetClientRect(hwnd_, &client);
-            const int limit = MulDiv(client.right, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_)) - kSplitterWidth -
-                              kMinPanelWidth;
-            treeWidth_ = std::max(kMinTreeWidth, std::min(treeWidth_, limit));
-            Layout();
-        }
+        Drag({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         return 0;
     case WM_LBUTTONUP:
-        if (GetCapture() == hwnd_) {
+        if (dragging_ != Splitter::None) {
             ReleaseCapture();
         }
+        return 0;
+    case WM_CAPTURECHANGED:
+        dragging_ = Splitter::None;
         return 0;
     case WM_CLOSE:
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
@@ -225,7 +222,7 @@ bool MainWindow::CreateControls()
     toolbar_ = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
                                WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS, 0, 0, 0, 0,
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
-    if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) ||
+    if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) || !file_.Create(hwnd_, kFileId) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
         return false;
     }
@@ -263,6 +260,7 @@ bool MainWindow::CreateControls()
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
         separator,
+        button(Icon::Properties, IDM_VIEW_PROPERTIES, BTNS_CHECK, L"Show properties (F4)"),
         button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
     };
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
@@ -285,6 +283,7 @@ void MainWindow::ApplyDpi()
     SendMessageW(tree_.Handle(), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
+    file_.SetFont(font, dpi_);
     properties_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
@@ -298,7 +297,7 @@ void MainWindow::ApplyDpi()
     font_  = font;
 }
 
-RECT MainWindow::SplitterRect() const
+RECT MainWindow::TreeSplitterRect() const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
@@ -311,18 +310,77 @@ RECT MainWindow::SplitterRect() const
             client.bottom - (status.bottom - status.top)};
 }
 
+/// Between the file and the properties; empty while these are hidden.
+RECT MainWindow::PropertiesSplitterRect() const
+{
+    if (!showProperties_) {
+        return {};
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const RECT tree = TreeSplitterRect();
+    const int width = Scale(kSplitterWidth);
+    // In a narrow window the properties give way to the file, but not completely.
+    const int widest = std::max<int>(client.right - tree.right - width - Scale(kMinFileWidth),
+                                     Scale(kMinPropertiesWidth));
+    const int left   = std::max<int>(client.right - std::min(Scale(propertiesWidth_), widest) - width, tree.right);
+    return {left, tree.top, left + width, tree.bottom};
+}
+
+void MainWindow::StartDragging(POINT point)
+{
+    const RECT treeSplitter = TreeSplitterRect();
+    const RECT propertiesSplitter = PropertiesSplitterRect();
+    if (PtInRect(&treeSplitter, point)) {
+        SetCapture(hwnd_);
+        dragging_   = Splitter::Tree;
+        dragOffset_ = point.x - treeSplitter.left;
+    } else if (PtInRect(&propertiesSplitter, point)) {
+        SetCapture(hwnd_);
+        dragging_   = Splitter::Properties;
+        dragOffset_ = point.x - propertiesSplitter.left;
+    }
+}
+
+void MainWindow::Drag(POINT point)
+{
+    const auto unscale = [this](int value) {
+        return MulDiv(value, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_));
+    };
+    if (dragging_ == Splitter::Tree) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        const int right = showProperties_ ? kSplitterWidth + propertiesWidth_ : 0;
+        const int limit = unscale(client.right) - kSplitterWidth - kMinFileWidth - right;
+        treeWidth_ = std::max(kMinTreeWidth, std::min(unscale(point.x - dragOffset_), limit));
+        Layout();
+    } else if (dragging_ == Splitter::Properties) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
+        const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
+        propertiesWidth_ = std::max(kMinPropertiesWidth, std::min(width, limit));
+        Layout();
+    }
+}
+
 void MainWindow::Layout()
 {
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
     SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
-    const RECT splitter = SplitterRect();
+    const RECT splitter = TreeSplitterRect();
     MoveWindow(tree_.Handle(), 0, splitter.top, splitter.left,
                std::max(0L, splitter.bottom - splitter.top), TRUE);
     RECT client{};
     GetClientRect(hwnd_, &client);
-    properties_.Move({splitter.right, splitter.top, client.right, splitter.bottom});
+    const RECT right = PropertiesSplitterRect();
+    file_.Move({splitter.right, splitter.top, showProperties_ ? right.left : client.right, splitter.bottom});
+    if (showProperties_) {
+        properties_.Move({right.right, splitter.top, client.right, splitter.bottom});
+    }
 
-    // The progress bar has a part of its own, left of the size grip.
+    // The description of the file has a part of its own, left of the size grip. While loading, the
+    // progress bar covers it.
     const int grip = GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_);
     const int parts[]{std::max(0L, client.right - Scale(kProgressWidth) - grip), -1};
     SendMessageW(status_, SB_SETPARTS, ARRAYSIZE(parts), reinterpret_cast<LPARAM>(parts));
@@ -362,6 +420,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_EDIT_COPY_JSON:
         properties_.CopyAllAsJson();
+        break;
+    case IDM_VIEW_PROPERTIES:
+        ShowProperties(!showProperties_);
         break;
     case IDM_VIEW_EXPAND_ALL:
         tree_.ExpandAll(true);
@@ -479,6 +540,7 @@ void MainWindow::OnLoaded(WPARAM run)
         std::ranges::move(request.files, std::back_inserter(open_.files));
         open_.temporary = true;
     } else {
+        file_.Clear(); // so that a reload reads the file again, although it is the same one
         tree_.Show(std::move(result->group));
         open_ = std::move(request);
     }
@@ -547,7 +609,7 @@ void MainWindow::CloseFile()
 /// Title, enabled commands and properties after a file was opened or closed.
 void MainWindow::UpdateState()
 {
-    properties_.Show(tree_.SelectedSections());
+    ShowSelection();
     const bool open = !open_.files.empty();
     const std::wstring name =
         open_.temporary ? tree_.Content().name : open ? open_.files.front().filename().wstring() : L"";
@@ -558,4 +620,25 @@ void MainWindow::UpdateState()
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (open ? MF_ENABLED : MF_GRAYED));
         SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(open, 0));
     }
+}
+
+/// The properties of the selected node and the content of its file, if it has one.
+void MainWindow::ShowSelection()
+{
+    properties_.Show(tree_.SelectedSections());
+    if (const std::wstring& path = tree_.SelectedFile(); path.empty()) {
+        file_.Clear();
+    } else {
+        file_.Show(path);
+    }
+    SendMessageW(status_, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(file_.Description().c_str()));
+}
+
+void MainWindow::ShowProperties(bool show)
+{
+    showProperties_ = show;
+    properties_.SetVisible(show);
+    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_PROPERTIES, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
+    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(show, 0));
+    Layout();
 }
