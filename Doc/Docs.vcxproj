@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Helper project: generates the Doxygen documentation into Bin\Docs\html.
+  Built on request only: right click > Build. Taken over from ClipWatch.
+
+  Version.doxyfile is written first, so the documentation carries the version
+  of the tree it was generated from (CbprojEditor.dox pulls it in by @INCLUDE).
+  Doxygen must be on the PATH (https://www.doxygen.nl). If it is missing, the
+  build only prints a note and does not fail.
+-->
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{2244A627-897E-4805-83FC-F3974DD7C69A}</ProjectGuid>
+    <RootNamespace>CbprojEditorDocs</RootNamespace>
+    <ProjectName>Docs</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- The sources are not inputs of this project: without this, Visual Studio
+         would call it up to date and generate nothing. -->
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros">
+    <!-- Project root (one level above Doc\). CbprojEditor.dox uses paths relative to it. -->
+    <CbprojEditorRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</CbprojEditorRoot>
+  </PropertyGroup>
+  <PropertyGroup>
+    <IntDir>$(CbprojEditorRoot)Obj\Docs\</IntDir>
+    <OutDir>$(CbprojEditorRoot)Bin\Docs\</OutDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <PostBuildEvent>
+      <Command>where doxygen &gt;nul 2&gt;&amp;1 || (echo Doxygen was not found in PATH - documentation skipped. &amp; exit /b 0)
+cd /d "$(CbprojEditorRoot)"
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(CbprojEditorRoot)Tools\GenerateVersion.ps1" -ProjectDir "$(CbprojEditorRoot)." -OutputPath "$(CbprojEditorRoot)Version.h" -DoxygenPath "$(CbprojEditorRoot)Version.doxyfile" -VersionFile "$(CbprojEditorRoot)Version.txt"
+if errorlevel 1 exit /b 1
+doxygen Doc\CbprojEditor.dox</Command>
+      <Message>Generating Doxygen documentation</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <None Include="..\Bin\Docs\html\index.html" />
+    <None Include="CbprojEditor.dox" />
+    <None Include="README.md" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

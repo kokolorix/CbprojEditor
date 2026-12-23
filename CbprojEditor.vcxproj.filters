@@ -13,6 +13,9 @@
     <Filter Include="Res">
       <UniqueIdentifier>{93e4fc54-8103-40b8-9caa-956f1dc4f353}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Tools">
+      <UniqueIdentifier>{5b0c1d0e-6f43-4c0b-9d55-2f6c7e1a8b34}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Src\main.cpp">
@@ -26,10 +29,27 @@
     <None Include="Hlp\README.md">
       <Filter>Hlp</Filter>
     </None>
+    <None Include="Tools\GenerateVersion.ps1">
+      <Filter>Tools</Filter>
+    </None>
+    <None Include="Tools\WriteBuildInfo.ps1">
+      <Filter>Tools</Filter>
+    </None>
+    <None Include="Version.txt" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="Res\CbprojEditor.rc">
       <Filter>Res</Filter>
     </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Res\resource.h">
+      <Filter>Res</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Res\CbprojEditor.ico">
+      <Filter>Res</Filter>
+    </Image>
   </ItemGroup>
 </Project>
