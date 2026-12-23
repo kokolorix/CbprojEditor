@@ -193,8 +193,6 @@ void ProjectTree::Show(ProjectGroup group)
         }
     }
     TreeView_Expand(tree_, root, TVE_EXPAND);
-    Populate(active);
-    TreeView_Expand(tree_, active, TVE_EXPAND);
     TreeView_SelectItem(tree_, active);
     updating_ = false;
 }
