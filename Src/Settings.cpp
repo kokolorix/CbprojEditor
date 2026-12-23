@@ -223,4 +223,9 @@ void ClearRecent()
     WriteRecent({});
 }
 
+std::filesystem::path LoadBdsLib()
+{
+    return Read(L"Environment", L"BDSLIB");
+}
+
 } // namespace Settings

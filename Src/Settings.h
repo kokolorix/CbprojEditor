@@ -29,9 +29,12 @@
 ///     ShowIndentGuides=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
+///     [Environment]
+///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
 /// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
-/// font size of the file view.
+/// font size of the file view. BDSLIB is only read, never written; without it the folder is looked up,
+/// see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
 /// with several instances. Missing or unusable values are replaced by the defaults.
@@ -68,5 +71,8 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+/// The folder with the libraries of C++Builder, if it is set.
+std::filesystem::path LoadBdsLib();
 
 } // namespace Settings

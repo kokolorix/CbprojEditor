@@ -57,7 +57,8 @@ struct Project {
     std::wstring activePlatform;         ///< MSBuild name, such as "Win64x".
     std::vector<BuildConfiguration> configurations; ///< Without "Base", which every one derives from.
     std::vector<TargetPlatform> platforms; ///< The enabled ones.
-    std::vector<SourceFile> files;       ///< In build order.
+    std::vector<SourceFile> files;       ///< By name, as in C++Builder.
+    std::vector<SourceFile> references;  ///< The .bpi and .lib files it is linked with, by name.
     std::vector<PropertySection> sections;
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
     std::vector<OptionSet> baseOptionSets;

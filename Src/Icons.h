@@ -13,6 +13,7 @@ enum class Icon {
     Platforms,
     Platform,
     OptionSet,
+    Folder,
     Unit,
     Cpp,
     Header,
