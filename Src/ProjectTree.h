@@ -3,16 +3,29 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "ContentSearch.h"
 #include "Icons.h"
+#include "NamePattern.h"
 #include "Project.h"
 
 /// The tree view on the left, laid out like the Projects window of C++Builder.
+///
+/// With a filter it shows only the projects and files that match, and what leads to them, as the
+/// Solution Explorer of Visual Studio does.
 class ProjectTree {
 public:
+    struct Filter {
+        NamePattern names;      ///< Empty to show everything.
+        bool references = true; ///< Also in the nodes "Requires".
+        ContentHits contents;   ///< Files that match because of their content.
+    };
+
     bool Create(HWND parent, int id);
     HWND Handle() const { return tree_; }
 
@@ -25,43 +38,90 @@ public:
     void Clear();
     void ExpandAll(bool expand);
 
+    /// Keeps the selection if the node is still there. Without a filter the tree is again as it was
+    /// before, with the last selected node. Returns true if another node is selected now.
+    bool SetFilter(Filter filter);
+    bool Filtered() const { return !filter_.names.Empty(); }
+    /// The number of nodes that match, and whether there are more than the tree shows.
+    size_t Matches() const { return matches_; }
+    bool Limited() const { return limited_; }
+    /// The files whose content can be searched, each one once.
+    std::vector<std::wstring> TextFiles() const;
+    /// Selects the first match if nothing is selected.
+    void SelectFirstMatch();
+
     const ProjectGroup& Content() const { return content_; }
     /// The properties of the selected node; empty if none is selected.
     const std::vector<PropertySection>& SelectedSections() const;
     /// The path of the selected node if it stands for a file, otherwise empty. It may contain
     /// MSBuild macros.
     const std::wstring& SelectedFile() const;
-    /// True while Show() or Clear() runs; the selection changes on the way mean nothing.
+    /// Where the filter has found its text in the selected file.
+    std::optional<TextPosition> SelectedPosition() const;
+    /// True while the nodes are replaced; the selection changes on the way mean nothing.
     bool Updating() const { return updating_; }
 
     /// For TVN_ITEMEXPANDING: adds the nodes below a project.
     void OnItemExpanding(const NMTREEVIEWW& change);
     /// Answers TVN_GETINFOTIP with the full path of the node.
     void OnGetInfoTip(NMTVGETINFOTIPW& tip) const;
+    /// Answers NM_CUSTOMDRAW: marks what matches the filter.
+    LRESULT OnCustomDraw(const NMTVCUSTOMDRAW& draw) const;
 
 private:
-    struct NodeInfo {
+    /// Part of the content; tells the same node after the tree was built again.
+    using Key = const void*;
+
+    /// What a node of the tree shows.
+    struct Node {
+        std::wstring text;
+        Icon icon = Icon::File;
         std::wstring tip;
-        const std::vector<PropertySection>* sections; ///< In content_; nullptr if there are none.
+        const std::vector<PropertySection>* sections = nullptr; ///< In content_; nullptr if there are none.
+        Key key = nullptr;
         const std::wstring* file = nullptr; ///< In content_; the path if the node is a file to look at.
-        const Project* pending = nullptr; ///< The project whose nodes are not added yet.
+        bool bold = false;
+        bool searched = false;              ///< The filter looks at it, not only at what is below.
+        bool references = false;            ///< It is the node "Requires".
+        const Project* pending = nullptr;   ///< The project whose nodes are not added yet.
+        std::vector<Node> children;
+        std::pair<size_t, size_t> match{};  ///< Start and length in the text; no length if it does not match.
+        bool expanded = false;
     };
 
-    HTREEITEM AddItem(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip,
-                  const std::vector<PropertySection>* sections, bool bold = false);
-    HTREEITEM AddProject(HTREEITEM parent, const Project& project, bool active);
+    static Node MakeNode(std::wstring text, Icon icon, std::wstring tip, const std::vector<PropertySection>* sections);
+    static Node MakeProject(const Project& project, bool active);
+    static Node MakeFile(const SourceFile& file);
+    static Node MakeFiles(const wchar_t* text, const std::vector<SourceFile>& files);
+    static std::vector<Node> MakeOptionSets(const std::vector<OptionSet>& optionSets);
+    static std::vector<Node> MakeConfigurations(const std::vector<BuildConfiguration>& configurations,
+                                                const std::wstring& active);
+    static std::vector<Node> MakeContent(const Project& project);
+
+    HTREEITEM Insert(HTREEITEM parent, Node node);
+    void Build();
+    void Rebuild();
+    void InsertProjects(HTREEITEM parent);
+    bool Match(Node& node);
     void Populate(HTREEITEM item);
-    const NodeInfo* Info(HTREEITEM item) const;
-    NodeInfo* Info(HTREEITEM item) { return const_cast<NodeInfo*>(std::as_const(*this).Info(item)); }
-    void AddConfigurations(HTREEITEM parent, const std::vector<BuildConfiguration>& configurations,
-                           const std::wstring& active);
-    void AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& optionSets);
-    void AddFile(HTREEITEM parent, const SourceFile& file);
-    void AddFiles(HTREEITEM parent, const std::vector<SourceFile>& files);
+    const Node* Info(HTREEITEM item) const;
+    Node* Info(HTREEITEM item) { return const_cast<Node*>(std::as_const(*this).Info(item)); }
+    HTREEITEM FindChild(HTREEITEM parent, Key key) const;
+    void Remember();
+    void RememberExpanded(HTREEITEM first);
+    void Expand(HTREEITEM first);
+    bool SelectRemembered();
     void ExpandBelow(HTREEITEM first, UINT code);
 
     HWND tree_ = nullptr;
     bool updating_ = false;
     ProjectGroup content_;
-    std::vector<NodeInfo> nodes_; ///< An item's lParam is the index.
+    std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
+
+    Filter filter_;
+    bool showsAll_ = true;             ///< The tree was built without a filter.
+    size_t matches_ = 0;
+    bool limited_ = false;
+    std::vector<Key> selected_;        ///< The last selected node with those above it, from the top.
+    std::unordered_set<Key> expanded_; ///< From the last time without a filter.
 };

@@ -6,6 +6,7 @@
 #include <cwchar>
 #include <string>
 
+#include "FileView.h"
 #include "Project.h"
 
 #pragma comment(lib, "ole32.lib")
@@ -16,6 +17,8 @@ namespace {
 constexpr wchar_t kWindow[] = L"Window";
 constexpr wchar_t kView[]   = L"View";
 constexpr wchar_t kRecent[] = L"Recent";
+constexpr wchar_t kExplorer[] = L"Explorer";
+constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
 constexpr int kMinWindowHeight = 150;
 constexpr int kMaxPaneWidth    = 5000;
@@ -165,12 +168,18 @@ View LoadView()
     view.treeWidth       = ReadInt(kView, L"TreeWidth", view.treeWidth, 1, kMaxPaneWidth);
     view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
     view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
+    view.miniMap         = ReadInt(kView, L"MiniMap", view.miniMap, 0, 1) != 0;
+    view.miniMapWidth    = ReadInt(kView, L"MiniMapWidth", view.miniMapWidth, FileView::kMinMiniMapWidth,
+                                   FileView::kMaxMiniMapWidth);
     TextOptions& text = view.text;
     text.wordWrap         = ReadInt(kView, L"WordWrap", text.wordWrap, 0, 1) != 0;
     text.tabWidth         = ReadInt(kView, L"TabWidth", text.tabWidth, 1, 8);
     text.showSpaceTab     = ReadInt(kView, L"ShowSpaceTab", text.showSpaceTab, 0, 1) != 0;
     text.showLineEnds     = ReadInt(kView, L"ShowLineEnds", text.showLineEnds, 0, 1) != 0;
     text.showIndentGuides = ReadInt(kView, L"ShowIndentGuides", text.showIndentGuides, 0, 1) != 0;
+    view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
+    view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
+    view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
     return view;
 }
 
@@ -182,11 +191,56 @@ void SaveView(const View& view)
     WriteInt(kView, L"TreeWidth", view.treeWidth);
     WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
     WriteInt(kView, L"Zoom", view.zoom);
+    WriteInt(kView, L"MiniMap", view.miniMap);
+    WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);
     WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
     WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
+    WriteInt(kView, L"Filesystem", view.filesystem);
+    WriteInt(kView, L"SearchContents", view.searchContents);
+    WriteInt(kView, L"SearchRequires", view.searchRequires);
+}
+
+Explorer LoadExplorer()
+{
+    Explorer explorer;
+    for (size_t i = 1; i <= kMaxRoots; ++i) {
+        std::wstring root = Read(kExplorer, (L"Root" + std::to_wstring(i)).c_str());
+        if (root.empty()) {
+            break;
+        }
+        explorer.roots.emplace_back(std::move(root));
+    }
+    explorer.filterMatchCase = ReadInt(kExplorer, L"FilterMatchCase", 0, 0, 1) != 0;
+    explorer.filterRegex     = ReadInt(kExplorer, L"FilterRegex", 0, 0, 1) != 0;
+    explorer.flat            = ReadInt(kExplorer, L"Flat", 0, 0, 1) != 0;
+    explorer.matchCase       = ReadInt(kExplorer, L"MatchCase", 0, 0, 1) != 0;
+    explorer.wholeWord       = ReadInt(kExplorer, L"WholeWord", 0, 0, 1) != 0;
+    explorer.searchRegex     = ReadInt(kExplorer, L"SearchRegex", 0, 0, 1) != 0;
+    return explorer;
+}
+
+void SaveExplorer(const Explorer& explorer)
+{
+    Prepare();
+    for (size_t i = 0; i < kMaxRoots; ++i) {
+        const std::wstring key = L"Root" + std::to_wstring(i + 1);
+        if (i < explorer.roots.size()) {
+            Write(kExplorer, key.c_str(), explorer.roots[i].native());
+        } else if (Read(kExplorer, key.c_str()).empty()) {
+            break;
+        } else { // left over from a longer list
+            WritePrivateProfileStringW(kExplorer, key.c_str(), nullptr, File().c_str());
+        }
+    }
+    WriteInt(kExplorer, L"FilterMatchCase", explorer.filterMatchCase);
+    WriteInt(kExplorer, L"FilterRegex", explorer.filterRegex);
+    WriteInt(kExplorer, L"Flat", explorer.flat);
+    WriteInt(kExplorer, L"MatchCase", explorer.matchCase);
+    WriteInt(kExplorer, L"WholeWord", explorer.wholeWord);
+    WriteInt(kExplorer, L"SearchRegex", explorer.searchRegex);
 }
 
 std::vector<std::filesystem::path> LoadRecent()

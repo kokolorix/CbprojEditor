@@ -1,16 +1,32 @@
 #include "FileView.h"
 
 #include <commctrl.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
+#include <format>
 #include <string>
 
+#include "Clipboard.h"
 #include "Theme.h"
 
 namespace {
 
+constexpr wchar_t kClassName[] = L"CbprojEditorFileView";
+constexpr int kEditorId  = 100;
+constexpr int kMiniMapId = 101;
+constexpr int kFindId    = 102;
+constexpr UINT kToggleFilterMessage = WM_APP; // the line in wParam
+constexpr WORD kScintillaCopy = 13;           // of the context menu of Scintilla
+
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
+constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
+constexpr int kMinEditorWidth  = 80; // at 96 DPI
+constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
+constexpr size_t kMaxMatches   = 100000;
+constexpr size_t kNoMatch      = static_cast<size_t>(-1);
 constexpr sptr_t kMaxWordSearch = 8 * 1024 * 1024; // the selected word is not marked in larger files
 constexpr int kMaxWordMatches   = 5000;
 
@@ -18,7 +34,14 @@ constexpr int kMaxWordMatches   = 5000;
 
 bool FileView::Register(HINSTANCE instance)
 {
-    return Scintilla_RegisterClasses(instance) != 0;
+    WNDCLASSEXW wc{};
+    wc.cbSize        = sizeof(wc);
+    wc.lpfnWndProc   = WndProc;
+    wc.hInstance     = instance;
+    wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = kClassName;
+    return Scintilla_RegisterClasses(instance) != 0 && RegisterClassExW(&wc) != 0 &&
+           FindBar::Register(instance) && MiniMap::Register(instance);
 }
 
 void FileView::Unregister()
@@ -28,28 +51,136 @@ void FileView::Unregister()
 
 bool FileView::Create(HWND parent, int id)
 {
+    return CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, nullptr, WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, parent,
+                           reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr),
+                           this) != nullptr;
+}
+
+bool FileView::CreateControls()
+{
     HINSTANCE instance = GetModuleHandleW(nullptr);
-    editor_ = CreateWindowExW(0, L"Scintilla", L"File", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN, 0, 0, 0, 0, parent,
-                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
-    message_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_CENTER | SS_NOPREFIX, 0, 0, 0, 0, parent, nullptr,
+    if (!find_.Create(hwnd_, kFindId, *this)) {
+        return false;
+    }
+    editor_ = CreateWindowExW(0, L"Scintilla", L"File", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN, 0, 0, 0, 0, hwnd_,
+                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEditorId)), instance, nullptr);
+    message_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_CENTER | SS_NOPREFIX, 0, 0, 0, 0, hwnd_, nullptr,
                                instance, nullptr);
-    if (!editor_ || !message_) {
+    if (!editor_ || !message_ || !miniMap_.Create(hwnd_, kMiniMapId, editor_)) {
         return false;
     }
     SetWindowSubclass(editor_, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
     sci_ = Sci(editor_);
     ConfigureEditor(sci_, pointSize_);
+    sci_(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, kVisibleSlop);
+    sci_(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, kVisibleSlop);
+    sci_(SCI_SETVSCROLLBAR, !miniMapVisible_);
     return true;
 }
 
-LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self)
+LRESULT CALLBACK FileView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
+    if (msg == WM_NCCREATE) {
+        auto* self = static_cast<FileView*>(reinterpret_cast<const CREATESTRUCTW*>(lParam)->lpCreateParams);
+        self->hwnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<FileView*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    return self ? self->HandleMessage(msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg) {
+    case WM_CREATE:
+        return CreateControls() ? 0 : -1;
+    case WM_SIZE:
+        Layout();
+        return 0;
+    case WM_SETFOCUS:
+        SetFocus(editor_);
+        return 0;
+    case WM_NOTIFY:
+        if (const auto& header = *reinterpret_cast<const NMHDR*>(lParam); header.hwndFrom == editor_) {
+            OnNotify(header);
+        }
+        return 0;
+    case kToggleFilterMessage:
+        ToggleFilter(static_cast<sptr_t>(wParam));
+        return 0;
+    case WM_CTLCOLORSTATIC: // the message
+        return Theme::ColorText(wParam);
+    case WM_ERASEBKGND: { // seen only as the line before the minimap
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        FillRect(reinterpret_cast<HDC>(wParam), &client, Theme::Brush(Theme::Colors().face));
+        return TRUE;
+    }
+    case WM_LBUTTONDOWN:
+        if (const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}; OnMiniMapEdge(point)) {
+            SetCapture(hwnd_);
+            resizing_     = true;
+            resizeOffset_ = point.x - miniMapEdge_.left;
+        }
+        return 0;
+    case WM_MOUSEMOVE:
+        if (resizing_) {
+            DragMiniMapEdge(GET_X_LPARAM(lParam));
+        }
+        return 0;
+    case WM_LBUTTONUP:
+        if (resizing_) {
+            ReleaseCapture();
+        }
+        return 0;
+    case WM_CAPTURECHANGED:
+        resizing_ = false;
+        return 0;
+    case WM_SETCURSOR: {
+        POINT point{};
+        GetCursorPos(&point);
+        ScreenToClient(hwnd_, &point);
+        if (reinterpret_cast<HWND>(wParam) == hwnd_ && LOWORD(lParam) == HTCLIENT && OnMiniMapEdge(point)) {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+            return TRUE;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd_, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
+{
+    const auto& self = *reinterpret_cast<const FileView*>(data);
     switch (msg) {
     case WM_GETDLGCODE:
         // Scintilla wants all keys. While nothing can be typed, Tab goes to the next pane and Escape
         // to the window.
-        if (reinterpret_cast<const FileView*>(self)->sci_(SCI_GETREADONLY)) {
+        if (self.sci_(SCI_GETREADONLY)) {
             return DLGC_WANTARROWS | DLGC_WANTCHARS;
+        }
+        break;
+    // Scintilla would copy the hidden lines as well.
+    case WM_KEYDOWN:
+        if (self.linesFiltered_ && (wParam == 'C' || wParam == VK_INSERT) && GetKeyState(VK_CONTROL) < 0 &&
+            GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
+            self.CopyVisibleLines();
+            return 0;
+        }
+        break;
+    case WM_COPY:
+        if (self.linesFiltered_) {
+            self.CopyVisibleLines();
+            return 0;
+        }
+        break;
+    case WM_COMMAND:
+        if (self.linesFiltered_ && LOWORD(wParam) == kScintillaCopy) {
+            self.CopyVisibleLines();
+            return 0;
         }
         break;
     case WM_NCDESTROY:
@@ -66,15 +197,26 @@ void FileView::Show(const std::wstring& path)
     if (path == path_) {
         return;
     }
-    path_ = path;
     if (path.find(L"$(") != std::wstring::npos) {
-        file_ = {};
-        file_.error = L"The path contains an MSBuild macro.";
-    } else {
-        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-        file_ = ReadTextFile(path);
-        SetCursor(previous);
+        ShowProblem(path, L"The path contains an MSBuild macro.");
+        return;
     }
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    SetFile(path, ReadTextFile(path));
+    SetCursor(previous);
+}
+
+void FileView::ShowProblem(const std::wstring& title, const std::wstring& problem)
+{
+    TextFile file;
+    file.error = problem;
+    SetFile(title, std::move(file));
+}
+
+void FileView::SetFile(const std::wstring& path, TextFile file)
+{
+    path_     = path;
+    file_     = std::move(file);
     language_ = LanguageOf(path);
     SetText();
 
@@ -82,16 +224,26 @@ void FileView::Show(const std::wstring& path)
     if (failed) {
         SetWindowTextW(message_, (L"\n" + path + L"\n\n" + file_.error).c_str());
     }
+    if (failed && GetFocus() == editor_) {
+        SetFocus(GetParent(hwnd_));
+    }
     ShowWindow(message_, failed ? SW_SHOWNA : SW_HIDE);
     ShowWindow(editor_, failed ? SW_HIDE : SW_SHOWNA);
+    ShowWindow(miniMap_.Handle(), !failed && miniMapVisible_ ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(hwnd_, SW_SHOWNA);
 }
 
 /// Moves the text of the file into the control.
 void FileView::SetText()
 {
+    matches_.clear();
+    current_       = kNoMatch;
+    linesFiltered_ = false; // SCI_CLEARALL shows all lines
+    filterPaused_  = false;
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_CLEARALL);
     ApplyLanguage(sci_, language_, pointSize_);
+    miniMap_.Reset();
     sci_(SCI_ADDTEXT, file_.text.size(), file_.text.data());
     file_.text = {};
     sci_(SCI_SETEOLMODE, file_.lineEnds == LineEnds::Lf   ? SC_EOL_LF
@@ -105,6 +257,30 @@ void FileView::SetText()
     sci_(SCI_SETFIRSTVISIBLELINE, 0);
     sci_(SCI_SETXOFFSET, 0);
     UpdateMargins();
+    if (findVisible_) {
+        Search();
+    }
+}
+
+void FileView::Reveal(const TextPosition& position)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (linesFiltered_) { // the line may be hidden
+        filterPaused_ = true;
+        UpdateLineFilter();
+        UpdateFindStatus();
+    }
+    const sptr_t line  = std::min(static_cast<sptr_t>(position.line), sci_(SCI_GETLINECOUNT) - 1);
+    const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    const sptr_t start = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
+                              static_cast<sptr_t>(position.column));
+    const sptr_t end   = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(start),
+                              static_cast<sptr_t>(position.length));
+    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));
+    sci_(SCI_SETSEL, static_cast<uptr_t>(start), std::max(start, end));
+    sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
 }
 
 void FileView::Clear()
@@ -112,20 +288,19 @@ void FileView::Clear()
     if (!Visible()) {
         return;
     }
-    if (GetFocus() == editor_) {
-        SetFocus(GetParent(editor_));
+    if (IsChild(hwnd_, GetFocus())) {
+        SetFocus(GetParent(hwnd_));
     }
     path_.clear();
     file_ = {};
     language_ = Language::None;
     SetText();
-    ShowWindow(editor_, SW_HIDE);
-    ShowWindow(message_, SW_HIDE);
+    ShowWindow(hwnd_, SW_HIDE);
 }
 
 std::wstring FileView::Description() const
 {
-    if (!Visible() || !file_.error.empty()) {
+    if (!HasText()) {
         return {};
     }
     const wchar_t* lineEnds = file_.lineEnds == LineEnds::CrLf ? L"CRLF"
@@ -133,6 +308,110 @@ std::wstring FileView::Description() const
                               : file_.lineEnds == LineEnds::Cr ? L"CR"
                                                                : L"Mixed line ends";
     return std::wstring(LanguageName(language_)) + L"  |  " + EncodingName(file_) + L"  |  " + lineEnds;
+}
+
+void FileView::NotifyStatus() const
+{
+    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kStatusChanged),
+                 reinterpret_cast<LPARAM>(hwnd_));
+}
+
+/// The index of Scintilla has the characters before the line, so only the line itself is counted.
+sptr_t FileView::CharactersBefore(sptr_t position) const
+{
+    const auto line  = static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position)));
+    const auto start = static_cast<uptr_t>(sci_(SCI_POSITIONFROMLINE, line));
+    return sci_(SCI_INDEXPOSITIONFROMLINE, line, SC_LINECHARACTERINDEX_UTF32) +
+           sci_(SCI_COUNTCHARACTERS, start, position);
+}
+
+/// As in ClipWatch: lines and columns count from 1, and a tab is one column.
+std::wstring FileView::SelectionText() const
+{
+    if (!HasText()) {
+        return {};
+    }
+    const auto lineOf   = [this](sptr_t position) { return sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position)); };
+    const auto startOf  = [this](sptr_t line) { return sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)); };
+    const auto columnOf = [&](sptr_t position) {
+        return sci_(SCI_COUNTCHARACTERS, static_cast<uptr_t>(startOf(lineOf(position))), position) + 1;
+    };
+    const auto counted = [](sptr_t count, const wchar_t* noun) {
+        return std::format(L"{} {}{}", count, noun, count == 1 ? L"" : L"s");
+    };
+
+    // All of them together: a rectangle or Ctrl+click makes several.
+    sptr_t first      = 0;
+    sptr_t last       = 0;
+    sptr_t characters = 0;
+    sptr_t lines      = 0;
+    sptr_t ranges     = 0;
+    const sptr_t count = sci_(SCI_GETSELECTIONS);
+    for (sptr_t i = 0; i < count; ++i) {
+        const sptr_t start = sci_(SCI_GETSELECTIONNSTART, static_cast<uptr_t>(i));
+        const sptr_t end   = sci_(SCI_GETSELECTIONNEND, static_cast<uptr_t>(i));
+        if (end <= start) {
+            continue;
+        }
+        first = ranges == 0 ? start : std::min(first, start);
+        last  = std::max(last, end);
+        ++ranges;
+        characters += CharactersBefore(end) - CharactersBefore(start);
+        // A selection that ends at the start of a line has nothing of it.
+        const sptr_t endLine = lineOf(end);
+        lines += endLine - lineOf(start) + (startOf(endLine) == end ? 0 : 1);
+    }
+
+    if (ranges == 0) {
+        const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+        return std::format(L"Ln {}, Col {}", lineOf(caret) + 1, columnOf(caret));
+    }
+    std::wstring text = std::format(L"Ln {}, Col {}\u2013", lineOf(first) + 1, columnOf(first));
+    if (lineOf(first) == lineOf(last)) {
+        text += std::to_wstring(columnOf(last));
+    } else {
+        text.insert(text.size() - 1, L" ");
+        text += std::format(L" Ln {}, Col {}", lineOf(last) + 1, columnOf(last));
+    }
+    return text + L"  (" + (ranges > 1 ? counted(ranges, L"selection") + L", " : L"") +
+           counted(characters, L"character") + L", " + counted(lines, L"line") + L")";
+}
+
+int FileView::ZoomPercent() const
+{
+    const int zoomed = std::max(pointSize_ + Zoom(), 2); // Scintilla draws nothing smaller
+    return (zoomed * 100 + pointSize_ / 2) / pointSize_;
+}
+
+void FileView::ShowZoomMenu(POINT point)
+{
+    enum : UINT { kIn = 1, kOut, kPercent = 100 };
+    constexpr int kPercents[]{50, 75, 100, 150, 200};
+    // Scintilla zooms by points, so this is the nearest size.
+    const auto pointsFor = [this](int percent) {
+        return static_cast<int>(std::lround(pointSize_ * (percent - 100) / 100.0));
+    };
+    const int zoom = Zoom();
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING | (zoom < kMaxZoom ? MF_ENABLED : MF_GRAYED), kIn, L"Zoom &In\tCtrl++");
+    AppendMenuW(menu, MF_STRING | (zoom > kMinZoom ? MF_ENABLED : MF_GRAYED), kOut, L"Zoom &Out\tCtrl+-");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    for (const int percent : kPercents) {
+        const std::wstring text = std::format(L"&{}%{}", percent, percent == 100 ? L"\tCtrl+0" : L"");
+        const UINT id = kPercent + static_cast<UINT>(percent);
+        AppendMenuW(menu, MF_STRING, id, text.c_str());
+        if (pointsFor(percent) == zoom) {
+            CheckMenuRadioItem(menu, id, id, id, MF_BYCOMMAND);
+        }
+    }
+    const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN,
+                                                          point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    if (command == kIn || command == kOut) {
+        SetZoom(zoom + (command == kIn ? 1 : -1));
+    } else if (command > kPercent) {
+        SetZoom(pointsFor(static_cast<int>(command - kPercent)));
+    }
 }
 
 void FileView::SetFont(HFONT font, UINT dpi)
@@ -146,36 +425,86 @@ void FileView::SetFont(HFONT font, UINT dpi)
     SendMessageW(message_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     // With the first version of per-monitor DPI, Windows tells only the top-level window.
     SendMessageW(editor_, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
-    ApplyLanguage(sci_, language_, pointSize_);
+    ApplyStyles(sci_, language_, pointSize_);
+    miniMap_.Reset();
+    find_.SetFont(font, dpi);
     UpdateMargins();
+    Layout();
+}
+
+void FileView::SetOptions(const TextOptions& options)
+{
+    ApplyOptions(sci_, options);
+    miniMap_.Reset(); // for the width of the tabs
 }
 
 void FileView::ApplyTheme()
 {
     ApplyStyles(sci_, language_, pointSize_);
+    miniMap_.Reset();
     Theme::ApplyToControl(editor_); // the scroll bars
+    find_.ApplyTheme();
     InvalidateRect(message_, nullptr, TRUE);
 }
 
 void FileView::Move(const RECT& area)
 {
-    const int width  = std::max(0L, area.right - area.left);
-    const int height = std::max(0L, area.bottom - area.top);
-    MoveWindow(editor_, area.left, area.top, width, height, TRUE);
-    MoveWindow(message_, area.left, area.top, width, height, TRUE);
+    MoveWindow(hwnd_, area.left, area.top, std::max(0L, area.right - area.left), std::max(0L, area.bottom - area.top),
+               TRUE);
+}
+
+void FileView::Layout()
+{
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const int width  = client.right;
+    const int top    = findVisible_ ? find_.Height() : 0;
+    const int height = std::max(0L, client.bottom - top);
+    if (findVisible_) {
+        MoveWindow(find_.Handle(), 0, 0, width, top, TRUE);
+    }
+    MoveWindow(message_, 0, top, width, height, TRUE);
+    if (!miniMapVisible_) {
+        miniMapEdge_ = {};
+        MoveWindow(editor_, 0, top, width, height, TRUE);
+        return;
+    }
+    // In a narrow view the minimap gives way first, but not completely.
+    const int map  = std::min(Scale(miniMapWidth_), std::max(Scale(kMinMiniMapWidth), width - Scale(kMinEditorWidth)));
+    const int edge = std::max(0, width - map - 1);
+    MoveWindow(editor_, 0, top, edge, height, TRUE);
+    MoveWindow(miniMap_.Handle(), edge + 1, top, map, height, TRUE);
+    miniMap_.SetGrip(Scale(kMiniMapGrip));
+    miniMapEdge_ = {edge, top, edge + 1 + Scale(kMiniMapGrip), top + height};
 }
 
 void FileView::OnNotify(const NMHDR& header)
 {
+    const auto& notification = reinterpret_cast<const SCNotification&>(header);
     switch (header.code) {
     case SCN_UPDATEUI:
-        if (reinterpret_cast<const SCNotification&>(header).updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
+        if (notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
             HighlightBraces();
             HighlightSelectedWord();
+            NotifyStatus();
+        }
+        break;
+    case SCN_PAINTED: // after everything that changes the visible lines
+        miniMap_.Update();
+        break;
+    case SCN_MODIFIED:
+        if (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
+            miniMap_.Reset();
+        }
+        break;
+    case SCN_DOUBLECLICK:
+        if (linesFiltered_ || filterPaused_) { // once Scintilla is done with the click
+            PostMessageW(hwnd_, kToggleFilterMessage, static_cast<WPARAM>(notification.line), 0);
         }
         break;
     case SCN_ZOOM:
         UpdateMargins();
+        NotifyStatus();
         break;
     default:
         break;
@@ -187,7 +516,8 @@ void FileView::UpdateMargins()
 {
     const std::string digits(std::max<size_t>(3, std::to_string(sci_(SCI_GETLINECOUNT)).size()), '9');
     sci_(SCI_SETMARGINWIDTHN, 0, sci_(SCI_TEXTWIDTH, STYLE_LINENUMBER, ("_" + digits).c_str()));
-    sci_(SCI_SETMARGINWIDTHN, 1, MulDiv(kFoldMarginWidth, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI));
+    // Unfolding would show lines that the filter hides.
+    sci_(SCI_SETMARGINWIDTHN, 1, linesFiltered_ ? 0 : Scale(kFoldMarginWidth));
 }
 
 void FileView::HighlightBraces()
@@ -226,10 +556,7 @@ void FileView::HighlightSelectedWord()
         !sci_(SCI_ISRANGEWORD, static_cast<uptr_t>(start), end)) {
         return;
     }
-    std::string word(static_cast<size_t>(end - start) + 1, '\0'); // with the terminator
-    Sci_TextRangeFull range{{start, end}, word.data()};
-    sci_(SCI_GETTEXTRANGEFULL, 0, &range);
-    word.pop_back();
+    const std::string word = TextOf(start, end);
 
     sci_(SCI_SETSEARCHFLAGS, SCFIND_MATCHCASE | SCFIND_WHOLEWORD);
     sptr_t position = 0;
@@ -242,4 +569,297 @@ void FileView::HighlightSelectedWord()
         position = sci_(SCI_GETTARGETEND);
         sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(from), position - from);
     }
+}
+
+std::string FileView::TextOf(sptr_t start, sptr_t end) const
+{
+    std::string text(static_cast<size_t>(end - start) + 1, '\0'); // with the terminator
+    Sci_TextRangeFull range{{start, end}, text.data()};
+    sci_(SCI_GETTEXTRANGEFULL, 0, &range);
+    text.pop_back();
+    return text;
+}
+
+// --- Search ---
+
+void FileView::ShowFind()
+{
+    if (!HasText()) {
+        return;
+    }
+    if (!findVisible_) {
+        findVisible_ = true;
+        Layout();
+        ShowWindow(find_.Handle(), SW_SHOWNA);
+        SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kFindToggled),
+                     reinterpret_cast<LPARAM>(hwnd_));
+    }
+    const sptr_t start = sci_(SCI_GETSELECTIONSTART);
+    const sptr_t end   = sci_(SCI_GETSELECTIONEND);
+    std::wstring selected;
+    if (sci_(SCI_GETSELECTIONS) == 1 && end - start <= 200) {
+        selected = FromUtf8(TextOf(start, end));
+    }
+    if (!selected.empty() && selected.find_first_of(L"\r\n") == std::wstring::npos && selected != find_.Text()) {
+        find_.SetText(selected); // searches as well
+    } else {
+        Search();
+    }
+    find_.Focus();
+}
+
+void FileView::HideFind()
+{
+    if (!findVisible_) {
+        return;
+    }
+    const bool focused = IsChild(hwnd_, GetFocus());
+    findVisible_  = false;
+    filterPaused_ = false;
+    ClearSearch();
+    UpdateLineFilter();
+    if (focused) {
+        SetFocus(HasText() ? editor_ : GetParent(hwnd_));
+    }
+    ShowWindow(find_.Handle(), SW_HIDE);
+    Layout();
+    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kFindToggled),
+                 reinterpret_cast<LPARAM>(hwnd_));
+}
+
+/// Goes to the first match from the selection on, so that typing on stays at a match that still fits.
+void FileView::OnQueryChanged()
+{
+    filterPaused_ = false;
+    Search();
+    if (matches_.empty()) {
+        return;
+    }
+    const sptr_t from = sci_(SCI_GETSELECTIONSTART);
+    const auto match  = std::ranges::lower_bound(matches_, from, {}, &Range::first);
+    SelectMatch(match == matches_.end() ? 0 : static_cast<size_t>(match - matches_.begin()));
+}
+
+/// Forgets the matches and their marks.
+void FileView::ClearSearch()
+{
+    matches_.clear();
+    current_      = kNoMatch;
+    invalidRegex_ = false;
+    sci_(SCI_SETINDICATORCURRENT, kFindIndicator);
+    sci_(SCI_INDICATORCLEARRANGE, 0, sci_(SCI_GETLENGTH));
+    InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
+}
+
+/// Finds all matches; the selection stays as it is.
+void FileView::Search()
+{
+    ClearSearch();
+    const std::string query = ToUtf8(find_.Text());
+    const sptr_t length     = sci_(SCI_GETLENGTH);
+    sci_(SCI_SETSEARCHFLAGS, (find_.MatchCase() ? SCFIND_MATCHCASE : 0) | (find_.WholeWord() ? SCFIND_WHOLEWORD : 0) |
+                                 (find_.Regex() ? SCFIND_REGEXP | SCFIND_CXX11REGEX : 0));
+    sci_(SCI_SETSTATUS, SC_STATUS_OK);
+    sptr_t position = 0;
+    while (!query.empty() && position <= length && matches_.size() < kMaxMatches) {
+        sci_(SCI_SETTARGETRANGE, static_cast<uptr_t>(position), length);
+        if (sci_(SCI_SEARCHINTARGET, query.size(), query.c_str()) < 0) {
+            invalidRegex_ = sci_(SCI_GETSTATUS) == SC_STATUS_WARN_REGEX;
+            sci_(SCI_SETSTATUS, SC_STATUS_OK);
+            break;
+        }
+        const sptr_t start = sci_(SCI_GETTARGETSTART);
+        const sptr_t end   = sci_(SCI_GETTARGETEND);
+        if (end > start) {
+            matches_.emplace_back(start, end);
+            position = end;
+        } else if (position = sci_(SCI_POSITIONAFTER, static_cast<uptr_t>(start)); position <= start) {
+            break; // an empty match, such as of "^", at the end of the text
+        }
+    }
+    if (findVisible_) { // F3 works without the bar, but nothing would remove the marks
+        for (const auto& [start, end] : matches_) {
+            sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
+        }
+    }
+    InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
+    UpdateLineFilter();
+    UpdateFindStatus();
+}
+
+void FileView::FindNext(bool forward)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (find_.Text().empty()) {
+        ShowFind();
+        return;
+    }
+    if (matches_.empty()) {
+        Search();
+    }
+    if (matches_.empty()) {
+        MessageBeep(MB_OK);
+        return;
+    }
+    // Beside the selection, and from the end on again.
+    size_t index = 0;
+    if (forward) {
+        const auto next = std::ranges::lower_bound(matches_, sci_(SCI_GETSELECTIONEND), {}, &Range::first);
+        index = next == matches_.end() ? 0 : static_cast<size_t>(next - matches_.begin());
+    } else {
+        const auto after = std::ranges::upper_bound(matches_, sci_(SCI_GETSELECTIONSTART), {}, &Range::second);
+        index = (after == matches_.begin() ? matches_.size() : static_cast<size_t>(after - matches_.begin())) - 1;
+    }
+    SelectMatch(index);
+}
+
+void FileView::SelectMatch(size_t index)
+{
+    current_ = index;
+    const auto [start, end] = matches_[index];
+    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start))));
+    sci_(SCI_SETSEL, static_cast<uptr_t>(start), end);
+    sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(end), start);
+    UpdateFindStatus();
+}
+
+void FileView::UpdateFindStatus()
+{
+    if (!HasText()) { // the message below says why
+        find_.SetStatus({}, false);
+        return;
+    }
+    std::wstring status;
+    const bool empty = find_.Text().empty();
+    if (invalidRegex_) {
+        status = L"Invalid expression";
+    } else if (!empty && matches_.empty()) {
+        status = L"No results";
+    } else if (!empty) {
+        const std::wstring total = std::to_wstring(matches_.size()) + (matches_.size() < kMaxMatches ? L"" : L"+");
+        status = current_ < matches_.size() ? std::format(L"{} of {}", current_ + 1, total)
+                                            : total + (matches_.size() == 1 ? L" result" : L" results");
+    }
+    if (linesFiltered_) {
+        status += std::format(L" \u00B7 {} of {} lines", shownLines_, sci_(SCI_GETLINECOUNT));
+    } else if (filterPaused_) {
+        status += L" \u00B7 all lines (double click filters)";
+    }
+    find_.SetStatus(status, invalidRegex_ || (!empty && matches_.empty()));
+}
+
+/// Hides the lines without a match while the option is on and there is something to search for.
+void FileView::UpdateLineFilter()
+{
+    const bool filter =
+        findVisible_ && find_.FilterLines() && !filterPaused_ && !invalidRegex_ && !find_.Text().empty();
+    if (filter) {
+        if (!linesFiltered_) {
+            // Folded lines are hidden lines, too, so everything is unfolded first. For that, and so
+            // that no fold is found later on, the lexer has to know the whole text.
+            linesFiltered_ = true;
+            sci_(SCI_COLOURISE, 0, -1);
+            sci_(SCI_FOLDALL, SC_FOLDACTION_EXPAND);
+            UpdateMargins();
+        }
+        HideUnmatchedLines();
+    } else if (linesFiltered_) {
+        linesFiltered_ = false;
+        sci_(SCI_SHOWLINES, 0, sci_(SCI_GETLINECOUNT) - 1);
+        UpdateMargins();
+        sci_(SCI_SCROLLCARET);
+    }
+}
+
+void FileView::HideUnmatchedLines()
+{
+    const sptr_t lines = sci_(SCI_GETLINECOUNT);
+    std::vector<bool> shown(static_cast<size_t>(lines));
+    for (const auto& [start, end] : matches_) { // a regular expression may match several lines
+        const sptr_t last = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end - 1));
+        for (sptr_t line = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)); line <= last; ++line) {
+            shown[static_cast<size_t>(line)] = true;
+        }
+    }
+    shownLines_ = 0;
+    for (sptr_t line = 0; line < lines;) {
+        const bool show = shown[static_cast<size_t>(line)];
+        sptr_t end = line + 1;
+        while (end < lines && shown[static_cast<size_t>(end)] == show) {
+            ++end;
+        }
+        sci_(show ? SCI_SHOWLINES : SCI_HIDELINES, static_cast<uptr_t>(line), end - 1);
+        shownLines_ += show ? end - line : 0;
+        line = end;
+    }
+}
+
+/// Switches between the lines with matches and all lines. The line stays where it is in the view.
+void FileView::ToggleFilter(sptr_t line)
+{
+    const auto shownAt = [this, line] { return sci_(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line)); };
+    const sptr_t row = shownAt() - sci_(SCI_GETFIRSTVISIBLELINE);
+    filterPaused_ = !filterPaused_;
+    UpdateLineFilter();
+    sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, shownAt() - row)));
+    UpdateFindStatus();
+}
+
+/// Copies the selection without the lines that the filter hides.
+void FileView::CopyVisibleLines() const
+{
+    std::vector<Range> selections;
+    for (sptr_t i = 0; i < sci_(SCI_GETSELECTIONS); ++i) {
+        const auto n = static_cast<uptr_t>(i);
+        selections.emplace_back(sci_(SCI_GETSELECTIONNSTART, n), sci_(SCI_GETSELECTIONNEND, n));
+    }
+    std::ranges::sort(selections);
+    std::string text;
+    for (const auto& [start, end] : selections) {
+        if (!text.empty()) {
+            text += "\r\n";
+        }
+        const sptr_t last = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+        for (sptr_t line = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)); line <= last; ++line) {
+            if (sci_(SCI_GETLINEVISIBLE, static_cast<uptr_t>(line))) {
+                const sptr_t from = std::max(start, sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)));
+                text += TextOf(from, line < last ? sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line + 1)) : end);
+            }
+        }
+    }
+    if (!text.empty()) {
+        CopyToClipboard(hwnd_, FromUtf8(text));
+    }
+}
+
+// --- Minimap ---
+
+void FileView::SetMiniMap(bool show)
+{
+    miniMapVisible_ = show;
+    sci_(SCI_SETVSCROLLBAR, !show); // the minimap shows the position and scrolls as well
+    ShowWindow(miniMap_.Handle(), show && HasText() ? SW_SHOWNA : SW_HIDE);
+    Layout();
+}
+
+void FileView::SetMiniMapWidth(int width)
+{
+    miniMapWidth_ = std::clamp(width, kMinMiniMapWidth, kMaxMiniMapWidth);
+    Layout();
+}
+
+bool FileView::OnMiniMapEdge(POINT point) const
+{
+    return PtInRect(&miniMapEdge_, point) != FALSE;
+}
+
+void FileView::DragMiniMapEdge(int x)
+{
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const int widest = client.right - Scale(kMinEditorWidth);
+    const int width  = std::min<int>(client.right - (x - resizeOffset_) - 1, widest);
+    SetMiniMapWidth(MulDiv(width, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_)));
 }

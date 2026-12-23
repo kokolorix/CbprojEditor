@@ -22,19 +22,33 @@
 ///     TreeWidth=320
 ///     PropertiesWidth=400
 ///     Zoom=0
+///     MiniMap=1
+///     MiniMapWidth=60
 ///     WordWrap=0
 ///     TabWidth=4
 ///     ShowSpaceTab=0
 ///     ShowLineEnds=0
 ///     ShowIndentGuides=0
+///     Filesystem=0
+///     SearchContents=0
+///     SearchRequires=1
+///     [Explorer]
+///     Root1=C:\Projects
+///     FilterMatchCase=0
+///     FilterRegex=0
+///     Flat=0
+///     MatchCase=0
+///     WholeWord=0
+///     SearchRegex=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
 /// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
-/// font size of the file view. BDSLIB is only read, never written; without it the folder is looked up,
-/// see BdsLibFolder().
+/// font size of the file view. Filesystem is 1 if that tab is shown instead of the projects. The roots
+/// of the explorer are there only if the user has chosen some. BDSLIB is only read, never written;
+/// without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
 /// with several instances. Missing or unusable values are replaced by the defaults.
@@ -51,7 +65,23 @@ struct View {
     int treeWidth = 320;
     int propertiesWidth = 400;
     int zoom = 0;
+    bool miniMap = true;
+    int miniMapWidth = 60;
     TextOptions text;
+    bool filesystem = false;     ///< The tab on the left; otherwise the projects.
+    bool searchContents = false; ///< The filter of the project tree searches the files as well.
+    bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
+};
+
+/// The tab with the folders, see ExplorerView.
+struct Explorer {
+    std::vector<std::filesystem::path> roots; ///< Empty for the folders of the open projects.
+    bool filterMatchCase = false;
+    bool filterRegex = false;
+    bool flat = false;
+    bool matchCase = false;
+    bool wholeWord = false;
+    bool searchRegex = false;
 };
 
 constexpr size_t kMaxRecent = 10;
@@ -64,6 +94,9 @@ void SaveWindow(HWND hwnd);
 
 View LoadView();
 void SaveView(const View& view);
+
+Explorer LoadExplorer();
+void SaveExplorer(const Explorer& explorer);
 
 /// The latest first.
 std::vector<std::filesystem::path> LoadRecent();

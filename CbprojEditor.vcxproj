@@ -98,15 +98,23 @@
   <ItemGroup>
     <ClCompile Include="Hlp\Clipboard.cpp" />
     <ClCompile Include="Hlp\Json.cpp" />
+    <ClCompile Include="Hlp\NamePattern.cpp" />
     <ClCompile Include="Hlp\TextFile.cpp" />
     <ClCompile Include="Hlp\Xml.cpp" />
+    <ClCompile Include="Hlp\ZipArchive.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
+    <ClCompile Include="Src\ContentSearch.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
+    <ClCompile Include="Src\ExplorerScan.cpp" />
+    <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
+    <ClCompile Include="Src\FilterBar.cpp" />
+    <ClCompile Include="Src\FindBar.cpp" />
     <ClCompile Include="Src\Icons.cpp" />
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
+    <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
@@ -114,25 +122,37 @@
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
+    <ClCompile Include="Src\TabStrip.cpp" />
+    <ClCompile Include="Src\TreeText.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Hlp\Clipboard.h" />
     <ClInclude Include="Hlp\Json.h" />
+    <ClInclude Include="Hlp\NamePattern.h" />
     <ClInclude Include="Hlp\TextFile.h" />
     <ClInclude Include="Hlp\Xml.h" />
+    <ClInclude Include="Hlp\ZipArchive.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
+    <ClInclude Include="Src\ContentSearch.h" />
     <ClInclude Include="Src\DfmLexer.h" />
+    <ClInclude Include="Src\ExplorerScan.h" />
+    <ClInclude Include="Src\ExplorerView.h" />
     <ClInclude Include="Src\FileView.h" />
+    <ClInclude Include="Src\FilterBar.h" />
+    <ClInclude Include="Src\FindBar.h" />
     <ClInclude Include="Src\Icons.h" />
     <ClInclude Include="Src\Loader.h" />
     <ClInclude Include="Src\MainWindow.h" />
+    <ClInclude Include="Src\MiniMap.h" />
     <ClInclude Include="Src\Project.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\PropertyPanel.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
+    <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
+    <ClInclude Include="Src\TreeText.h" />
     <ClInclude Include="Res\resource.h" />
   </ItemGroup>
   <ItemGroup>

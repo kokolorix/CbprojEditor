@@ -3,12 +3,15 @@
 #include <cwctype>
 #include <format>
 #include <string_view>
+#include <utility>
 
 namespace {
 
 constexpr UINT kUtf16Le = 1200;
 constexpr UINT kUtf16Be = 1201;
 constexpr LONGLONG kMaxSize = 64LL * 1024 * 1024;
+constexpr size_t kBinarySample = 8000;
+constexpr wchar_t kBinary[] = L"This is a binary file.";
 
 class FileHandle {
 public:
@@ -61,17 +64,6 @@ std::wstring ReadBytes(const std::filesystem::path& path, std::string& bytes)
     return {};
 }
 
-std::string ToUtf8(std::wstring_view text)
-{
-    const int length = static_cast<int>(text.size());
-    std::string result(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr,
-                                                               nullptr)),
-                       '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
-                        nullptr);
-    return result;
-}
-
 std::wstring Decode(std::string_view bytes, UINT codePage)
 {
     std::wstring text;
@@ -119,15 +111,33 @@ LineEnds FindLineEnds(std::string_view text)
 
 } // namespace
 
+std::string ToUtf8(std::wstring_view text)
+{
+    const int length = static_cast<int>(text.size());
+    std::string result(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr,
+                                                               nullptr)),
+                       '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
+                        nullptr);
+    return result;
+}
+
+std::wstring FromUtf8(std::string_view text)
+{
+    return Decode(text, CP_UTF8);
+}
+
 TextFile ReadTextFile(const std::filesystem::path& path)
 {
     TextFile file;
     std::string bytes;
     file.error = ReadBytes(path, bytes);
-    if (!file.error.empty()) {
-        return file;
-    }
+    return file.error.empty() ? DecodeTextFile(std::move(bytes)) : file;
+}
 
+TextFile DecodeTextFile(std::string bytes)
+{
+    TextFile file;
     size_t start = 0;
     if (bytes.starts_with("\xEF\xBB\xBF")) {
         start = 3;
@@ -137,6 +147,9 @@ TextFile ReadTextFile(const std::filesystem::path& path)
     } else if (bytes.starts_with("\xFE\xFF")) {
         start = 2;
         file.codePage = kUtf16Be;
+    } else if (std::string_view(bytes).substr(0, kBinarySample).find('\0') != std::string_view::npos) {
+        file.error = kBinary; // found out without decoding all of it
+        return file;
     } else if (!IsUtf8(bytes)) {
         file.codePage = GetACP();
     }
@@ -146,7 +159,7 @@ TextFile ReadTextFile(const std::filesystem::path& path)
     file.text = file.codePage == CP_UTF8 ? std::move(bytes) : ToUtf8(Decode(bytes, file.codePage));
     if (file.text.find('\0') != std::string::npos) {
         file.text.clear();
-        file.error = L"This is a binary file.";
+        file.error = kBinary;
         return file;
     }
     file.lineEnds = FindLineEnds(file.text);

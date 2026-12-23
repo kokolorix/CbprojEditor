@@ -111,6 +111,7 @@ Palette LightPalette()
     p.shadow      = GetSysColor(COLOR_3DSHADOW);
     p.selection   = GetSysColor(COLOR_HIGHLIGHT);
     p.accent      = RGB(0, 51, 153);
+    p.error       = RGB(192, 0, 0);
     p.face        = GetSysColor(COLOR_BTNFACE);
     p.faceText    = GetSysColor(COLOR_BTNTEXT);
     p.faceHot     = GetSysColor(COLOR_3DLIGHT);
@@ -127,6 +128,8 @@ Palette LightPalette()
     p.braceLight        = RGB(200, 230, 200);
     p.braceBad          = RGB(220, 0, 0);
     p.wordMatch         = RGB(0, 160, 0);
+    p.findMatch         = RGB(255, 150, 0);
+    p.viewBack          = RGB(208, 224, 248);
     p.symbol            = RGB(43, 145, 175);
     p.indentGuide       = RGB(205, 205, 205);
     return p;
@@ -136,6 +139,7 @@ Palette HighContrastPalette()
 {
     Palette p = LightPalette();
     p.accent            = GetSysColor(COLOR_HOTLIGHT);
+    p.error             = GetSysColor(COLOR_HOTLIGHT);
     p.marginBack        = GetSysColor(COLOR_BTNFACE);
     p.lineNumber        = GetSysColor(COLOR_BTNTEXT);
     p.foldFore          = GetSysColor(COLOR_BTNFACE);
@@ -144,6 +148,7 @@ Palette HighContrastPalette()
     p.inactiveSelection = GetSysColor(COLOR_BTNFACE);
     p.braceLight        = GetSysColor(COLOR_HIGHLIGHT);
     p.braceBad          = GetSysColor(COLOR_HOTLIGHT);
+    p.viewBack          = GetSysColor(COLOR_HIGHLIGHT);
     p.symbol            = GetSysColor(COLOR_GRAYTEXT);
     p.indentGuide       = GetSysColor(COLOR_GRAYTEXT);
     return p;
@@ -158,6 +163,7 @@ Palette DarkPalette()
     p.shadow      = RGB(80, 80, 80);
     p.selection   = RGB(38, 79, 120);
     p.accent      = RGB(120, 175, 240);
+    p.error       = RGB(244, 112, 112);
     p.face        = RGB(43, 43, 43);
     p.faceText    = RGB(230, 230, 230);
     p.faceHot     = RGB(62, 62, 64);
@@ -174,6 +180,8 @@ Palette DarkPalette()
     p.braceLight        = RGB(30, 80, 50);
     p.braceBad          = RGB(244, 71, 71);
     p.wordMatch         = RGB(80, 200, 80);
+    p.findMatch         = RGB(255, 150, 0);
+    p.viewBack          = RGB(55, 65, 85);
     p.symbol            = RGB(80, 140, 160);
     p.indentGuide       = RGB(70, 70, 70);
     return p;
@@ -523,7 +531,9 @@ void ApplyToControl(HWND hwnd)
         SetDarkPainter(hwnd, PaintStatusBar);
     } else if (IsClass(hwnd, PROGRESS_CLASSW)) {
         SetDarkPainter(hwnd, PaintProgressBar);
-    } else { // scroll bars and tooltips
+    } else if (IsClass(hwnd, WC_EDITW) && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE)) {
+        SetWindowTheme(hwnd, dark_ ? L"DarkMode_CFD" : nullptr, nullptr); // its border
+    } else { // scroll bars, buttons and tooltips
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);
     }
     InvalidateRect(hwnd, nullptr, TRUE);

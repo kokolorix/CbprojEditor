@@ -19,6 +19,7 @@ struct Palette {
     COLORREF shadow; ///< Separator lines.
     COLORREF selection;
     COLORREF accent; ///< Group headings in the list of properties.
+    COLORREF error;  ///< Such as "No results" in the search bar.
 
     // Toolbar, menu bar, status bar and splitters
     COLORREF face;
@@ -38,6 +39,8 @@ struct Palette {
     COLORREF braceLight;
     COLORREF braceBad;
     COLORREF wordMatch;
+    COLORREF findMatch;
+    COLORREF viewBack; ///< On the minimap, the lines that the editor shows.
     COLORREF symbol; ///< Visible spaces, tabs and line ends.
     COLORREF indentGuide;
 };

@@ -47,6 +47,8 @@ struct TextOptions {
 
 /// Marks the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
+/// Marks the matches of the search.
+constexpr int kFindIndicator = INDICATOR_CONTAINER + 1;
 
 /// Fonts, margins for line numbers and folding, and colors, as in ClipWatch. The control is
 /// read-only afterwards.
