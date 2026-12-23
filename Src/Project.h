@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,12 +70,20 @@ struct ProjectGroup {
     std::vector<PropertySection> sections;
 };
 
+/// How far LoadProjectGroup() is, readable from another thread.
+struct LoadProgress {
+    std::atomic<size_t> done = 0;
+    std::atomic<size_t> total = 0; ///< 0 until the group itself is read.
+};
+
 /// Reads a .cbproj. Throws xml::Error.
 Project LoadProject(const std::filesystem::path& file);
 
 /// Reads a .groupproj and its projects. A project that cannot be read stays in the group with its
-/// error set. Throws xml::Error if the group itself cannot be read.
-ProjectGroup LoadProjectGroup(const std::filesystem::path& file);
+/// error set. Throws xml::Error if the group itself cannot be read. After a stop request the
+/// remaining projects are missing.
+ProjectGroup LoadProjectGroup(const std::filesystem::path& file, LoadProgress* progress = nullptr,
+                              std::stop_token stop = {});
 
 /// The name C++Builder shows for a platform: "Win64x" is "Windows 64-bit (Modern)".
 std::wstring PlatformDisplayName(const std::wstring& platform);

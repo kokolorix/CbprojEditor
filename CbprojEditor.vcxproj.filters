@@ -30,6 +30,9 @@
     <ClCompile Include="Src\Icons.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\Loader.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\MainWindow.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -77,6 +80,9 @@
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Src\Icons.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Loader.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\MainWindow.h">

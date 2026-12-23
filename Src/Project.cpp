@@ -428,7 +428,7 @@ Project LoadProject(const fs::path& file)
     return project;
 }
 
-ProjectGroup LoadProjectGroup(const fs::path& file)
+ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std::stop_token stop)
 {
     const xml::Node root = LoadMsBuildFile(file);
     const fs::path directory = file.parent_path();
@@ -436,6 +436,7 @@ ProjectGroup LoadProjectGroup(const fs::path& file)
     ProjectGroup group;
     group.path = file;
     group.name = file.stem().wstring();
+    std::vector<fs::path> paths;
     for (const xml::Node& items : root.children) {
         if (items.name != L"ItemGroup") {
             continue;
@@ -445,18 +446,31 @@ ProjectGroup LoadProjectGroup(const fs::path& file)
             if (node.name != L"Projects" || include.empty()) {
                 continue;
             }
-            const fs::path path = (directory / include).lexically_normal();
-            try {
-                group.projects.push_back(LoadProject(path));
-            } catch (const xml::Error& error) {
-                Project project;
-                project.path = path;
-                project.name = path.filename().wstring();
-                project.error = error.Message();
-                project.sections.push_back(
-                    {L"File", {{L"Name", project.name}, {L"Path", path.wstring()}, {L"Error", project.error}}});
-                group.projects.push_back(std::move(project));
-            }
+            paths.push_back((directory / include).lexically_normal());
+        }
+    }
+    if (progress) {
+        progress->total = paths.size();
+    }
+
+    group.projects.reserve(paths.size());
+    for (const fs::path& path : paths) {
+        if (stop.stop_requested()) {
+            break;
+        }
+        try {
+            group.projects.push_back(LoadProject(path));
+        } catch (const xml::Error& error) {
+            Project project;
+            project.path = path;
+            project.name = path.filename().wstring();
+            project.error = error.Message();
+            project.sections.push_back(
+                {L"File", {{L"Name", project.name}, {L"Path", path.wstring()}, {L"Error", project.error}}});
+            group.projects.push_back(std::move(project));
+        }
+        if (progress) {
+            ++progress->done;
         }
     }
 

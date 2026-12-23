@@ -5,9 +5,9 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <format>
 #include <string>
 
-#include "Xml.h"
 #include "resource.h"
 
 #pragma comment(lib, "comctl32.lib")
@@ -23,9 +23,14 @@ constexpr int kToolbarId       = 100;
 constexpr int kTreeId          = 101;
 constexpr int kPropertiesId    = 102;
 constexpr int kValueId         = 103;
+constexpr int kStatusId        = 104;
+constexpr UINT kLoadedMessage  = WM_APP + 1;
+constexpr UINT_PTR kProgressTimer = 1;
+constexpr UINT kProgressInterval  = 100; // ms; a file that loads faster shows no progress at all
 constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
 constexpr int kMinPanelWidth   = 200; // at 96 DPI
+constexpr int kProgressWidth   = 240; // at 96 DPI
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
 // The window class keeps both icons until the process ends.
@@ -110,6 +115,15 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             Layout();
         }
         return 0;
+    case kLoadedMessage:
+        OnLoaded(wParam);
+        return 0;
+    case WM_TIMER:
+        if (wParam == kProgressTimer) {
+            ShowProgress();
+            return 0;
+        }
+        break;
     case WM_SETFOCUS:
         SetFocus(tree_.Handle());
         return 0;
@@ -125,6 +139,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
             properties_.Show(tree_.SelectedSections());
             return 0;
+        }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_ITEMEXPANDINGW) {
+            tree_.OnItemExpanding(*reinterpret_cast<NMTREEVIEWW*>(lParam));
+            return FALSE; // allows it
         }
         if (header->hwndFrom == properties_.ListHandle()) {
             properties_.OnNotify(*header);
@@ -185,7 +203,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             ReleaseCapture();
         }
         return 0;
+    case WM_CLOSE:
+        // Windows takes seconds to delete the nodes of a large group that is fully expanded.
+        ShowWindow(hwnd_, SW_HIDE);
+        DestroyWindow(hwnd_);
+        return 0;
     case WM_DESTROY:
+        loader_.Cancel();
         PostQuitMessage(0);
         return 0;
     default:
@@ -201,6 +225,16 @@ bool MainWindow::CreateControls()
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
     if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
+        return false;
+    }
+    status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0,
+                              hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
+    if (!status_) {
+        return false;
+    }
+    progress_ = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD, 0, 0, 0, 0, status_, nullptr, instance_,
+                                nullptr);
+    if (!progress_) {
         return false;
     }
 
@@ -249,6 +283,7 @@ void MainWindow::ApplyDpi()
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
     properties_.SetFont(font, dpi_);
+    SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (icons_) {
         ImageList_Destroy(icons_);
@@ -266,19 +301,33 @@ RECT MainWindow::SplitterRect() const
     GetClientRect(hwnd_, &client);
     RECT toolbar{};
     GetWindowRect(toolbar_, &toolbar);
+    RECT status{};
+    GetWindowRect(status_, &status);
     const int left = Scale(treeWidth_);
-    return {left, toolbar.bottom - toolbar.top, left + Scale(kSplitterWidth), client.bottom};
+    return {left, toolbar.bottom - toolbar.top, left + Scale(kSplitterWidth),
+            client.bottom - (status.bottom - status.top)};
 }
 
 void MainWindow::Layout()
 {
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
+    SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
     const RECT splitter = SplitterRect();
     MoveWindow(tree_.Handle(), 0, splitter.top, splitter.left,
                std::max(0L, splitter.bottom - splitter.top), TRUE);
     RECT client{};
     GetClientRect(hwnd_, &client);
-    properties_.Move({splitter.right, splitter.top, client.right, client.bottom});
+    properties_.Move({splitter.right, splitter.top, client.right, splitter.bottom});
+
+    // The progress bar has a part of its own, left of the size grip.
+    const int grip = GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_);
+    const int parts[]{std::max(0L, client.right - Scale(kProgressWidth) - grip), -1};
+    SendMessageW(status_, SB_SETPARTS, ARRAYSIZE(parts), reinterpret_cast<LPARAM>(parts));
+    RECT part{};
+    SendMessageW(status_, SB_GETRECT, 1, reinterpret_cast<LPARAM>(&part));
+    InflateRect(&part, -Scale(2), -Scale(3));
+    MoveWindow(progress_, part.left, part.top, std::max(0L, part.right - part.left - grip),
+               std::max(0L, part.bottom - part.top), TRUE);
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -290,14 +339,17 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_FILE_RELOAD:
         if (!file_.empty()) {
-            Open(std::filesystem::path(file_)); // a copy: Open() assigns file_
+            Open(file_);
         }
         break;
     case IDM_FILE_CLOSE:
         CloseFile();
         break;
+    case IDCANCEL: // IsDialogMessageW makes it from Escape
+        CancelLoading();
+        break;
     case IDM_FILE_EXIT:
-        DestroyWindow(hwnd_);
+        SendMessageW(hwnd_, WM_CLOSE, 0, 0);
         break;
     case IDM_EDIT_COPY_VALUE:
         properties_.CopyValue();
@@ -357,25 +409,80 @@ void MainWindow::Open(const std::filesystem::path& file)
     if (full.empty()) {
         full = file;
     }
-    try {
-        if (EqualNoCase(full.extension().wstring(), L".groupproj")) {
-            tree_.Show(LoadProjectGroup(full));
-        } else {
-            tree_.Show(LoadProject(full));
-        }
-    } catch (const xml::Error& error) {
-        const std::wstring message = L"Cannot open " + full.wstring() + L"\n\n" + error.Message();
+    loader_.Start(full, hwnd_, kLoadedMessage);
+    SetTimer(hwnd_, kProgressTimer, kProgressInterval, nullptr);
+}
+
+void MainWindow::OnLoaded(WPARAM run)
+{
+    std::unique_ptr<LoadResult> result = loader_.Take(run);
+    if (!result) {
+        return;
+    }
+    HideProgress();
+    if (!result->error.empty()) {
+        const std::wstring message = L"Cannot open " + result->file.wstring() + L"\n\n" + result->error;
         MessageBoxW(hwnd_, message.c_str(), kTitle, MB_OK | MB_ICONERROR);
         return;
     }
-    file_ = std::move(full);
+    if (auto* group = std::get_if<ProjectGroup>(&result->content)) {
+        const auto failed = std::ranges::count_if(group->projects, [](const Project& p) { return !p.error.empty(); });
+        summary_ = std::format(L"{} project{}", group->projects.size(), group->projects.size() == 1 ? L"" : L"s");
+        if (failed > 0) {
+            summary_ += std::format(L", {} could not be read", failed);
+        }
+        tree_.Show(std::move(*group));
+    } else {
+        summary_.clear();
+        tree_.Show(std::move(std::get<Project>(result->content)));
+    }
+    file_ = result->file;
+    SetStatus(summary_);
     UpdateState();
+}
+
+/// Keeps what was shown before.
+void MainWindow::CancelLoading()
+{
+    if (loader_.Running()) {
+        loader_.Cancel();
+        HideProgress();
+    }
+}
+
+void MainWindow::ShowProgress()
+{
+    const size_t done  = loader_.Progress().done;
+    const size_t total = loader_.Progress().total;
+    std::wstring text  = L"Loading " + loader_.File().filename().wstring();
+    if (total > 0) {
+        text += std::format(L": {} of {} projects", done, total);
+    }
+    SetStatus(text + L" (Esc cancels)");
+    SendMessageW(progress_, PBM_SETRANGE32, 0, static_cast<LPARAM>(std::max<size_t>(total, 1)));
+    SendMessageW(progress_, PBM_SETPOS, done, 0);
+    ShowWindow(progress_, SW_SHOWNA);
+}
+
+void MainWindow::HideProgress()
+{
+    KillTimer(hwnd_, kProgressTimer);
+    ShowWindow(progress_, SW_HIDE);
+    SetStatus(summary_);
+}
+
+void MainWindow::SetStatus(const std::wstring& text)
+{
+    SendMessageW(status_, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(text.c_str()));
 }
 
 void MainWindow::CloseFile()
 {
+    CancelLoading();
     tree_.Clear();
     file_.clear();
+    summary_.clear();
+    SetStatus(summary_);
     UpdateState();
 }
 

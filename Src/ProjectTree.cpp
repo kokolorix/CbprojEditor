@@ -67,7 +67,7 @@ bool ProjectTree::Create(HWND parent, int id)
 }
 
 HTREEITEM ProjectTree::Add(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip,
-                           const std::vector<PropertySection>& sections, bool bold)
+                           const std::vector<PropertySection>* sections, bool bold)
 {
     nodes_.push_back({std::move(tip), sections});
 
@@ -88,7 +88,7 @@ void ProjectTree::AddConfigurations(HTREEITEM parent, const std::vector<BuildCon
                                     const std::wstring& active)
 {
     for (const BuildConfiguration& configuration : configurations) {
-        const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {}, configuration.sections,
+        const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {}, &configuration.sections,
                                    EqualNoCase(configuration.name, active));
         AddOptionSets(item, configuration.optionSets);
         AddConfigurations(item, configuration.children, active);
@@ -100,7 +100,7 @@ void ProjectTree::AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& 
     for (const OptionSet& set : optionSets) {
         const std::wstring path = set.path.wstring();
         Add(parent, set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
-            set.error.empty() ? path : path + L"\r\n" + set.error, set.sections);
+            set.error.empty() ? path : path + L"\r\n" + set.error, &set.sections);
     }
 }
 
@@ -108,7 +108,7 @@ void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
 {
     const HTREEITEM item =
         Add(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path,
-            file.sections);
+            &file.sections);
     for (const SourceFile& member : file.members) {
         AddFile(item, member);
     }
@@ -118,56 +118,95 @@ HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool
 {
     if (!project.error.empty()) {
         return Add(parent, project.name, Icon::ProjectError, project.path.wstring() + L"\r\n" + project.error,
-                   project.sections, active);
+                   &project.sections, active);
     }
 
-    const HTREEITEM root = Add(parent, project.name, Icon::Project, project.path.wstring(), project.sections, active);
+    const HTREEITEM root = Add(parent, project.name, Icon::Project, project.path.wstring(), &project.sections, active);
+    nodes_.back().pending = &project;
+    TVITEMW button{}; // to expand it, although there are no children yet
+    button.mask      = TVIF_CHILDREN;
+    button.hItem     = root;
+    button.cChildren = 1;
+    TreeView_SetItem(tree_, &button);
+    return root;
+}
+
+ProjectTree::NodeInfo* ProjectTree::Info(HTREEITEM item)
+{
+    TVITEMW data{};
+    data.mask  = TVIF_PARAM;
+    data.hItem = item;
+    if (!item || !TreeView_GetItem(tree_, &data)) {
+        return nullptr;
+    }
+    const auto index = static_cast<size_t>(data.lParam);
+    return index < nodes_.size() ? &nodes_[index] : nullptr;
+}
+
+void ProjectTree::Populate(HTREEITEM root)
+{
+    NodeInfo* info = Info(root);
+    if (!info || !info->pending) {
+        return;
+    }
+    const Project& project = *info->pending;
+    info->pending = nullptr;
 
     const HTREEITEM configurations =
         Add(root, WithActive(L"Build Configurations", project.activeConfiguration), Icon::Configurations, {},
-            project.baseSections);
+            &project.baseSections);
     AddOptionSets(configurations, project.baseOptionSets);
     AddConfigurations(configurations, project.configurations, project.activeConfiguration);
 
     const HTREEITEM platforms =
         Add(root, WithActive(L"Target Platforms", PlatformDisplayName(project.activePlatform)),
-            Icon::Platforms, {}, project.platformSections);
+            Icon::Platforms, {}, &project.platformSections);
     for (const TargetPlatform& platform : project.platforms) {
-        Add(platforms, PlatformDisplayName(platform.name), Icon::Platform, {}, platform.sections,
+        Add(platforms, PlatformDisplayName(platform.name), Icon::Platform, {}, &platform.sections,
             EqualNoCase(platform.name, project.activePlatform));
     }
 
     for (const SourceFile& file : project.files) {
         AddFile(root, file);
     }
-    return root;
 }
 
-void ProjectTree::Show(const ProjectGroup& group)
+void ProjectTree::OnItemExpanding(const NMTREEVIEWW& change)
+{
+    if (change.action & TVE_EXPAND) {
+        Populate(change.itemNew.hItem);
+    }
+}
+
+void ProjectTree::Show(ProjectGroup group)
 {
     const RedrawLock lock(tree_);
     Clear();
+    content_ = std::move(group);
     updating_ = true;
-    const HTREEITEM root = Add(TVI_ROOT, group.name, Icon::Group, group.path.wstring(), group.sections);
+    const HTREEITEM root = Add(TVI_ROOT, content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
     HTREEITEM active = root;
-    for (size_t i = 0; i < group.projects.size(); ++i) {
-        const HTREEITEM item = AddProject(root, group.projects[i], i == group.active);
-        if (i == group.active) {
+    for (size_t i = 0; i < content_.projects.size(); ++i) {
+        const HTREEITEM item = AddProject(root, content_.projects[i], i == content_.active);
+        if (i == content_.active) {
             active = item;
         }
     }
     TreeView_Expand(tree_, root, TVE_EXPAND);
+    Populate(active);
     TreeView_Expand(tree_, active, TVE_EXPAND);
     TreeView_SelectItem(tree_, active);
     updating_ = false;
 }
 
-void ProjectTree::Show(const Project& project)
+void ProjectTree::Show(Project project)
 {
     const RedrawLock lock(tree_);
     Clear();
     updating_ = true;
-    const HTREEITEM root = AddProject(TVI_ROOT, project, true);
+    content_.projects.push_back(std::move(project));
+    const HTREEITEM root = AddProject(TVI_ROOT, content_.projects.front(), true);
+    Populate(root);
     TreeView_Expand(tree_, root, TVE_EXPAND);
     TreeView_SelectItem(tree_, root);
     updating_ = false;
@@ -178,6 +217,7 @@ void ProjectTree::Clear()
     updating_ = true;
     TreeView_DeleteAllItems(tree_);
     nodes_.clear();
+    content_ = {};
     updating_ = false;
 }
 
@@ -191,12 +231,15 @@ const std::vector<PropertySection>& ProjectTree::SelectedSections() const
         return none;
     }
     const auto index = static_cast<size_t>(item.lParam);
-    return index < nodes_.size() ? nodes_[index].sections : none;
+    return index < nodes_.size() && nodes_[index].sections ? *nodes_[index].sections : none;
 }
 
 void ProjectTree::ExpandBelow(HTREEITEM first, UINT code)
 {
     for (HTREEITEM item = first; item; item = TreeView_GetNextSibling(tree_, item)) {
+        if (code == TVE_EXPAND) {
+            Populate(item);
+        }
         ExpandBelow(TreeView_GetChild(tree_, item), code);
         TreeView_Expand(tree_, item, code);
     }
@@ -205,7 +248,9 @@ void ProjectTree::ExpandBelow(HTREEITEM first, UINT code)
 void ProjectTree::ExpandAll(bool expand)
 {
     const RedrawLock lock(tree_);
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     ExpandBelow(TreeView_GetRoot(tree_), expand ? TVE_EXPAND : TVE_COLLAPSE);
+    SetCursor(previous);
     if (const HTREEITEM selected = TreeView_GetSelection(tree_)) {
         TreeView_EnsureVisible(tree_, selected);
     }
