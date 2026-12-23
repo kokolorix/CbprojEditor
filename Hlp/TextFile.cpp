@@ -41,29 +41,6 @@ std::wstring SystemMessage(DWORD error)
     return length > 0 ? std::wstring(buffer, length) : std::format(L"Error {}", error);
 }
 
-/// Returns the reason if the file cannot be read, otherwise an empty string.
-std::wstring ReadBytes(const std::filesystem::path& path, std::string& bytes)
-{
-    // Shares everything, as C++Builder may have the file open.
-    const FileHandle file(CreateFileW(path.c_str(), GENERIC_READ,
-                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                      FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
-    LARGE_INTEGER size{};
-    if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size)) {
-        return SystemMessage(GetLastError());
-    }
-    if (size.QuadPart > kMaxSize) {
-        return std::format(L"The file is too large to be shown ({} MB).", size.QuadPart / (1024 * 1024));
-    }
-    bytes.resize(static_cast<size_t>(size.QuadPart));
-    DWORD read = 0;
-    if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr)) {
-        return SystemMessage(GetLastError());
-    }
-    bytes.resize(read);
-    return {};
-}
-
 std::wstring Decode(std::string_view bytes, UINT codePage)
 {
     std::wstring text;
@@ -80,12 +57,6 @@ std::wstring Decode(std::string_view bytes, UINT codePage)
     text.resize(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), length, nullptr, 0)));
     MultiByteToWideChar(codePage, 0, bytes.data(), length, text.data(), static_cast<int>(text.size()));
     return text;
-}
-
-bool IsUtf8(std::string_view bytes)
-{
-    return bytes.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(),
-                                                static_cast<int>(bytes.size()), nullptr, 0) > 0;
 }
 
 LineEnds FindLineEnds(std::string_view text)
@@ -111,6 +82,69 @@ LineEnds FindLineEnds(std::string_view text)
 
 } // namespace
 
+std::wstring ReadFileBytes(const std::filesystem::path& path, std::string& bytes)
+{
+    // Shares everything, as C++Builder may have the file open.
+    const FileHandle file(CreateFileW(path.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    LARGE_INTEGER size{};
+    if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size)) {
+        return SystemMessage(GetLastError());
+    }
+    if (size.QuadPart > kMaxSize) {
+        return std::format(L"The file is too large to be shown ({} MB).", size.QuadPart / (1024 * 1024));
+    }
+    bytes.resize(static_cast<size_t>(size.QuadPart));
+    DWORD read = 0;
+    if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr)) {
+        return SystemMessage(GetLastError());
+    }
+    bytes.resize(read);
+    return {};
+}
+
+std::wstring WriteFileBytes(const std::filesystem::path& path, std::string_view bytes)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY)) {
+        return L"The file is read-only.";
+    }
+    std::filesystem::path temporary = path;
+    temporary += std::format(L".{}.tmp", GetCurrentProcessId());
+    DWORD error = ERROR_SUCCESS;
+    {
+        const FileHandle file(CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                          FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (file == INVALID_HANDLE_VALUE) {
+            return SystemMessage(GetLastError());
+        }
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
+            !FlushFileBuffers(file)) {
+            error = GetLastError();
+        } else if (written != bytes.size()) {
+            error = ERROR_DISK_FULL;
+        }
+    }
+    // Keeps the attributes and the access rights of the file.
+    if (error == ERROR_SUCCESS && !ReplaceFileW(path.c_str(), temporary.c_str(), nullptr,
+                                                REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
+        error = GetLastError();
+    }
+    if (error != ERROR_SUCCESS) {
+        DeleteFileW(temporary.c_str());
+        return SystemMessage(error);
+    }
+    return {};
+}
+
+bool IsUtf8(std::string_view bytes)
+{
+    return bytes.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(),
+                                                static_cast<int>(bytes.size()), nullptr, 0) > 0;
+}
+
 std::string ToUtf8(std::wstring_view text)
 {
     const int length = static_cast<int>(text.size());
@@ -131,7 +165,7 @@ TextFile ReadTextFile(const std::filesystem::path& path)
 {
     TextFile file;
     std::string bytes;
-    file.error = ReadBytes(path, bytes);
+    file.error = ReadFileBytes(path, bytes);
     return file.error.empty() ? DecodeTextFile(std::move(bytes)) : file;
 }
 

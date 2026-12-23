@@ -22,6 +22,7 @@ enum class Icon {
     File,
     Open,
     Add,
+    Save,
     Reload,
     ExpandAll,
     CollapseAll,

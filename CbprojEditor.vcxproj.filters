@@ -36,6 +36,9 @@
     <ClCompile Include="Hlp\Xml.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
+    <ClCompile Include="Hlp\XmlEdit.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
     <ClCompile Include="Hlp\ZipArchive.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
@@ -49,6 +52,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\DfmLexer.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EditedFiles.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\ExplorerScan.cpp">
@@ -81,7 +87,13 @@
     <ClCompile Include="Src\Project.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ProjectEdit.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ProjectTree.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\PropertyDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyPanel.cpp">
@@ -145,6 +157,9 @@
     <ClInclude Include="Hlp\Xml.h">
       <Filter>Hlp</Filter>
     </ClInclude>
+    <ClInclude Include="Hlp\XmlEdit.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
     <ClInclude Include="Hlp\ZipArchive.h">
       <Filter>Hlp</Filter>
     </ClInclude>
@@ -158,6 +173,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\DfmLexer.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\EditedFiles.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ExplorerScan.h">
@@ -190,7 +208,13 @@
     <ClInclude Include="Src\Project.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\ProjectEdit.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\ProjectTree.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\PropertyDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyPanel.h">

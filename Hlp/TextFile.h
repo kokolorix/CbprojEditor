@@ -30,6 +30,13 @@ TextFile ReadTextFile(const std::filesystem::path& file);
 /// Likewise for the content of a file.
 TextFile DecodeTextFile(std::string bytes);
 
+/// Reads the bytes as they are. Returns the reason if that fails, otherwise an empty string.
+std::wstring ReadFileBytes(const std::filesystem::path& file, std::string& bytes);
+/// Replaces the file in one step, so that it is never half written. The new bytes are written next to
+/// it first. Returns the reason if that fails, otherwise an empty string; the file is then as it was.
+std::wstring WriteFileBytes(const std::filesystem::path& file, std::string_view bytes);
+
+bool IsUtf8(std::string_view bytes);
 std::string ToUtf8(std::wstring_view text);
 std::wstring FromUtf8(std::string_view text);
 

@@ -122,11 +122,13 @@
     <ClCompile Include="Hlp\NamePattern.cpp" />
     <ClCompile Include="Hlp\TextFile.cpp" />
     <ClCompile Include="Hlp\Xml.cpp" />
+    <ClCompile Include="Hlp\XmlEdit.cpp" />
     <ClCompile Include="Hlp\ZipArchive.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
+    <ClCompile Include="Src\EditedFiles.cpp" />
     <ClCompile Include="Src\ExplorerScan.cpp" />
     <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
@@ -137,7 +139,9 @@
     <ClCompile Include="Src\MainWindow.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
+    <ClCompile Include="Src\ProjectEdit.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
+    <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
     <ClCompile Include="Src\Settings.cpp" />
     <ClCompile Include="Src\SettingsPage.cpp" />
@@ -152,11 +156,13 @@
     <ClInclude Include="Hlp\NamePattern.h" />
     <ClInclude Include="Hlp\TextFile.h" />
     <ClInclude Include="Hlp\Xml.h" />
+    <ClInclude Include="Hlp\XmlEdit.h" />
     <ClInclude Include="Hlp\ZipArchive.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
     <ClInclude Include="Src\DfmLexer.h" />
+    <ClInclude Include="Src\EditedFiles.h" />
     <ClInclude Include="Src\ExplorerScan.h" />
     <ClInclude Include="Src\ExplorerView.h" />
     <ClInclude Include="Src\FileView.h" />
@@ -167,7 +173,9 @@
     <ClInclude Include="Src\MainWindow.h" />
     <ClInclude Include="Src\MiniMap.h" />
     <ClInclude Include="Src\Project.h" />
+    <ClInclude Include="Src\ProjectEdit.h" />
     <ClInclude Include="Src\ProjectTree.h" />
+    <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyPanel.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +41,9 @@ public:
     /// Reads the file and shows it, unless it is the one that is shown already. An open search goes
     /// on in the new file.
     void Show(const std::wstring& path);
+    /// Shows a text of the file that is not saved yet. If the file is shown already, the place in it
+    /// stays.
+    void Show(const std::wstring& path, const std::string& bytes);
     /// Shows the reason why there is no file, under a title that stands for its path.
     void ShowProblem(const std::wstring& title, const std::wstring& problem);
     /// Selects the place and scrolls to it.
@@ -128,6 +132,7 @@ private:
 
     std::wstring path_; ///< Empty if nothing is shown.
     TextFile file_;     ///< Its text is only in the control.
+    std::optional<size_t> unsaved_; ///< Hash of the text if it does not come from the disk.
     Language language_ = Language::None;
 
     bool findVisible_ = false;

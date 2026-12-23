@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <functional>
 #include <cstdlib>
 #include <cmath>
 #include <format>
@@ -192,9 +193,28 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
+void FileView::Show(const std::wstring& path, const std::string& bytes)
+{
+    const size_t hash = std::hash<std::string>()(bytes);
+    if (path == path_ && unsaved_ == hash) {
+        return;
+    }
+    const bool same = path == path_ && HasText();
+    const sptr_t line   = same ? sci_(SCI_GETFIRSTVISIBLELINE) : 0;
+    const sptr_t caret  = same ? sci_(SCI_GETCURRENTPOS) : 0;
+    const sptr_t offset = same ? sci_(SCI_GETXOFFSET) : 0;
+    SetFile(path, DecodeTextFile(bytes));
+    unsaved_ = hash;
+    if (same && HasText()) {
+        sci_(SCI_SETEMPTYSELECTION, static_cast<uptr_t>(std::min(caret, sci_(SCI_GETLENGTH))));
+        sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(line));
+        sci_(SCI_SETXOFFSET, static_cast<uptr_t>(offset));
+    }
+}
+
 void FileView::Show(const std::wstring& path)
 {
-    if (path == path_) {
+    if (path == path_ && !unsaved_) {
         return;
     }
     if (path.find(L"$(") != std::wstring::npos) {
@@ -216,6 +236,7 @@ void FileView::ShowProblem(const std::wstring& title, const std::wstring& proble
 void FileView::SetFile(const std::wstring& path, TextFile file)
 {
     path_     = path;
+    unsaved_.reset();
     file_     = std::move(file);
     language_ = LanguageOf(path);
     SetText();
@@ -292,6 +313,7 @@ void FileView::Clear()
         SetFocus(GetParent(hwnd_));
     }
     path_.clear();
+    unsaved_.reset();
     file_ = {};
     language_ = Language::None;
     SetText();

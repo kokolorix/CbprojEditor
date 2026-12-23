@@ -6,12 +6,14 @@
 #include <climits>
 #include <cwchar>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <regex>
 
 #include "BdsLib.h"
+#include "TextFile.h"
 #include "Xml.h"
 
 namespace fs = std::filesystem;
@@ -130,7 +132,16 @@ std::vector<Property> ReadProperties(const xml::Node& group)
 {
     std::vector<Property> properties;
     for (const xml::Node& node : group.children) {
-        properties.push_back({node.name, node.text});
+        properties.push_back({node.name, node.text, node.children.empty() ? node.extent.begin : Property::kReadOnly});
+    }
+    return properties;
+}
+
+/// For another file than the one of the project or group itself.
+std::vector<Property> ReadOnly(std::vector<Property> properties)
+{
+    for (Property& property : properties) {
+        property.position = Property::kReadOnly;
     }
     return properties;
 }
@@ -372,7 +383,8 @@ std::vector<SourceFile> LinkedLibraries(const fs::path& directory, const std::ve
     return files;
 }
 
-/// Adds what is set for the key: first the option sets, then the project's own values, which win.
+/// Adds what is set for the key: first the option sets, then the project's own values, which win. The
+/// section for these is there even if it is empty.
 void AddSections(std::vector<PropertySection>& sections, const std::wstring& title, const Settings& settings,
                  const std::wstring& key)
 {
@@ -389,9 +401,7 @@ void AddSections(std::vector<PropertySection>& sections, const std::wstring& tit
         }
     }
     const auto it = settings.properties.find(key);
-    if (it != settings.properties.end() && !it->second.empty()) {
-        sections.push_back({title, it->second});
-    }
+    sections.push_back({title, it != settings.properties.end() ? it->second : std::vector<Property>(), key});
 }
 
 /// The option sets of a configuration, for all platforms and for single ones.
@@ -475,13 +485,27 @@ std::optional<std::wstring> ReadActiveProject(const fs::path& group)
     return std::nullopt;
 }
 
-xml::Node LoadMsBuildFile(const fs::path& file)
+xml::Node ParseMsBuildFile(std::string_view text)
 {
-    xml::Node root = xml::Load(file);
+    xml::Node root = xml::Parse(text);
     if (root.name != L"Project") {
         throw xml::Error(L"The file is not an MSBuild project.");
     }
     return root;
+}
+
+std::string ReadBytes(const fs::path& file)
+{
+    std::string text;
+    if (const std::wstring error = ReadFileBytes(file, text); !error.empty()) {
+        throw xml::Error(error);
+    }
+    return text;
+}
+
+xml::Node LoadMsBuildFile(const fs::path& file)
+{
+    return ParseMsBuildFile(ReadBytes(file));
 }
 
 /// Never throws xml::Error: a project is worth showing without its option set.
@@ -495,7 +519,7 @@ OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include)
     try {
         for (const xml::Node& group : LoadMsBuildFile(set.path).children) {
             if (group.name == L"PropertyGroup" && !group.children.empty()) {
-                set.options.push_back({std::wstring(group.Attribute(L"Condition")), ReadProperties(group)});
+                set.options.push_back({std::wstring(group.Attribute(L"Condition")), ReadOnly(ReadProperties(group))});
             }
         }
     } catch (const xml::Error& error) {
@@ -548,11 +572,7 @@ void LoadProjects(ProjectGroup& group, const std::vector<fs::path>& paths, LoadP
         if (stop.stop_requested()) {
             break;
         }
-        try {
-            group.projects.push_back(LoadProject(path));
-        } catch (const xml::Error& error) {
-            group.projects.push_back(UnreadableProject(path, error.Message()));
-        }
+        group.projects.push_back(LoadProjectOrError(path));
         if (progress) {
             ++progress->done;
         }
@@ -594,13 +614,38 @@ std::wstring PlatformDisplayName(const std::wstring& platform)
     return it != names.end() ? it->second : platform;
 }
 
+size_t TextHash(std::string_view text)
+{
+    return std::hash<std::string_view>()(text);
+}
+
 Project LoadProject(const fs::path& file)
 {
-    const xml::Node root = LoadMsBuildFile(file);
+    return LoadProject(file, ReadBytes(file));
+}
+
+Project LoadProjectOrError(const fs::path& file)
+{
+    try {
+        return LoadProject(file);
+    } catch (const xml::Error& error) {
+        return UnreadableProject(file, error.Message());
+    }
+}
+
+std::vector<fs::path> ProjectPaths(const fs::path& group, std::string_view text)
+{
+    return ProjectPaths(ParseMsBuildFile(text), group.parent_path());
+}
+
+Project LoadProject(const fs::path& file, std::string_view text)
+{
+    const xml::Node root = ParseMsBuildFile(text);
     const fs::path directory = file.parent_path();
 
     Project project;
     project.path = file;
+    project.hash = TextHash(text);
 
     std::wstring appType;
     std::wstring projectType;
@@ -615,7 +660,7 @@ Project LoadProject(const fs::path& file)
     std::vector<Item> items;
     std::vector<ConfigurationItem> configurations;
     Settings settings;
-    PropertySection general{L"Project", {}};
+    PropertySection general{L"Project", {}, L""};
     for (const xml::Node& group : root.children) {
         if (group.name == L"PropertyGroup") {
             take(appType, group, L"AppType");
@@ -653,6 +698,10 @@ Project LoadProject(const fs::path& file)
                 PropertySection details{L"Project item", {{L"Type", node.name}}};
                 std::ranges::move(ReadProperties(node), std::back_inserter(details.properties));
                 item.file.sections.push_back(std::move(details));
+                if (node.extent.begin != xml::kNoPosition) {
+                    item.file.items = {node.extent.begin};
+                }
+                item.file.mainSource = include == L"$(MainSource)" || EqualNoCase(include, mainSource);
                 item.header = node.ChildText(L"DependentOn");
                 item.formType = node.ChildText(L"FormType");
                 if (const std::wstring order(node.ChildText(L"BuildOrder")); !order.empty()) {
@@ -664,6 +713,7 @@ Project LoadProject(const fs::path& file)
     }
 
     const std::wstring extension = TargetExtension(appType, projectType);
+    project.package = extension == L".bpl";
     project.name = file.stem().wstring() + extension;
 
     std::vector<Item> contained;
@@ -741,10 +791,12 @@ Project LoadProject(const fs::path& file)
 
 ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std::stop_token stop)
 {
-    const xml::Node root = LoadMsBuildFile(file);
+    const std::string text = ReadBytes(file);
+    const xml::Node root = ParseMsBuildFile(text);
 
     ProjectGroup group;
     group.path = file;
+    group.hash = TextHash(text);
     group.name = file.stem().wstring();
     LoadProjects(group, ProjectPaths(root, file.parent_path()), progress, stop);
 
@@ -762,7 +814,7 @@ ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std:
 
     for (const xml::Node& properties : root.children) {
         if (properties.name == L"PropertyGroup") {
-            std::ranges::move(ReadProperties(properties), std::back_inserter(group.properties));
+            std::ranges::move(ReadOnly(ReadProperties(properties)), std::back_inserter(group.properties));
         }
     }
     DescribeGroup(group);
