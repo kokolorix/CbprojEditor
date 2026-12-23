@@ -155,6 +155,14 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kBlue, 1.8f, 6.5f, 8.5f, 6.5f, 10.5f);
         Line(g, kBlue, 1.8f, 8.5f, 11.0f, 8.5f, 13.0f);
         break;
+    case Icon::Folder: {
+        const PointF outline[]{{1.5f, 13.5f}, {1.5f, 2.5f}, {6.0f, 2.5f}, {7.5f, 4.5f}, {14.5f, 4.5f}, {14.5f, 13.5f}};
+        SolidBrush fill(kFolder);
+        Pen pen(kFolderEdge, 1.0f);
+        g.FillPolygon(&fill, outline, ARRAYSIZE(outline));
+        g.DrawPolygon(&pen, outline, ARRAYSIZE(outline));
+        break;
+    }
     case Icon::Unit:
         Page(g);
         Line(g, kGreen, 1.0f, 5.5f, 7.5f, 10.5f, 7.5f);

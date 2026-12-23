@@ -10,6 +10,12 @@ File → Recent Files has the last ten of them, the latest first, and asks befor
 it clears the list. Files are read in the background; the status bar shows the
 progress of a large group, and Escape cancels it.
 
+A package has the nodes *Contains* and *Requires*. A required `.bpi` that is not
+at the path in the project is looked up in the library folder of C++Builder
+(BDSLIB), below the active platform and configuration, such as `win32\debug`,
+and shown with the path found there. If it is not there either, its properties
+say so.
+
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
 (Ctrl+Shift+O) adds more projects to it, one after the other or several at
@@ -51,6 +57,15 @@ the theme, the widths of the panes, whether the properties are shown, the zoom
 and the options of the file view and the recent files. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys.
+
+The library folder is the one of the newest C++Builder in the registry, unless
+the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in
+the INI file:
+
+```ini
+[Environment]
+BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
+```
 
 ## Third-party code
 The file view is [Scintilla](https://www.scintilla.org) with the lexers of

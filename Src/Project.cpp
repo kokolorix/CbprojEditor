@@ -11,6 +11,7 @@
 #include <optional>
 #include <regex>
 
+#include "BdsLib.h"
 #include "Xml.h"
 
 namespace fs = std::filesystem;
@@ -47,6 +48,13 @@ bool IsUnitSource(const std::wstring& path)
         }
     }
     return false;
+}
+
+void SortByName(std::vector<SourceFile>& files)
+{
+    std::ranges::stable_sort(files, [](const SourceFile& a, const SourceFile& b) {
+        return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
+    });
 }
 
 std::vector<SourceFile> BuildFiles(const fs::path& directory, std::vector<Item> items)
@@ -95,9 +103,7 @@ std::vector<SourceFile> BuildFiles(const fs::path& directory, std::vector<Item> 
             claim(member.path);
         }
         members.push_back(item.file);
-        std::ranges::sort(members, [](const SourceFile& a, const SourceFile& b) {
-            return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
-        });
+        SortByName(members);
         item.file.members = std::move(members);
     }
 
@@ -115,6 +121,45 @@ struct ConfigurationItem {
     std::wstring key;
     std::wstring parent;
 };
+
+/// The configuration and those it derives from, the nearest first and without "Base".
+std::vector<std::wstring> WithParents(const std::vector<ConfigurationItem>& items, const std::wstring& name)
+{
+    std::vector<std::wstring> result;
+    auto item = std::ranges::find_if(
+        items, [&name](const ConfigurationItem& other) { return EqualNoCase(other.name, name); });
+    while (item != items.end() && item->name != L"Base" && result.size() < items.size()) { // a cycle ends, too
+        result.push_back(item->name);
+        item = std::ranges::find(items, item->parent, &ConfigurationItem::key);
+    }
+    return result;
+}
+
+/// The project names a .bpi without its folder, and it is rarely next to the project. Looks for it
+/// where C++Builder has its own, in the folder of the platform and the configuration, or of one the
+/// configuration derives from. If it is not there either, the path stays as it is.
+void FindImportLibrary(SourceFile& file, const std::wstring& platform, const std::vector<std::wstring>& configurations)
+{
+    std::error_code error;
+    if (file.path.find(L"$(") != std::wstring::npos || fs::exists(file.path, error)) {
+        return;
+    }
+    std::vector<Property>& properties = file.sections.front().properties; // see MakeFile()
+    if (BdsLibFolder().empty()) {
+        properties.push_back({L"Not found", L"The library folder of C++Builder (BDSLIB) is unknown"});
+        return;
+    }
+    const fs::path folder = BdsLibFolder() / platform;
+    for (const std::wstring& configuration : configurations) {
+        const fs::path path = (folder / configuration / file.name).lexically_normal();
+        if (fs::exists(path, error)) {
+            file.path = path.wstring();
+            std::ranges::find(properties, L"Path", &Property::name)->value = file.path;
+            return;
+        }
+    }
+    properties.push_back({L"Not found", L"Neither here nor below " + folder.wstring()});
+}
 
 /// The property groups by the key in their condition: "Cfg_1" for a configuration on all
 /// platforms, "Cfg_1_Win64x" for it on one platform.
@@ -439,8 +484,26 @@ Project LoadProject(const fs::path& file)
         }
     }
 
-    project.name = file.stem().wstring() + TargetExtension(appType, projectType);
-    project.files = BuildFiles(directory, std::move(items));
+    const std::wstring extension = TargetExtension(appType, projectType);
+    project.name = file.stem().wstring() + extension;
+    project.package = extension == L".bpl";
+    const std::vector<std::wstring> active = WithParents(configurations, project.activeConfiguration);
+    std::vector<Item> contained;
+    for (Item& item : items) {
+        if (item.type == L"PackageImport") {
+            FindImportLibrary(item.file, project.activePlatform, active);
+            if (project.package) {
+                project.requiredPackages.push_back(std::move(item.file));
+                continue;
+            }
+        }
+        contained.push_back(std::move(item));
+    }
+    SortByName(project.requiredPackages);
+    project.files = BuildFiles(directory, std::move(contained));
+    if (project.package) {
+        SortByName(project.files);
+    }
 
     project.sections.push_back(
         {L"File", {{L"Name", file.filename().wstring()}, {L"Path", file.wstring()}, {L"Target", project.name}}});

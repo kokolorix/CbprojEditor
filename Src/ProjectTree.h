@@ -57,6 +57,7 @@ private:
                            const std::wstring& active);
     void AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& optionSets);
     void AddFile(HTREEITEM parent, const SourceFile& file);
+    void AddFiles(HTREEITEM parent, const std::vector<SourceFile>& files);
     void ExpandBelow(HTREEITEM first, UINT code);
 
     HWND tree_ = nullptr;

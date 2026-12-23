@@ -108,8 +108,13 @@ void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
         AddItem(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path,
             &file.sections);
     nodes_.back().file = &file.path;
-    for (const SourceFile& member : file.members) {
-        AddFile(item, member);
+    AddFiles(item, file.members);
+}
+
+void ProjectTree::AddFiles(HTREEITEM parent, const std::vector<SourceFile>& files)
+{
+    for (const SourceFile& file : files) {
+        AddFile(parent, file);
     }
 }
 
@@ -168,8 +173,11 @@ void ProjectTree::Populate(HTREEITEM root)
             EqualNoCase(platform.name, project.activePlatform));
     }
 
-    for (const SourceFile& file : project.files) {
-        AddFile(root, file);
+    if (project.package) {
+        AddFiles(AddItem(root, L"Contains", Icon::Folder, {}, nullptr), project.files);
+        AddFiles(AddItem(root, L"Requires", Icon::Folder, {}, nullptr), project.requiredPackages);
+    } else {
+        AddFiles(root, project.files);
     }
 }
 
