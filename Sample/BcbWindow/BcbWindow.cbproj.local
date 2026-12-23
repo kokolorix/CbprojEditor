@@ -11,7 +11,7 @@
     <Transaction>2026/10/14 10:48:50.000.778,D:\Projects\ClangWindow\Unit1.h=D:\Projects\ClangWindow\Window.h</Transaction>
     <Transaction>2026/10/14 10:48:50.000.778,D:\Projects\ClangWindow\Unit1.dfm=D:\Projects\ClangWindow\Window.dfm</Transaction>
     <Transaction>2026/10/14 10:48:50.000.778,D:\Projects\ClangWindow\Unit1.cpp=D:\Projects\ClangWindow\Window.cpp</Transaction>
-    <Transaction>2026/10/14 10:54:13.896,D:\Projects\ClangWindow\BcbWindowPCH1.h=D:\Projects\ClangWindow\ClangWindowPCH1.h</Transaction>
-    <Transaction>2026/10/14 10:54:13.905,D:\Projects\ClangWindow\BcbWindow.cbproj=D:\Projects\ClangWindow\ClangWindow.cbproj</Transaction>
+    <Transaction>2026/10/14 10:54:13.000.905,D:\Projects\ClangWindow\BcbWindow.cbproj=D:\Projects\ClangWindow\ClangWindow.cbproj</Transaction>
+    <Transaction>2026/10/14 10:54:13.000.896,D:\Projects\ClangWindow\BcbWindowPCH1.h=D:\Projects\ClangWindow\ClangWindowPCH1.h</Transaction>
   </Transactions>
 </BorlandProject>
