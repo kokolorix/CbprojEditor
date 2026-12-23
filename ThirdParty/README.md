@@ -6,8 +6,8 @@
 | Lexilla | 5.5.4 (tag `rel-5-5-4`) | [github.com/ScintillaOrg/lexilla](https://github.com/ScintillaOrg/lexilla) | `lexilla/License.txt` (HPND) |
 
 Both are the copies from ClipWatch, unchanged. `Scintilla.vcxproj` and
-`Lexilla.vcxproj` build them as static libraries (x64), which `CbprojEditor.exe`
-links through project references. There is no DLL to ship.
+`Lexilla.vcxproj` build them as static libraries (x64, ARM64), which
+`CbprojEditor.exe` links through project references. There is no DLL to ship.
 
 - **Scintilla:** `include/`, `src/` and, from `win32/`, everything but
   `ScintillaDLL.cxx`.
