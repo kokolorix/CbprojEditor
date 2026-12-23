@@ -2,3 +2,12 @@
 
 // The application icon needs the lowest icon ID: Explorer shows that one.
 #define IDI_APP 1
+
+#define IDR_MAIN 100
+
+#define IDM_FILE_OPEN         40001
+#define IDM_FILE_RELOAD       40002
+#define IDM_FILE_CLOSE        40003
+#define IDM_FILE_EXIT         40004
+#define IDM_VIEW_EXPAND_ALL   40011
+#define IDM_VIEW_COLLAPSE_ALL 40012

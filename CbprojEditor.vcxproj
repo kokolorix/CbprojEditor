@@ -96,9 +96,19 @@
     </ResourceCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Hlp\Xml.cpp" />
+    <ClCompile Include="Src\Icons.cpp" />
+    <ClCompile Include="Src\MainWindow.cpp" />
+    <ClCompile Include="Src\Project.cpp" />
+    <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Hlp\Xml.h" />
+    <ClInclude Include="Src\Icons.h" />
+    <ClInclude Include="Src\MainWindow.h" />
+    <ClInclude Include="Src\Project.h" />
+    <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Res\resource.h" />
   </ItemGroup>
   <ItemGroup>

@@ -1,0 +1,187 @@
+#include "ProjectTree.h"
+
+#include <uxtheme.h>
+
+#include <filesystem>
+
+#pragma comment(lib, "uxtheme.lib")
+
+namespace {
+
+Icon FileIcon(const std::wstring& path)
+{
+    struct Entry {
+        const wchar_t* extension;
+        Icon icon;
+    };
+    static constexpr Entry entries[]{
+        {L".cpp", Icon::Cpp},  {L".cc", Icon::Cpp},     {L".cxx", Icon::Cpp},    {L".c", Icon::Cpp},
+        {L".h", Icon::Header}, {L".hpp", Icon::Header}, {L".hxx", Icon::Header}, {L".hh", Icon::Header},
+        {L".dfm", Icon::Form}, {L".fmx", Icon::Form},   {L".pas", Icon::Pascal},
+    };
+    const std::wstring extension = std::filesystem::path(path).extension().wstring();
+    for (const Entry& entry : entries) {
+        if (EqualNoCase(extension, entry.extension)) {
+            return entry.icon;
+        }
+    }
+    return Icon::File;
+}
+
+std::wstring WithActive(const wchar_t* text, const std::wstring& active)
+{
+    return active.empty() ? std::wstring(text) : std::wstring(text) + L" (" + active + L")";
+}
+
+/// Stops the control from repainting for every single item.
+class RedrawLock {
+public:
+    explicit RedrawLock(HWND hwnd) : hwnd_(hwnd) { SendMessageW(hwnd_, WM_SETREDRAW, FALSE, 0); }
+    ~RedrawLock()
+    {
+        SendMessageW(hwnd_, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+    RedrawLock(const RedrawLock&) = delete;
+    RedrawLock& operator=(const RedrawLock&) = delete;
+
+private:
+    HWND hwnd_;
+};
+
+} // namespace
+
+bool ProjectTree::Create(HWND parent, int id)
+{
+    tree_ = CreateWindowExW(0, WC_TREEVIEWW, L"Projects",
+                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASBUTTONS | TVS_LINESATROOT |
+                                TVS_SHOWSELALWAYS | TVS_FULLROWSELECT | TVS_INFOTIP,
+                            0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                            GetModuleHandleW(nullptr), nullptr);
+    if (!tree_) {
+        return false;
+    }
+    SetWindowTheme(tree_, L"Explorer", nullptr);
+    TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+    return true;
+}
+
+HTREEITEM ProjectTree::Add(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip, bool bold)
+{
+    tips_.push_back(std::move(tip));
+
+    TVINSERTSTRUCTW insert{};
+    insert.hParent             = parent;
+    insert.hInsertAfter        = TVI_LAST;
+    insert.itemex.mask         = TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM | TVIF_STATE;
+    insert.itemex.pszText      = const_cast<wchar_t*>(text.c_str());
+    insert.itemex.iImage       = static_cast<int>(icon);
+    insert.itemex.iSelectedImage = static_cast<int>(icon);
+    insert.itemex.lParam       = static_cast<LPARAM>(tips_.size() - 1);
+    insert.itemex.stateMask    = TVIS_BOLD;
+    insert.itemex.state        = bold ? TVIS_BOLD : 0;
+    return TreeView_InsertItem(tree_, &insert);
+}
+
+void ProjectTree::AddConfigurations(HTREEITEM parent, const std::vector<BuildConfiguration>& configurations,
+                                    const std::wstring& active)
+{
+    for (const BuildConfiguration& configuration : configurations) {
+        const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {},
+                                   EqualNoCase(configuration.name, active));
+        AddConfigurations(item, configuration.children, active);
+    }
+}
+
+void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
+{
+    const HTREEITEM item =
+        Add(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path);
+    for (const SourceFile& member : file.members) {
+        AddFile(item, member);
+    }
+}
+
+HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool active)
+{
+    if (!project.error.empty()) {
+        return Add(parent, project.name, Icon::ProjectError, project.path.wstring() + L"\r\n" + project.error,
+                   active);
+    }
+
+    const HTREEITEM root = Add(parent, project.name, Icon::Project, project.path.wstring(), active);
+
+    const HTREEITEM configurations =
+        Add(root, WithActive(L"Build Configurations", project.activeConfiguration), Icon::Configurations, {});
+    AddConfigurations(configurations, project.configurations, project.activeConfiguration);
+
+    const HTREEITEM platforms =
+        Add(root, WithActive(L"Target Platforms", PlatformDisplayName(project.activePlatform)),
+            Icon::Platforms, {});
+    for (const std::wstring& platform : project.platforms) {
+        Add(platforms, PlatformDisplayName(platform), Icon::Platform, {},
+            EqualNoCase(platform, project.activePlatform));
+    }
+
+    for (const SourceFile& file : project.files) {
+        AddFile(root, file);
+    }
+    return root;
+}
+
+void ProjectTree::Show(const ProjectGroup& group)
+{
+    const RedrawLock lock(tree_);
+    Clear();
+    const HTREEITEM root = Add(TVI_ROOT, group.name, Icon::Group, group.path.wstring());
+    HTREEITEM active = root;
+    for (size_t i = 0; i < group.projects.size(); ++i) {
+        const HTREEITEM item = AddProject(root, group.projects[i], i == group.active);
+        if (i == group.active) {
+            active = item;
+        }
+    }
+    TreeView_Expand(tree_, root, TVE_EXPAND);
+    TreeView_Expand(tree_, active, TVE_EXPAND);
+    TreeView_SelectItem(tree_, active);
+}
+
+void ProjectTree::Show(const Project& project)
+{
+    const RedrawLock lock(tree_);
+    Clear();
+    const HTREEITEM root = AddProject(TVI_ROOT, project, true);
+    TreeView_Expand(tree_, root, TVE_EXPAND);
+    TreeView_SelectItem(tree_, root);
+}
+
+void ProjectTree::Clear()
+{
+    TreeView_DeleteAllItems(tree_);
+    tips_.clear();
+}
+
+void ProjectTree::ExpandBelow(HTREEITEM first, UINT code)
+{
+    for (HTREEITEM item = first; item; item = TreeView_GetNextSibling(tree_, item)) {
+        ExpandBelow(TreeView_GetChild(tree_, item), code);
+        TreeView_Expand(tree_, item, code);
+    }
+}
+
+void ProjectTree::ExpandAll(bool expand)
+{
+    const RedrawLock lock(tree_);
+    ExpandBelow(TreeView_GetRoot(tree_), expand ? TVE_EXPAND : TVE_COLLAPSE);
+    if (const HTREEITEM selected = TreeView_GetSelection(tree_)) {
+        TreeView_EnsureVisible(tree_, selected);
+    }
+}
+
+void ProjectTree::OnGetInfoTip(NMTVGETINFOTIPW& tip) const
+{
+    const auto index = static_cast<size_t>(tip.lParam);
+    if (index < tips_.size() && tip.cchTextMax > 0) {
+        wcsncpy_s(tip.pszText, static_cast<size_t>(tip.cchTextMax), tips_[index].c_str(), _TRUNCATE);
+    }
+}

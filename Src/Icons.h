@@ -1,0 +1,30 @@
+#pragma once
+
+#include <windows.h>
+#include <commctrl.h>
+
+/// Index into the image list that CreateIcons() returns.
+enum class Icon {
+    Group,
+    Project,
+    ProjectError,
+    Configurations,
+    Configuration,
+    Platforms,
+    Platform,
+    Unit,
+    Cpp,
+    Header,
+    Pascal,
+    Form,
+    File,
+    Open,
+    Reload,
+    ExpandAll,
+    CollapseAll,
+    Count
+};
+
+/// Draws all icons at the given size in pixels, so they are sharp at every DPI.
+/// The caller destroys the list. GDI+ must be running.
+HIMAGELIST CreateIcons(int size);

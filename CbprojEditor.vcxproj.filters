@@ -18,6 +18,21 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Hlp\Xml.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Icons.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindow.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Project.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ProjectTree.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\main.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -43,6 +58,21 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Hlp\Xml.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Icons.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\MainWindow.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Project.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ProjectTree.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Res\resource.h">
       <Filter>Res</Filter>
     </ClInclude>
