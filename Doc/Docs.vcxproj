@@ -57,6 +57,7 @@ doxygen Doc\CbprojEditor.dox</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <None Include="..\Bin\Docs\html\index.html" />
     <None Include="CbprojEditor.dox" />
     <None Include="README.md" />
   </ItemGroup>
