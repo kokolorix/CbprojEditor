@@ -30,7 +30,12 @@ constexpr int kPropertiesId    = 102;
 constexpr int kValueId         = 103;
 constexpr int kStatusId        = 104;
 constexpr int kFileId          = 105;
+constexpr int kFilterId        = 106;
+constexpr int kExplorerId      = 107;
+constexpr int kTabsId          = 108;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
+constexpr UINT kSearchedMessage = WM_APP + 2;
+constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
 constexpr UINT_PTR kProgressTimer = 1;
 constexpr UINT kProgressInterval  = 100; // ms; a file that loads faster shows no progress at all
 constexpr int kSplitterWidth   = 5;   // at 96 DPI
@@ -129,6 +134,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ApplyTextOptions();
         FillRecentMenu(); // the settings page reads the menu, too
         ShowProperties(view_.properties);
+        filter_.SetOptions(view_.searchContents, view_.searchRequires);
+        ShowPage(view_.filesystem);
         UpdateState();
         return 0;
     case WM_DPICHANGED: {
@@ -153,6 +160,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kLoadedMessage:
         OnLoaded(wParam);
         return 0;
+    case kSearchedMessage:
+        OnContentsSearched(wParam);
+        return 0;
     case WM_TIMER:
         if (wParam == kProgressTimer) {
             ShowProgress();
@@ -160,7 +170,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_SETFOCUS:
-        SetFocus(tree_.Handle());
+        SetFocus(view_.filesystem ? explorer_.Handle() : tree_.Handle());
         return 0;
     case WM_COMMAND:
         // The button closes the search bar as well; Ctrl+F and the menu only open it.
@@ -184,6 +194,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_ITEMEXPANDINGW) {
             tree_.OnItemExpanding(*reinterpret_cast<NMTREEVIEWW*>(lParam));
             return FALSE; // allows it
+        }
+        if (header->hwndFrom == tree_.Handle() && header->code == NM_CUSTOMDRAW) {
+            return tree_.OnCustomDraw(*reinterpret_cast<const NMTVCUSTOMDRAW*>(lParam));
         }
         if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
@@ -293,7 +306,9 @@ bool MainWindow::CreateControls()
                                WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS | CCS_NODIVIDER,
                                0, 0, 0, 0,
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
-    if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) || !file_.Create(hwnd_, kFileId) ||
+    if (!toolbar_ || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
+        !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
+        !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem"}) || !file_.Create(hwnd_, kFileId) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
         return false;
     }
@@ -356,6 +371,9 @@ void MainWindow::ApplyDpi()
 
     SendMessageW(tree_.Handle(), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
+    filter_.SetFont(font, dpi_);
+    explorer_.SetFont(font, dpi_);
+    tabs_.SetFont(font, dpi_);
     file_.SetFont(font, dpi_);
     properties_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -385,6 +403,9 @@ void MainWindow::ApplyTheme()
     for (const HWND control : {toolbar_, tree_.Handle(), status_, progress_}) {
         Theme::ApplyToControl(control);
     }
+    filter_.ApplyTheme();
+    explorer_.ApplyTheme();
+    tabs_.ApplyTheme();
     file_.ApplyTheme();
     properties_.ApplyTheme();
     UpdateIcons();
@@ -513,8 +534,15 @@ void MainWindow::Layout()
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
     SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
     const RECT splitter = TreeSplitterRect();
-    MoveWindow(tree_.Handle(), 0, splitter.top, splitter.left,
-               std::max(0L, splitter.bottom - splitter.top), TRUE);
+    // The pages lie on each other, with the tabs below.
+    const int tabs   = tabs_.Height();
+    const int filter = filter_.Height();
+    const int bottom = std::max<int>(splitter.top, splitter.bottom - tabs);
+    MoveWindow(tabs_.Handle(), 0, bottom, splitter.left, tabs, TRUE);
+    MoveWindow(filter_.Handle(), 0, splitter.top, splitter.left, filter, TRUE);
+    MoveWindow(tree_.Handle(), 0, splitter.top + filter, splitter.left,
+               std::max<int>(0, bottom - splitter.top - filter), TRUE);
+    explorer_.Move({0, splitter.top, splitter.left, bottom});
     RECT client{};
     GetClientRect(hwnd_, &client);
     const RECT right = PropertiesSplitterRect();
@@ -581,7 +609,11 @@ void MainWindow::OnCommand(int id)
         Add(AskForFiles(L"Add Projects"));
         break;
     case IDM_FILE_RELOAD:
-        if (!open_.files.empty()) {
+        if (view_.filesystem) {
+            explorer_.Refresh();
+            file_.Clear(); // so that it is read again
+            ShowSelection();
+        } else if (!open_.files.empty()) {
             LoadRequest request = open_;
             request.reload = true;
             Load(std::move(request));
@@ -603,6 +635,10 @@ void MainWindow::OnCommand(int id)
             CancelLoading();
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
+        } else if (view_.filesystem) {
+            explorer_.ClearField();
+        } else {
+            filter_.Clear();
         }
         break;
     case kFileId: // its search bar was opened or closed
@@ -611,6 +647,25 @@ void MainWindow::OnCommand(int id)
     case IDM_EDIT_FIND:
         file_.ShowFind();
         UpdateFindCommands(); // a click on the button has changed it
+        break;
+    case kTabsId:
+        ShowPage(tabs_.Active() == 1);
+        SaveView();
+        break;
+    case IDM_VIEW_PROJECTS:
+    case IDM_VIEW_FILESYSTEM:
+        ShowPage(id == IDM_VIEW_FILESYSTEM);
+        SaveView();
+        if (view_.filesystem) {
+            explorer_.FocusFilter();
+        } else {
+            filter_.Focus();
+        }
+        break;
+    case IDM_EDIT_FIND_IN_FILES:
+        ShowPage(true);
+        SaveView();
+        explorer_.FocusSearch();
         break;
     case IDM_EDIT_FIND_NEXT:
     case IDM_EDIT_FIND_PREVIOUS:
@@ -640,7 +695,11 @@ void MainWindow::OnCommand(int id)
         tree_.ExpandAll(true);
         break;
     case IDM_VIEW_COLLAPSE_ALL:
-        tree_.ExpandAll(false);
+        if (view_.filesystem) {
+            explorer_.CollapseAll();
+        } else {
+            tree_.ExpandAll(false);
+        }
         break;
     default:
         break;
@@ -746,6 +805,9 @@ void MainWindow::OnLoaded(WPARAM run)
     }
     HideProgress();
     LoadRequest& request = result->request;
+    if (!request.reload && result->error.empty()) {
+        ShowPage(false); // what was opened is there
+    }
     if (!result->error.empty()) {
         const std::wstring what = request.files.size() == 1 ? request.files.front().wstring() : L"the files";
         const std::wstring message = L"Cannot open " + what + L"\n\n" + result->error;
@@ -779,6 +841,18 @@ void MainWindow::OnLoaded(WPARAM run)
         open_ = std::move(request);
         open_.reload = false;
     }
+    SearchContents(); // the filter applies to what is new as well
+
+    std::vector<std::filesystem::path> folders;
+    for (const std::filesystem::path& file : open_.files) {
+        std::filesystem::path folder = file.parent_path();
+        if (std::ranges::none_of(folders, [&folder](const std::filesystem::path& present) {
+                return EqualNoCase(present.native(), folder.native());
+            })) {
+            folders.push_back(std::move(folder));
+        }
+    }
+    explorer_.SetProjectFolders(std::move(folders));
 
     summary_.clear();
     if (const ProjectGroup& group = tree_.Content(); group.kind != ProjectGroup::Kind::Single) {
@@ -834,7 +908,9 @@ void MainWindow::SetStatus(const std::wstring& text)
 void MainWindow::CloseFile()
 {
     CancelLoading();
+    contentSearch_.Cancel();
     tree_.Clear();
+    ShowFilterStatus();
     open_ = {};
     summary_.clear();
     SetStatus(summary_);
@@ -850,24 +926,188 @@ void MainWindow::UpdateState()
         open_.temporary ? tree_.Content().name : open ? open_.files.front().filename().wstring() : L"";
     const std::wstring title = open ? name + L" - " + kTitle : std::wstring(kTitle);
     SetWindowTextW(hwnd_, title.c_str());
-    for (const int id : {IDM_FILE_RELOAD, IDM_FILE_CLOSE, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON,
-                         IDM_VIEW_EXPAND_ALL, IDM_VIEW_COLLAPSE_ALL}) {
-        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (open ? MF_ENABLED : MF_GRAYED));
-        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(open, 0));
+    const bool any = open || view_.filesystem;
+    for (const auto& [id, enabled] : {std::pair{IDM_FILE_RELOAD, any},
+                                      {IDM_FILE_CLOSE, open},
+                                      {IDM_EDIT_COPY_VALUE, any},
+                                      {IDM_EDIT_COPY_JSON, any},
+                                      {IDM_VIEW_EXPAND_ALL, open && !view_.filesystem}, // a whole drive takes too long
+                                      {IDM_VIEW_COLLAPSE_ALL, any}}) {
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
     }
 }
 
-/// The properties of the selected node and the content of its file, if it has one.
+/// The properties of the selected node, or of the selected file in the explorer, and its content.
 void MainWindow::ShowSelection()
 {
-    properties_.Show(tree_.SelectedSections());
-    if (const std::wstring& path = tree_.SelectedFile(); path.empty()) {
-        file_.Clear();
+    if (view_.filesystem) {
+        ShowExplorerSelection();
     } else {
-        file_.Show(path);
+        ShowProjectSelection();
     }
     SendMessageW(status_, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(file_.Description().c_str()));
     UpdateFindCommands();
+}
+
+void MainWindow::ShowProjectSelection()
+{
+    properties_.Show(tree_.SelectedSections());
+    const std::wstring& path = tree_.SelectedFile();
+    if (path.empty()) {
+        file_.Clear();
+        return;
+    }
+    file_.Show(path);
+    if (const std::optional<TextPosition> position = tree_.SelectedPosition()) {
+        file_.Reveal(*position);
+    }
+}
+
+void MainWindow::ShowExplorerSelection()
+{
+    const std::vector<ExplorerItem> selection = explorer_.Selection();
+    if (selection.size() != 1) {
+        properties_.Show(selection.empty() ? std::vector<PropertySection>()
+                                           : std::vector<PropertySection>{
+                                                 {L"Selection", {{L"Items", std::to_wstring(selection.size())}}}});
+        file_.Clear();
+        return;
+    }
+    const ExplorerItem& item = selection.front();
+    properties_.Show(item.Properties());
+    if (item.folder) {
+        file_.Clear();
+        return;
+    }
+    std::wstring problem;
+    if (const std::filesystem::path path = item.OnDisk(kMaxUnpackedSize, problem); path.empty()) {
+        file_.ShowProblem(item.Title(), problem);
+    } else {
+        file_.Show(path.wstring());
+        if (const std::optional<TextPosition> position = explorer_.SelectedPosition()) {
+            file_.Reveal(*position);
+        }
+    }
+}
+
+// --- The pages on the left ---
+
+/// The explorer or the project tree. The first time it also selects the file shown in the project
+/// tree in the explorer, and again after that file has changed.
+void MainWindow::ShowPage(bool filesystem)
+{
+    const HWND focus = GetFocus();
+    const bool focused = focus && (focus == tree_.Handle() || IsChild(filter_.Handle(), focus) ||
+                                   IsChild(explorer_.Handle(), focus));
+    const bool changed = view_.filesystem != filesystem;
+    view_.filesystem = filesystem;
+    tabs_.SetActive(filesystem ? 1 : 0);
+    explorer_.Show(filesystem);
+    ShowWindow(filter_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
+    ShowWindow(tree_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
+    CheckMenuRadioItem(GetMenu(hwnd_), IDM_VIEW_PROJECTS, IDM_VIEW_FILESYSTEM,
+                       filesystem ? IDM_VIEW_FILESYSTEM : IDM_VIEW_PROJECTS, MF_BYCOMMAND);
+    if (!changed) {
+        return;
+    }
+    if (focused) {
+        SetFocus(hwnd_); // which passes it on to the page
+    }
+    if (const std::wstring& file = tree_.SelectedFile(); filesystem && file != synchronized_) {
+        explorer_.Select(file);
+        synchronized_ = file;
+    }
+    UpdateState();
+}
+
+void MainWindow::OnExplorerSelection(bool focus)
+{
+    if (!view_.filesystem) {
+        return;
+    }
+    ShowSelection();
+    if (focus && file_.HasText()) {
+        SetFocus(file_.Handle());
+    }
+}
+
+void MainWindow::OnOpenProjects(std::vector<std::filesystem::path> files, bool add)
+{
+    if (add) {
+        Add(std::move(files));
+    } else {
+        Open(std::move(files));
+    }
+}
+
+void MainWindow::OnFilterChanged()
+{
+    if (view_.searchContents != filter_.Contents() || view_.searchRequires != filter_.References()) {
+        view_.searchContents = filter_.Contents();
+        view_.searchRequires = filter_.References();
+        SaveView();
+    }
+    FilterProjects({});
+    SearchContents();
+}
+
+/// By name, and by the content of the files as far as it is known.
+void MainWindow::FilterProjects(ContentHits contents)
+{
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    if (tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)})) {
+        ShowSelection();
+    }
+    SetCursor(previous);
+}
+
+/// In the background; until then the tree shows what matches by name.
+void MainWindow::SearchContents()
+{
+    contentSearch_.Cancel();
+    const std::wstring text = filter_.Text();
+    // Wildcards are for names.
+    if (tree_.Filtered() && filter_.Contents() && !NamePattern(text).HasWildcards()) {
+        contentSearch_.Start(tree_.TextFiles(), text, hwnd_, kSearchedMessage);
+    }
+    ShowFilterStatus();
+}
+
+void MainWindow::OnContentsSearched(WPARAM run)
+{
+    if (ContentHits hits; contentSearch_.Take(run, hits)) {
+        FilterProjects(std::move(hits));
+        ShowFilterStatus();
+    }
+}
+
+void MainWindow::ShowFilterStatus()
+{
+    const int height = filter_.Height();
+    std::wstring status;
+    if (tree_.Filtered() && !open_.files.empty()) {
+        const size_t matches = tree_.Matches();
+        const bool searching = contentSearch_.Running();
+        status = tree_.Limited() ? std::format(L"The first {} matches", matches)
+                 : matches > 0   ? std::format(L"{} match{}", matches, matches == 1 ? L"" : L"es")
+                                 : L"No results";
+        if (searching) {
+            status = (matches > 0 ? status + L", searching" : L"Searching") + L" in files...";
+        }
+        filter_.SetStatus(status, matches == 0 && !searching);
+    } else {
+        filter_.SetStatus({}, false);
+    }
+    if (filter_.Height() != height) {
+        Layout();
+    }
+}
+
+void MainWindow::OnLeaveFilter()
+{
+    SetFocus(tree_.Handle());
+    tree_.SelectFirstMatch();
 }
 
 void MainWindow::UpdateFindCommands()

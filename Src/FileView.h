@@ -35,6 +35,10 @@ public:
     /// Reads the file and shows it, unless it is the one that is shown already. An open search goes
     /// on in the new file.
     void Show(const std::wstring& path);
+    /// Shows the reason why there is no file, under a title that stands for its path.
+    void ShowProblem(const std::wstring& title, const std::wstring& problem);
+    /// Selects the place and scrolls to it.
+    void Reveal(const TextPosition& position);
     /// Hides the view.
     void Clear();
     bool Visible() const { return !path_.empty(); }
@@ -81,6 +85,7 @@ private:
 
     bool CreateControls();
     void Layout();
+    void SetFile(const std::wstring& path, TextFile file);
     void SetText();
     void UpdateMargins();
     void HighlightBraces();

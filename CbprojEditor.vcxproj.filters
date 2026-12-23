@@ -27,10 +27,16 @@
     <ClCompile Include="Hlp\Json.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
+    <ClCompile Include="Hlp\NamePattern.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
     <ClCompile Include="Hlp\TextFile.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
     <ClCompile Include="Hlp\Xml.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
+    <ClCompile Include="Hlp\ZipArchive.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
     <ClCompile Include="Src\BdsLib.cpp">
@@ -39,10 +45,22 @@
     <ClCompile Include="Src\CodeStyles.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ContentSearch.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\DfmLexer.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ExplorerScan.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ExplorerView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FileView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FilterBar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FindBar.cpp">
@@ -78,6 +96,12 @@
     <ClCompile Include="Src\main.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\TabStrip.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\TreeText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="Doc\README.md">
@@ -109,10 +133,16 @@
     <ClInclude Include="Hlp\Json.h">
       <Filter>Hlp</Filter>
     </ClInclude>
+    <ClInclude Include="Hlp\NamePattern.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
     <ClInclude Include="Hlp\TextFile.h">
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Hlp\Xml.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Hlp\ZipArchive.h">
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Src\BdsLib.h">
@@ -121,10 +151,22 @@
     <ClInclude Include="Src\CodeStyles.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\ContentSearch.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\DfmLexer.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\ExplorerScan.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ExplorerView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\FileView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FilterBar.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FindBar.h">
@@ -154,7 +196,13 @@
     <ClInclude Include="Src\SettingsPage.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\TabStrip.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Theme.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\TreeText.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Res\resource.h">

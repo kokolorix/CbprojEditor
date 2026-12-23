@@ -21,6 +21,26 @@ library folder of C++Builder (BDSLIB) for the active platform and configuration,
 and shown with the path found there. If it is in none of them, its properties
 list the folders.
 
+The field above the tree (Ctrl+Shift+P) filters it as the Solution Explorer of
+Visual Studio does: only the projects, files and option sets whose name contains
+the text stay, with the nodes that lead to them, and the text is marked. `*` and
+`?` are wildcards, and `;` separates several patterns. The arrow next to it has
+two options: *Search within file contents* also finds files by their text and
+goes to the first place in the selected one, *Search within Requires* includes
+the required files. Escape or the cross clears the field; the tree is then as it
+was before.
+
+The tabs below switch between the projects and the *Filesystem* (Ctrl+Shift+E),
+the explorer of ClipWatch. It starts with the folders of the open projects;
+other folders and ZIP archives can be dropped on it or chosen in its context
+menu, and are remembered. ZIP archives open like folders. The first field
+filters by file name, the second one (Ctrl+Shift+F) lists the lines with a text,
+in archives as well; a click on such a line goes to it. The buttons next to them
+stand for match case, whole word, regular expression and a flat list without
+folders. Ctrl and Shift select several items, and Ctrl+C copies them as files.
+A double click on a `.cbproj` or `.groupproj` opens it. F5 reads the folders
+again while they are shown.
+
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
 (Ctrl+Shift+O) adds more projects to it, one after the other or several at
@@ -71,7 +91,8 @@ button closes the page.
 
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
-the theme, the widths of the panes, whether the properties are shown, the zoom
+the theme, the widths of the panes, whether the properties are shown, the active
+tab, the options of the filters and the folders chosen for the explorer, the zoom
 and the options of the file view and the recent files. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys.

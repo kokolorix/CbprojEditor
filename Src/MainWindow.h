@@ -4,18 +4,24 @@
 #include <commctrl.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "ContentSearch.h"
+#include "ExplorerView.h"
 #include "FileView.h"
+#include "FilterBar.h"
 #include "Loader.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
 #include "Settings.h"
 #include "SettingsPage.h"
+#include "TabStrip.h"
 
-/// The application window: menu, toolbar, project tree, file, properties and status bar.
-class MainWindow {
+/// The application window: menu, toolbar, on the left the project tree or the explorer, then the file
+/// and the properties, and the status bar.
+class MainWindow : private FilterBar::Owner, private ExplorerView::Owner {
 public:
     MainWindow() = default;
     ~MainWindow();
@@ -35,6 +41,11 @@ public:
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
+
+    void OnFilterChanged() override;
+    void OnLeaveFilter() override;
+    void OnExplorerSelection(bool focus) override;
+    void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
 
     bool CreateControls();
     void ApplyDpi();
@@ -56,6 +67,13 @@ private:
     void SetStatus(const std::wstring& text);
     void UpdateState();
     void ShowSelection();
+    void ShowProjectSelection();
+    void ShowExplorerSelection();
+    void ShowPage(bool filesystem);
+    void FilterProjects(ContentHits contents);
+    void SearchContents();
+    void OnContentsSearched(WPARAM run);
+    void ShowFilterStatus();
     void ShowProperties(bool show);
     void ShowMiniMap(bool show);
     void UpdateFindCommands();
@@ -69,7 +87,10 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
+    FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
+    ExplorerView explorer_; ///< In place of these two while its tab is active.
+    TabStrip tabs_;         ///< Below them.
     FileView file_; ///< In the middle; empty while the selected node has no file.
     PropertyPanel properties_;
     HWND status_ = nullptr;
@@ -86,6 +107,8 @@ private:
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     Loader loader_;
+    ContentSearch contentSearch_; ///< For the filter of the project tree.
+    std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
     SettingsPage settingsPage_;
     HMENU recentMenu_ = nullptr; ///< File > Recent Files.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.

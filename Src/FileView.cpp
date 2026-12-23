@@ -203,15 +203,26 @@ void FileView::Show(const std::wstring& path)
     if (path == path_) {
         return;
     }
-    path_ = path;
     if (path.find(L"$(") != std::wstring::npos) {
-        file_ = {};
-        file_.error = L"The path contains an MSBuild macro.";
-    } else {
-        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-        file_ = ReadTextFile(path);
-        SetCursor(previous);
+        ShowProblem(path, L"The path contains an MSBuild macro.");
+        return;
     }
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    SetFile(path, ReadTextFile(path));
+    SetCursor(previous);
+}
+
+void FileView::ShowProblem(const std::wstring& title, const std::wstring& problem)
+{
+    TextFile file;
+    file.error = problem;
+    SetFile(title, std::move(file));
+}
+
+void FileView::SetFile(const std::wstring& path, TextFile file)
+{
+    path_     = path;
+    file_     = std::move(file);
     language_ = LanguageOf(path);
     SetText();
 
@@ -254,6 +265,27 @@ void FileView::SetText()
     if (findVisible_) {
         Search();
     }
+}
+
+void FileView::Reveal(const TextPosition& position)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (linesFiltered_) { // the line may be hidden
+        filterPaused_ = true;
+        UpdateLineFilter();
+        UpdateFindStatus();
+    }
+    const sptr_t line  = std::min(static_cast<sptr_t>(position.line), sci_(SCI_GETLINECOUNT) - 1);
+    const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    const sptr_t start = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
+                              static_cast<sptr_t>(position.column));
+    const sptr_t end   = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(start),
+                              static_cast<sptr_t>(position.length));
+    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));
+    sci_(SCI_SETSEL, static_cast<uptr_t>(start), std::max(start, end));
+    sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
 }
 
 void FileView::Clear()

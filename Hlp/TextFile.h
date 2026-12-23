@@ -8,6 +8,13 @@
 
 enum class LineEnds { CrLf, Lf, Cr, Mixed };
 
+/// Where something is in a text.
+struct TextPosition {
+    size_t line = 0;   ///< From 0.
+    size_t column = 0; ///< From 0, in UTF-16 units.
+    size_t length = 0; ///< Likewise.
+};
+
 /// A text file as UTF-8, with what is needed to write it back the way it was.
 struct TextFile {
     std::string text;       ///< UTF-8, without a byte order mark.
@@ -20,6 +27,8 @@ struct TextFile {
 /// Reads a text file. Without a byte order mark it is UTF-8 if it is valid as such, otherwise it
 /// has the ANSI code page of the system, as C++Builder writes it. A binary file is an error.
 TextFile ReadTextFile(const std::filesystem::path& file);
+/// Likewise for the content of a file.
+TextFile DecodeTextFile(std::string bytes);
 
 std::string ToUtf8(std::wstring_view text);
 std::wstring FromUtf8(std::string_view text);

@@ -5,6 +5,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <thread>
 
 // The GDI+ headers use min and max, which NOMINMAX removes.
 namespace Gdiplus {
@@ -13,10 +14,14 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "ExplorerView.h"
 #include "FileView.h"
+#include "FilterBar.h"
 #include "MainWindow.h"
 #include "Settings.h"
+#include "TabStrip.h"
 #include "Theme.h"
+#include "ZipArchive.h"
 #include "resource.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -29,6 +34,8 @@ int Run(HINSTANCE hInstance, int nCmdShow)
 {
     const Settings::View view = Settings::LoadView();
     Theme::Initialize(view.theme); // the windows and menus take their colors from it
+
+    std::thread(Zip::RemoveTempFiles).detach();
 
     MainWindow window;
     if (!window.Create(hInstance, view, nCmdShow)) {
@@ -71,7 +78,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     const Gdiplus::GdiplusStartupInput input;
     Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
 
-    const int result = FileView::Register(hInstance) ? Run(hInstance, nCmdShow) : 1;
+    const bool registered = FileView::Register(hInstance) && FilterBar::Register(hInstance) &&
+                            ExplorerView::Register(hInstance) && TabStrip::Register(hInstance);
+    const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 
     Gdiplus::GdiplusShutdown(gdiplus);
