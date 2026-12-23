@@ -1,0 +1,168 @@
+#include "TextFile.h"
+
+#include <cwctype>
+#include <format>
+#include <string_view>
+
+namespace {
+
+constexpr UINT kUtf16Le = 1200;
+constexpr UINT kUtf16Be = 1201;
+constexpr LONGLONG kMaxSize = 64LL * 1024 * 1024;
+
+class FileHandle {
+public:
+    explicit FileHandle(HANDLE handle) : handle_(handle) {}
+    ~FileHandle()
+    {
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(handle_);
+        }
+    }
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+    operator HANDLE() const { return handle_; }
+
+private:
+    HANDLE handle_;
+};
+
+std::wstring SystemMessage(DWORD error)
+{
+    wchar_t buffer[512]{};
+    DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0,
+                                  buffer, ARRAYSIZE(buffer), nullptr);
+    while (length > 0 && std::iswspace(buffer[length - 1])) {
+        --length;
+    }
+    return length > 0 ? std::wstring(buffer, length) : std::format(L"Error {}", error);
+}
+
+/// Returns the reason if the file cannot be read, otherwise an empty string.
+std::wstring ReadBytes(const std::filesystem::path& path, std::string& bytes)
+{
+    // Shares everything, as C++Builder may have the file open.
+    const FileHandle file(CreateFileW(path.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    LARGE_INTEGER size{};
+    if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size)) {
+        return SystemMessage(GetLastError());
+    }
+    if (size.QuadPart > kMaxSize) {
+        return std::format(L"The file is too large to be shown ({} MB).", size.QuadPart / (1024 * 1024));
+    }
+    bytes.resize(static_cast<size_t>(size.QuadPart));
+    DWORD read = 0;
+    if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr)) {
+        return SystemMessage(GetLastError());
+    }
+    bytes.resize(read);
+    return {};
+}
+
+std::string ToUtf8(std::wstring_view text)
+{
+    const int length = static_cast<int>(text.size());
+    std::string result(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr,
+                                                               nullptr)),
+                       '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
+                        nullptr);
+    return result;
+}
+
+std::wstring Decode(std::string_view bytes, UINT codePage)
+{
+    std::wstring text;
+    if (codePage == kUtf16Le || codePage == kUtf16Be) {
+        text.reserve(bytes.size() / 2);
+        const size_t low = codePage == kUtf16Le ? 0 : 1;
+        for (size_t i = 0; i + 1 < bytes.size(); i += 2) {
+            text += static_cast<wchar_t>(static_cast<unsigned char>(bytes[i + low]) |
+                                         static_cast<unsigned char>(bytes[i + 1 - low]) << 8);
+        }
+        return text;
+    }
+    const int length = static_cast<int>(bytes.size());
+    text.resize(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), length, nullptr, 0)));
+    MultiByteToWideChar(codePage, 0, bytes.data(), length, text.data(), static_cast<int>(text.size()));
+    return text;
+}
+
+bool IsUtf8(std::string_view bytes)
+{
+    return bytes.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(),
+                                                static_cast<int>(bytes.size()), nullptr, 0) > 0;
+}
+
+LineEnds FindLineEnds(std::string_view text)
+{
+    bool crLf = false;
+    bool lf = false;
+    bool cr = false;
+    for (size_t i = text.find_first_of("\r\n"); i != std::string_view::npos; i = text.find_first_of("\r\n", i + 1)) {
+        if (text[i] == '\n') {
+            lf = true;
+        } else if (i + 1 < text.size() && text[i + 1] == '\n') {
+            crLf = true;
+            ++i;
+        } else {
+            cr = true;
+        }
+    }
+    if (crLf + lf + cr > 1) {
+        return LineEnds::Mixed;
+    }
+    return lf ? LineEnds::Lf : cr ? LineEnds::Cr : LineEnds::CrLf;
+}
+
+} // namespace
+
+TextFile ReadTextFile(const std::filesystem::path& path)
+{
+    TextFile file;
+    std::string bytes;
+    file.error = ReadBytes(path, bytes);
+    if (!file.error.empty()) {
+        return file;
+    }
+
+    size_t start = 0;
+    if (bytes.starts_with("\xEF\xBB\xBF")) {
+        start = 3;
+    } else if (bytes.starts_with("\xFF\xFE")) {
+        start = 2;
+        file.codePage = kUtf16Le;
+    } else if (bytes.starts_with("\xFE\xFF")) {
+        start = 2;
+        file.codePage = kUtf16Be;
+    } else if (!IsUtf8(bytes)) {
+        file.codePage = GetACP();
+    }
+    file.byteOrderMark = start > 0;
+    bytes.erase(0, start);
+
+    file.text = file.codePage == CP_UTF8 ? std::move(bytes) : ToUtf8(Decode(bytes, file.codePage));
+    if (file.text.find('\0') != std::string::npos) {
+        file.text.clear();
+        file.error = L"This is a binary file.";
+        return file;
+    }
+    file.lineEnds = FindLineEnds(file.text);
+    return file;
+}
+
+std::wstring EncodingName(const TextFile& file)
+{
+    switch (file.codePage) {
+    case CP_UTF8:
+        return file.byteOrderMark ? L"UTF-8 with BOM" : L"UTF-8";
+    case kUtf16Le:
+        return L"UTF-16 LE";
+    case kUtf16Be:
+        return L"UTF-16 BE";
+    default:
+        return std::format(L"ANSI ({})", file.codePage);
+    }
+}

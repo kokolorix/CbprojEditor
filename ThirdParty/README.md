@@ -1,0 +1,23 @@
+# Third-party libraries
+
+| Library | Version | Source | License |
+|---|---|---|---|
+| Scintilla | 5.5.2 (commit `c4f1619`) | [scintilla.org](https://www.scintilla.org), mirror [github.com/mirror/scintilla](https://github.com/mirror/scintilla) | `scintilla/License.txt` (HPND) |
+| Lexilla | 5.5.4 (tag `rel-5-5-4`) | [github.com/ScintillaOrg/lexilla](https://github.com/ScintillaOrg/lexilla) | `lexilla/License.txt` (HPND) |
+
+Both are the copies from ClipWatch, unchanged. `Scintilla.vcxproj` and
+`Lexilla.vcxproj` build them as static libraries (x64), which `CbprojEditor.exe`
+links through project references. There is no DLL to ship.
+
+- **Scintilla:** `include/`, `src/` and, from `win32/`, everything but
+  `ScintillaDLL.cxx`.
+- **Lexilla:** `include/`, `lexlib/` and, from `lexers/`, only `LexCPP`,
+  `LexHTML` (XML), `LexPascal`, `LexProps` (INI) and `LexBatch`. The lexer for
+  forms is our own, `Src/DfmLexer.cpp`.
+
+## Adding a lexer
+
+1. Copy `LexXyz.cxx` to `lexilla/lexers` and add it to `Lexilla.vcxproj`.
+2. In `Src/CodeStyles.cpp` declare the module
+   (`extern const Lexilla::LexerModule lmXyz;`) and add the language with its
+   styles, keywords and file extensions.

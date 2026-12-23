@@ -12,5 +12,9 @@
       <Build Project="false" />
     </Project>
   </Folder>
+  <Folder Name="/ThirdParty/">
+    <Project Path="ThirdParty/Lexilla.vcxproj" Id="ba8aac5a-cce6-48f3-9bf8-a4bf53796dd2" />
+    <Project Path="ThirdParty/Scintilla.vcxproj" Id="b87a796c-1a3f-437e-add7-ff5e50aac0ca" />
+  </Folder>
   <Project Path="CbprojEditor.vcxproj" Id="ff05586f-7fbd-4c57-a925-cca32d76561a" />
 </Solution>
