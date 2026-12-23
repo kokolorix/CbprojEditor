@@ -39,10 +39,16 @@ Nothing is written to the projects yet.
 View → Theme switches between light and dark; *System Setting* follows the app
 mode of Windows, also while running. It is the default.
 
+File → Settings (Ctrl+,), or the gear in the toolbar, opens a page with all
+options, as in ClipWatch. Each of them is in the View menu as well and is saved
+at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
+tab size and visible spaces, line ends and indent guides. Escape or the back
+button closes the page.
+
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
 the theme, the widths of the panes, whether the properties are shown, the zoom
-of the file view and the recent files. It is a plain INI file and can be edited
+and the options of the file view and the recent files. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys.
 

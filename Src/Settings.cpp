@@ -165,6 +165,12 @@ View LoadView()
     view.treeWidth       = ReadInt(kView, L"TreeWidth", view.treeWidth, 1, kMaxPaneWidth);
     view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
     view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
+    TextOptions& text = view.text;
+    text.wordWrap         = ReadInt(kView, L"WordWrap", text.wordWrap, 0, 1) != 0;
+    text.tabWidth         = ReadInt(kView, L"TabWidth", text.tabWidth, 1, 8);
+    text.showSpaceTab     = ReadInt(kView, L"ShowSpaceTab", text.showSpaceTab, 0, 1) != 0;
+    text.showLineEnds     = ReadInt(kView, L"ShowLineEnds", text.showLineEnds, 0, 1) != 0;
+    text.showIndentGuides = ReadInt(kView, L"ShowIndentGuides", text.showIndentGuides, 0, 1) != 0;
     return view;
 }
 
@@ -176,6 +182,11 @@ void SaveView(const View& view)
     WriteInt(kView, L"TreeWidth", view.treeWidth);
     WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
     WriteInt(kView, L"Zoom", view.zoom);
+    WriteInt(kView, L"WordWrap", view.text.wordWrap);
+    WriteInt(kView, L"TabWidth", view.text.tabWidth);
+    WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);
+    WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
+    WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
 }
 
 std::vector<std::filesystem::path> LoadRecent()

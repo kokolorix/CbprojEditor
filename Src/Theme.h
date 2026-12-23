@@ -38,6 +38,8 @@ struct Palette {
     COLORREF braceLight;
     COLORREF braceBad;
     COLORREF wordMatch;
+    COLORREF symbol; ///< Visible spaces, tabs and line ends.
+    COLORREF indentGuide;
 };
 
 /// Light and dark appearance, taken over from ClipWatch. With a high contrast theme of Windows the

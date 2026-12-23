@@ -245,6 +245,7 @@ void ResetStyles(const Sci& sci, int pointSize)
     sci(SCI_STYLESETBOLD, STYLE_BRACELIGHT, 1);
     sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, static_cast<sptr_t>(colors.braceLight));
     sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(colors.braceBad));
+    sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, static_cast<sptr_t>(colors.indentGuide));
     sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colors.lineNumber));
 }
 
@@ -271,6 +272,14 @@ void ApplyEditorColors(const Sci& sci)
         sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldBack));
     }
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE, Opaque(colors.symbol));
+    for (const auto& [lineEnd, name] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"\r\n", "CRLF"}, {"\r", "CR"}, {"\n", "LF"}}) {
+        const auto text = reinterpret_cast<uptr_t>(lineEnd);
+        sci(SCI_SETREPRESENTATION, text, name);
+        sci(SCI_SETREPRESENTATIONAPPEARANCE, text, SC_REPRESENTATION_BLOB | SC_REPRESENTATION_COLOUR);
+        sci(SCI_SETREPRESENTATIONCOLOUR, text, Opaque(colors.symbol));
+    }
 }
 
 } // namespace
@@ -321,7 +330,6 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETUNDOCOLLECTION, 0);
     sci(SCI_SETREADONLY, 1);
     sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
-    sci(SCI_SETTABWIDTH, 4);
     sci(SCI_SETSCROLLWIDTHTRACKING, 1);
     sci(SCI_SETMULTIPLESELECTION, 1);
     sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
@@ -380,6 +388,17 @@ void ApplyLanguage(const Sci& sci, Language language, int pointSize)
         sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>(name), value);
     }
     sci(SCI_SETKEYWORDS, 0, info.keywords);
+}
+
+void ApplyOptions(const Sci& sci, const TextOptions& options)
+{
+    sci(SCI_SETWRAPMODE, options.wordWrap ? SC_WRAP_WORD : SC_WRAP_NONE);
+    sci(SCI_SETWRAPVISUALFLAGS, SC_WRAPVISUALFLAG_END);
+    sci(SCI_SETTABWIDTH, static_cast<uptr_t>(options.tabWidth));
+    sci(SCI_SETVIEWWS, options.showSpaceTab ? SCWS_VISIBLEALWAYS : SCWS_INVISIBLE);
+    sci(SCI_SETWHITESPACESIZE, 2);
+    sci(SCI_SETVIEWEOL, options.showLineEnds);
+    sci(SCI_SETINDENTATIONGUIDES, options.showIndentGuides ? SC_IV_LOOKBOTH : SC_IV_NONE);
 }
 
 void ApplyStyles(const Sci& sci, Language language, int pointSize)

@@ -28,6 +28,7 @@ public:
     std::wstring Description() const;
 
     void SetFont(HFONT font, UINT dpi);
+    void SetOptions(const TextOptions& options) { ApplyOptions(sci_, options); }
     /// Takes over the colors of the theme.
     void ApplyTheme();
     /// In points, added to the size of the font.

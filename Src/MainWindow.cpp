@@ -124,6 +124,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ApplyDpi();
         ApplyTheme();
         file_.SetZoom(view_.zoom);
+        ApplyTextOptions();
+        FillRecentMenu(); // the settings page reads the menu, too
         ShowProperties(view_.properties);
         UpdateState();
         return 0;
@@ -140,7 +142,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED) {
             Layout();
+            settingsPage_.Place();
         }
+        return 0;
+    case WM_MOVE:
+        settingsPage_.Place();
         return 0;
     case kLoadedMessage:
         OnLoaded(wParam);
@@ -156,6 +162,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_COMMAND:
         OnCommand(LOWORD(wParam));
+        settingsPage_.Refresh();
         return 0;
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
@@ -324,6 +331,8 @@ bool MainWindow::CreateControls()
         separator,
         button(Icon::Properties, IDM_VIEW_PROPERTIES, BTNS_CHECK, L"Show properties (F4)"),
         button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
+        separator,
+        button(Icon::Configuration, IDM_FILE_SETTINGS, 0, L"Settings (Ctrl+,)"),
     };
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
 }
@@ -377,6 +386,7 @@ void MainWindow::ApplyTheme()
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    settingsPage_.Refresh();
 }
 
 void MainWindow::SaveView()
@@ -384,6 +394,22 @@ void MainWindow::SaveView()
     view_.theme = Theme::Mode();
     view_.zoom  = file_.Zoom();
     Settings::SaveView(view_);
+}
+
+/// To the file view and the menu.
+void MainWindow::ApplyTextOptions()
+{
+    const TextOptions& options = view_.text;
+    file_.SetOptions(options);
+    HMENU menu = GetMenu(hwnd_);
+    for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
+                                 {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
+                                 {IDM_SHOW_LINE_ENDS, options.showLineEnds},
+                                 {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
+        CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+    }
+    CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8, IDM_TAB_SIZE_1 + static_cast<UINT>(options.tabWidth) - 1,
+                       MF_BYCOMMAND);
 }
 
 /// Reads the list each time, since another instance may have changed it.
@@ -510,7 +536,34 @@ void MainWindow::OnCommand(int id)
         Open({recent_[static_cast<size_t>(id - IDM_RECENT_FIRST)]});
         return;
     }
+    if (id >= IDM_TAB_SIZE_1 && id <= IDM_TAB_SIZE_8) {
+        view_.text.tabWidth = id - IDM_TAB_SIZE_1 + 1;
+        ApplyTextOptions();
+        SaveView();
+        return;
+    }
+    const auto toggle = [this](bool& option) {
+        option = !option;
+        ApplyTextOptions();
+        SaveView();
+    };
     switch (id) {
+    case IDM_FILE_SETTINGS:
+        FillRecentMenu();
+        settingsPage_.Show(hwnd_);
+        break;
+    case IDM_VIEW_WORD_WRAP:
+        toggle(view_.text.wordWrap);
+        break;
+    case IDM_SHOW_SPACE_TAB:
+        toggle(view_.text.showSpaceTab);
+        break;
+    case IDM_SHOW_LINE_ENDS:
+        toggle(view_.text.showLineEnds);
+        break;
+    case IDM_SHOW_INDENT_GUIDES:
+        toggle(view_.text.showIndentGuides);
+        break;
     case IDM_FILE_OPEN:
         Open(AskForFiles(L"Open"));
         break;
@@ -526,6 +579,7 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_RECENT_CLEAR:
         Settings::ClearRecent();
+        FillRecentMenu();
         break;
     case IDM_FILE_CLOSE:
         CloseFile();

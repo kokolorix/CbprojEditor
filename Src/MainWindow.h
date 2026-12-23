@@ -12,6 +12,7 @@
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
 #include "Settings.h"
+#include "SettingsPage.h"
 
 /// The application window: menu, toolbar, project tree, file, properties and status bar.
 class MainWindow {
@@ -40,6 +41,7 @@ private:
     void ApplyTheme();
     void UpdateIcons();
     void SaveView();
+    void ApplyTextOptions();
     void FillRecentMenu();
     void Layout();
     void OnCommand(int id);
@@ -82,6 +84,7 @@ private:
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     Loader loader_;
+    SettingsPage settingsPage_;
     HMENU recentMenu_ = nullptr; ///< File > Recent Files.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
 };

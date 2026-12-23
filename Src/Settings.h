@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "CodeStyles.h"
 #include "Theme.h"
 
 /// What the application remembers, in %LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini:
@@ -21,6 +22,11 @@
 ///     TreeWidth=320
 ///     PropertiesWidth=400
 ///     Zoom=0
+///     WordWrap=0
+///     TabWidth=4
+///     ShowSpaceTab=0
+///     ShowLineEnds=0
+///     ShowIndentGuides=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
 ///
@@ -42,6 +48,7 @@ struct View {
     int treeWidth = 320;
     int propertiesWidth = 400;
     int zoom = 0;
+    TextOptions text;
 };
 
 constexpr size_t kMaxRecent = 10;

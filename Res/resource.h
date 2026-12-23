@@ -10,11 +10,22 @@
 #define IDM_FILE_CLOSE        40003
 #define IDM_FILE_EXIT         40004
 #define IDM_FILE_ADD          40005
+#define IDM_FILE_SETTINGS     40006
 #define IDM_EDIT_COPY_VALUE   40021
 #define IDM_EDIT_COPY_JSON    40022
 #define IDM_VIEW_EXPAND_ALL   40011
 #define IDM_VIEW_COLLAPSE_ALL 40012
 #define IDM_VIEW_PROPERTIES   40013
+#define IDM_VIEW_WORD_WRAP    40014
+
+// View > Show Symbols
+#define IDM_SHOW_SPACE_TAB     40041
+#define IDM_SHOW_LINE_ENDS     40042
+#define IDM_SHOW_INDENT_GUIDES 40043
+
+// View > Tab Size, consecutive from 1 to 8 columns
+#define IDM_TAB_SIZE_1        40051
+#define IDM_TAB_SIZE_8        40058
 
 // View > Theme, consecutive for CheckMenuRadioItem
 #define IDM_THEME_SYSTEM      40031

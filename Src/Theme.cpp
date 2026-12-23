@@ -127,6 +127,8 @@ Palette LightPalette()
     p.braceLight        = RGB(200, 230, 200);
     p.braceBad          = RGB(220, 0, 0);
     p.wordMatch         = RGB(0, 160, 0);
+    p.symbol            = RGB(43, 145, 175);
+    p.indentGuide       = RGB(205, 205, 205);
     return p;
 }
 
@@ -142,6 +144,8 @@ Palette HighContrastPalette()
     p.inactiveSelection = GetSysColor(COLOR_BTNFACE);
     p.braceLight        = GetSysColor(COLOR_HIGHLIGHT);
     p.braceBad          = GetSysColor(COLOR_HOTLIGHT);
+    p.symbol            = GetSysColor(COLOR_GRAYTEXT);
+    p.indentGuide       = GetSysColor(COLOR_GRAYTEXT);
     return p;
 }
 
@@ -170,6 +174,8 @@ Palette DarkPalette()
     p.braceLight        = RGB(30, 80, 50);
     p.braceBad          = RGB(244, 71, 71);
     p.wordMatch         = RGB(80, 200, 80);
+    p.symbol            = RGB(80, 140, 160);
+    p.indentGuide       = RGB(70, 70, 70);
     return p;
 }
 
