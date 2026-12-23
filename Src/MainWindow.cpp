@@ -578,8 +578,12 @@ void MainWindow::OnCommand(int id)
         }
         break;
     case IDM_RECENT_CLEAR:
-        Settings::ClearRecent();
-        FillRecentMenu();
+        // Above the settings page, if the command comes from there.
+        if (MessageBoxW(GetLastActivePopup(hwnd_), L"Clear the list of recent files?", kTitle,
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
+            Settings::ClearRecent();
+            FillRecentMenu();
+        }
         break;
     case IDM_FILE_CLOSE:
         CloseFile();

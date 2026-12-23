@@ -6,9 +6,9 @@ File → Open (Ctrl+O) reads a `.cbproj` or a `.groupproj`; a file name on the
 command line does the same. The tree on the left shows the content the way the
 Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
-File → Recent Files has the last ten of them, the latest first.
-Files are read in the background; the status bar shows the progress of a large
-group, and Escape cancels it.
+File → Recent Files has the last ten of them, the latest first, and asks before
+it clears the list. Files are read in the background; the status bar shows the
+progress of a large group, and Escape cancels it.
 
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
