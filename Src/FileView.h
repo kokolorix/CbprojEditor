@@ -22,7 +22,7 @@ public:
     static constexpr int kFindToggled = 1;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
-    static constexpr int kMaxMiniMapWidth = 600;
+    static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
 
     /// Registers the window classes, also those of Scintilla; once, before the first Create().
     static bool Register(HINSTANCE instance);
@@ -131,6 +131,7 @@ private:
 
     bool miniMapVisible_ = true;
     int miniMapWidth_ = 60;
+    int miniMapFont_ = 200;      ///< In hundredths of a point; grows with the width.
     RECT miniMapEdge_{};         ///< Where the mouse changes the width.
     bool scrolling_ = false;     ///< The mouse drags on the minimap ...
     bool resizing_ = false;      ///< ... or its edge.

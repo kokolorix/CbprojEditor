@@ -66,7 +66,7 @@ selected. Escape closes the bar.
 
 The minimap on the right shows the whole file in tiny print, with the visible
 lines shaded and the matches marked. A click or dragging on it scrolls, dragging
-its left edge changes its width. View → Minimap hides it and brings back the
+its left edge changes its width, and the print grows with it. View → Minimap hides it and brings back the
 scroll bar.
 
 On the right are the properties of the selected node as the file sets them, by

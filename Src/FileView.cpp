@@ -22,6 +22,8 @@ constexpr WORD kScintillaCopy = 13;           // of the context menu of Scintill
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
+constexpr int kMiniMapFont     = 200; // hundredths of a point, the smallest that Scintilla draws ...
+constexpr int kMiniMapFontWidth = 60; // ... up to this width at 96 DPI; above, it grows in proportion
 constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
 constexpr size_t kMaxMatches   = 100000;
@@ -80,7 +82,7 @@ bool FileView::CreateControls()
     // One document for both, with its text, lexer and marked matches; each has its own colors, folds
     // and selection.
     mini_(SCI_SETDOCPOINTER, 0, sci_(SCI_GETDOCPOINTER));
-    ConfigureMiniMap(mini_, pointSize_);
+    ConfigureMiniMap(mini_, miniMapFont_);
     return true;
 }
 
@@ -249,6 +251,7 @@ void FileView::SetText()
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_CLEARALL);
     ApplyLanguage(sci_, language_, pointSize_);
+    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
     sci_(SCI_ADDTEXT, file_.text.size(), file_.text.data());
     file_.text = {};
     sci_(SCI_SETEOLMODE, file_.lineEnds == LineEnds::Lf   ? SC_EOL_LF
@@ -329,7 +332,7 @@ void FileView::SetFont(HFONT font, UINT dpi)
         SendMessageW(control, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
     }
     ApplyStyles(sci_, language_, pointSize_);
-    ApplyMiniMapStyles(mini_, language_, pointSize_);
+    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
     find_.SetFont(font, dpi);
     UpdateMargins();
     Layout();
@@ -344,7 +347,7 @@ void FileView::SetOptions(const TextOptions& options)
 void FileView::ApplyTheme()
 {
     ApplyStyles(sci_, language_, pointSize_);
-    ApplyMiniMapStyles(mini_, language_, pointSize_);
+    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
     Theme::ApplyToControl(editor_); // the scroll bars
     find_.ApplyTheme();
     InvalidateRect(message_, nullptr, TRUE);
@@ -377,6 +380,13 @@ void FileView::Layout()
     const int edge = std::max(0, width - map - 1);
     MoveWindow(editor_, 0, top, edge, height, TRUE);
     MoveWindow(miniMap_, edge + 1, top, map, height, TRUE);
+    // The same part of each line fits at any width.
+    if (const int font = std::max(kMiniMapFont, MulDiv(kMiniMapFont, map, Scale(kMiniMapFontWidth)));
+        font != miniMapFont_) {
+        miniMapFont_ = font;
+        ApplyMiniMapStyles(mini_, language_, miniMapFont_);
+    }
+    UpdateMiniMap();
     miniMapEdge_ = {edge, top, edge + 1 + Scale(kMiniMapGrip), top + height};
 }
 

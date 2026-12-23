@@ -231,10 +231,11 @@ sptr_t Opaque(COLORREF color)
 }
 
 /// Resets all styles, so that none of the previous language stays.
-void ResetStyles(const Sci& sci, int pointSize)
+/// The size is in hundredths of a point.
+void ResetStyles(const Sci& sci, int size)
 {
     sci(SCI_STYLESETFONT, STYLE_DEFAULT, "Consolas");
-    sci(SCI_STYLESETSIZE, STYLE_DEFAULT, pointSize);
+    sci(SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT, size);
     const Palette& colors = Theme::Colors();
     sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(colors.text));
     sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(colors.window));
@@ -419,17 +420,16 @@ void ApplyOptions(const Sci& sci, const TextOptions& options)
 
 void ApplyStyles(const Sci& sci, Language language, int pointSize)
 {
-    ResetStyles(sci, pointSize);
+    ResetStyles(sci, pointSize * SC_FONT_SIZE_MULTIPLIER);
     ApplyEditorColors(sci);
     ApplyTokenColors(sci, language);
 }
 
-void ConfigureMiniMap(const Sci& sci, int pointSize)
+void ConfigureMiniMap(const Sci& sci, int size)
 {
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
     sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
     sci(SCI_USEPOPUP, SC_POPUP_NEVER);
-    sci(SCI_SETZOOM, static_cast<uptr_t>(-10)); // down to 2 points, the least Scintilla draws
     sci(SCI_SETVSCROLLBAR, 0);
     sci(SCI_SETHSCROLLBAR, 0);
     sci(SCI_SETENDATLASTLINE, 0);
@@ -443,13 +443,13 @@ void ConfigureMiniMap(const Sci& sci, int pointSize)
     sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
     sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_HIDDEN);
 
-    ApplyMiniMapStyles(sci, Language::None, pointSize);
+    ApplyMiniMapStyles(sci, Language::None, size);
 }
 
-void ApplyMiniMapStyles(const Sci& sci, Language language, int pointSize)
+void ApplyMiniMapStyles(const Sci& sci, Language language, int size)
 {
     const Palette& colors = Theme::Colors();
-    ResetStyles(sci, pointSize);
+    ResetStyles(sci, size);
     sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, Opaque(colors.viewBack));
     sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Opaque(colors.viewBack));
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
