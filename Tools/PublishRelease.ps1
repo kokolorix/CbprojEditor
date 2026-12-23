@@ -4,25 +4,28 @@
 
 .DESCRIPTION
     Called by Release\Release.vcxproj after it has built CbprojEditor.vcxproj in
-    Release for x64. Taken over from ClipWatch. It
+    Release for x64 and ARM64. Taken over from ClipWatch. It
 
       1. reads the version, commit and dirty state from Version.h,
       2. refuses a dirty tree, a commit that is not on GitHub yet and a tag
          that already exists,
-      3. packs it into CbprojEditor.Version.<version>.x64.zip with the folder
-         x64\ holding CbprojEditor.exe, CbprojEditor.pdb and
-         CbprojEditor.version.json,
+      3. packs each platform into CbprojEditor.Version.<version>.<platform>.zip
+         with the folder <platform>\ holding CbprojEditor.exe,
+         CbprojEditor.pdb and CbprojEditor.version.json,
       4. creates the tag Version<version> on that commit and the release
-         "Version <version>" with ReleaseNotes.md as its text and the ZIP as
-         its asset, through the GitHub CLI (gh).
+         "Version <version>" with ReleaseNotes.md as its text and the ZIPs as
+         its assets, through the GitHub CLI (gh).
 
-    The ZIP is kept in Bin\Release\ below the project folder.
+    The ZIPs are kept in Bin\Release\ below the project folder.
 
 .PARAMETER Root
     The project folder (holds Version.h).
 
 .PARAMETER X64Exe
     The CbprojEditor.exe of the x64 Release build.
+
+.PARAMETER Arm64Exe
+    The CbprojEditor.exe of the ARM64 Release build.
 
 .PARAMETER NotesPath
     The release notes, Markdown. {version} is replaced by the version.
@@ -46,6 +49,9 @@ param(
 
     [Parameter(Mandatory = $true)]
     [string] $X64Exe,
+
+    [Parameter(Mandatory = $true)]
+    [string] $Arm64Exe,
 
     [Parameter(Mandatory = $true)]
     [string] $NotesPath,
@@ -248,7 +254,7 @@ try
     $outDir = Join-Path $Root 'Bin\Release'
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     $assets = @()
-    foreach ($platform in @(@{ Name = 'x64'; Exe = $X64Exe }))
+    foreach ($platform in @(@{ Name = 'x64'; Exe = $X64Exe }, @{ Name = 'ARM64'; Exe = $Arm64Exe }))
     {
         $zipPath = Join-Path $outDir ('CbprojEditor.Version.{0}.{1}.zip' -f $version, $platform.Name)
         New-PlatformZip -ExePath $platform.Exe -Platform $platform.Name -Version $version -Commit $commit -ZipPath $zipPath

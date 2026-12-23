@@ -3,11 +3,12 @@
   Helper project: publishes a GitHub release of CbprojEditor. Built on request
   only, like Docs: right click > Build. Taken over from ClipWatch.
 
-  It builds CbprojEditor.vcxproj in Release for x64 (whatever configuration is
-  selected; the post-build step writes CbprojEditor.version.json), then
-  Tools\PublishRelease.ps1 packs it into CbprojEditor.Version.<version>.x64.zip,
-  creates the tag Version<version> on the built commit and the release
-  "Version <version>" with ReleaseNotes.md as its text and the ZIP as its asset.
+  It builds CbprojEditor.vcxproj in Release for x64 and ARM64 (whatever
+  configuration is selected; the post-build step writes
+  CbprojEditor.version.json), then Tools\PublishRelease.ps1 packs each platform
+  into CbprojEditor.Version.<version>.<platform>.zip, creates the tag
+  Version<version> on the built commit and the release "Version <version>" with
+  ReleaseNotes.md as its text and the ZIPs as its assets.
 
   Before: write ReleaseNotes.md, commit and push. A dirty tree, an unpushed
   commit or an existing tag stops it. Needs the GitHub CLI (gh), signed in.
@@ -22,6 +23,14 @@
     <ProjectConfiguration Include="Release|x64">
       <Configuration>Release</Configuration>
       <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
@@ -65,10 +74,14 @@
     <MSBuild Projects="$(CbprojEditorRoot)CbprojEditor.vcxproj" Targets="Build"
              Properties="Configuration=Release;Platform=x64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false"
              RemoveProperties="CurrentSolutionConfigurationContents;SolutionPath;SolutionFileName;SolutionName;SolutionExt;ReleaseDraft" />
+    <MSBuild Projects="$(CbprojEditorRoot)CbprojEditor.vcxproj" Targets="Build"
+             Properties="Configuration=Release;Platform=ARM64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false"
+             RemoveProperties="CurrentSolutionConfigurationContents;SolutionPath;SolutionFileName;SolutionName;SolutionExt;ReleaseDraft" />
     <PropertyGroup>
       <CbprojEditorX64Exe>$(CbprojEditorRoot)Bin\x64\Release\CbprojEditor.exe</CbprojEditorX64Exe>
+      <CbprojEditorArm64Exe>$(CbprojEditorRoot)Bin\ARM64\Release\CbprojEditor.exe</CbprojEditorArm64Exe>
     </PropertyGroup>
-    <Message Importance="high" Text="Publishing $(CbprojEditorX64Exe)" />
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(CbprojEditorRoot)Tools\PublishRelease.ps1&quot; -Root &quot;$(CbprojEditorRoot).&quot; -X64Exe &quot;$(CbprojEditorX64Exe)&quot; -NotesPath &quot;$(MSBuildThisFileDirectory)ReleaseNotes.md&quot;$(_ReleaseDraftSwitch)" />
+    <Message Importance="high" Text="Publishing $(CbprojEditorX64Exe) and $(CbprojEditorArm64Exe)" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(CbprojEditorRoot)Tools\PublishRelease.ps1&quot; -Root &quot;$(CbprojEditorRoot).&quot; -X64Exe &quot;$(CbprojEditorX64Exe)&quot; -Arm64Exe &quot;$(CbprojEditorArm64Exe)&quot; -NotesPath &quot;$(MSBuildThisFileDirectory)ReleaseNotes.md&quot;$(_ReleaseDraftSwitch)" />
   </Target>
 </Project>

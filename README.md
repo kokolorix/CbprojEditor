@@ -115,6 +115,14 @@ The file view is [Scintilla](https://www.scintilla.org) with the lexers of
 Lexilla, built from source and linked statically as in ClipWatch; see
 `ThirdParty/README.md`.
 
+## Build
+Open `CbprojEditor.slnx` in Visual Studio 2026 and choose the configuration
+(Debug or Release) and the platform (x64 or ARM64); the program is written to
+`Bin/<platform>/<configuration>`. ARM64 needs the MSVC build tools for ARM64
+from the Visual Studio Installer. On the command line name the platform, as
+`msbuild CbprojEditor.slnx -p:Configuration=Release -p:Platform=x64`; without it
+MSBuild takes ARM64.
+
 ## Version
 The base version (`major.minor.patch`) is in `Version.txt`. Before each build
 `Tools/GenerateVersion.ps1` writes `Version.h` and `Version.doxyfile` from it
@@ -133,9 +141,9 @@ documentation into `Bin/Docs/html` from `Doc/CbprojEditor.dox`. It needs
 ## Release
 The project **Release** (`Release/Release.vcxproj`) is built on request only
 as well, and **building it publishes**: it builds CbprojEditor in Release for
-x64, packs `CbprojEditor.Version.<version>.x64.zip` into `Bin/Release`, creates
-the tag `Version<version>` on the built commit and the GitHub release with
-`Release/ReleaseNotes.md` as its text.
+x64 and ARM64, packs each into `CbprojEditor.Version.<version>.<platform>.zip`
+in `Bin/Release`, creates the tag `Version<version>` on the built commit and the
+GitHub release with `Release/ReleaseNotes.md` as its text.
 
 1. Write `Release/ReleaseNotes.md`, commit and push.
 2. Build the project **Release**.
