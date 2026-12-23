@@ -1,9 +1,18 @@
 #include <windows.h>
 
+#include "resource.h"
+
 namespace {
 
 constexpr wchar_t kClassName[] = L"CbprojEditorMainWindow";
 constexpr wchar_t kTitle[]     = L"CbprojEditor";
+
+HICON LoadAppIcon(HINSTANCE hInstance, int cxMetric, int cyMetric)
+{
+    return static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                         GetSystemMetrics(cxMetric), GetSystemMetrics(cyMetric),
+                                         LR_SHARED));
+}
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -30,10 +39,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     wc.cbSize        = sizeof(wc);
     wc.lpfnWndProc   = WndProc;
     wc.hInstance     = hInstance;
-    wc.hIcon         = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIcon         = LoadAppIcon(hInstance, SM_CXICON, SM_CYICON);
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     wc.lpszClassName = kClassName;
+    wc.hIconSm       = LoadAppIcon(hInstance, SM_CXSMICON, SM_CYSMICON);
 
     if (!RegisterClassExW(&wc)) {
         return 1;
