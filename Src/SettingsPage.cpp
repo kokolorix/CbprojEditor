@@ -1,15 +1,24 @@
 #include "SettingsPage.h"
 
 #include <windowsx.h>
+#include <objidl.h>
 #include <uxtheme.h>
 
 #include <algorithm>
 #include <cwchar>
 #include <utility>
 
+// The GDI+ headers use min and max, which NOMINMAX removes.
+namespace Gdiplus {
+using std::max;
+using std::min;
+}
+#include <gdiplus.h>
+
 #include "Theme.h"
 #include "resource.h"
 
+#pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "uxtheme.lib")
 
 namespace {
@@ -88,14 +97,29 @@ COLORREF Blend(COLORREF base, COLORREF over, int percent)
                mix(GetBValue(base), GetBValue(over)));
 }
 
+/// With GDI+, since the curves of GDI are jagged.
 void FillRounded(HDC dc, const RECT& rect, int radius, COLORREF color)
 {
-    const HGDIOBJ brush = SelectObject(dc, Theme::Brush(color));
-    const HGDIOBJ pen   = SelectObject(dc, GetStockObject(NULL_PEN));
-    // Without a pen, RoundRect leaves out the right and the bottom edge.
-    RoundRect(dc, rect.left, rect.top, rect.right + 1, rect.bottom + 1, 2 * radius, 2 * radius);
-    SelectObject(dc, pen);
-    SelectObject(dc, brush);
+    const int width    = rect.right - rect.left;
+    const int height   = rect.bottom - rect.top;
+    const int diameter = std::min({2 * radius, width, height});
+    if (diameter <= 0) {
+        return;
+    }
+    const int right  = rect.right - diameter;
+    const int bottom = rect.bottom - diameter;
+    Gdiplus::GraphicsPath path;
+    path.AddArc(rect.left, rect.top, diameter, diameter, 180.0f, 90.0f);
+    path.AddArc(right, rect.top, diameter, diameter, 270.0f, 90.0f);
+    path.AddArc(right, bottom, diameter, diameter, 0.0f, 90.0f);
+    path.AddArc(rect.left, bottom, diameter, diameter, 90.0f, 90.0f);
+    path.CloseFigure();
+
+    Gdiplus::Graphics graphics(dc);
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf); // keeps the straight edges sharp
+    const Gdiplus::SolidBrush brush(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)));
+    graphics.FillPath(&brush, &path);
 }
 
 /// A rounded area in the accent color while on, otherwise only its outline.
