@@ -7,11 +7,13 @@ namespace {
 constexpr wchar_t kClassName[] = L"CbprojEditorMainWindow";
 constexpr wchar_t kTitle[]     = L"CbprojEditor";
 
+// Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
+// The window class keeps both icons until the process ends.
 HICON LoadAppIcon(HINSTANCE hInstance, int cxMetric, int cyMetric)
 {
     return static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                          GetSystemMetrics(cxMetric), GetSystemMetrics(cyMetric),
-                                         LR_SHARED));
+                                         LR_DEFAULTCOLOR));
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
