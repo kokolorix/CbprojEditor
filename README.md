@@ -8,6 +8,14 @@ Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
 Files are read in the background; the status bar shows the progress of a large
 group, and Escape cancels it.
+
+Several files opened at once, in the dialog or on the command line, are shown
+in a temporary group, which exists in memory only. File → Add Projects
+(Ctrl+Shift+O) adds more projects to it, one after the other or several at
+once; an open project or project group becomes a temporary group by that, and
+its file stays as it is. A project is never in the group twice. The properties
+of a group show the number of its projects and the time it took to read them.
+
 On the right are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. The selected value
 is shown in full below the list. Option sets (`.optset`) are nodes below the

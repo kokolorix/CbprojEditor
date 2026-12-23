@@ -18,10 +18,13 @@ public:
     /// The tree keeps the content. It adds the nodes below a project when that is first expanded,
     /// since a large group has more than a hundred thousand of them.
     void Show(ProjectGroup group);
-    void Show(Project project);
+    /// Adds the projects that are not there yet. Anything but a temporary group becomes one first.
+    /// Returns how many were new.
+    size_t Add(ProjectGroup more);
     void Clear();
     void ExpandAll(bool expand);
 
+    const ProjectGroup& Content() const { return content_; }
     /// The properties of the selected node; empty if none is selected.
     const std::vector<PropertySection>& SelectedSections() const;
     /// True while Show() or Clear() runs; the selection changes on the way mean nothing.
@@ -39,7 +42,7 @@ private:
         const Project* pending = nullptr; ///< The project whose nodes are not added yet.
     };
 
-    HTREEITEM Add(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip,
+    HTREEITEM AddItem(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip,
                   const std::vector<PropertySection>* sections, bool bold = false);
     HTREEITEM AddProject(HTREEITEM parent, const Project& project, bool active);
     void Populate(HTREEITEM item);
@@ -52,6 +55,6 @@ private:
 
     HWND tree_ = nullptr;
     bool updating_ = false;
-    ProjectGroup content_; ///< A single project is a group of one.
+    ProjectGroup content_;
     std::vector<NodeInfo> nodes_; ///< An item's lParam is the index.
 };

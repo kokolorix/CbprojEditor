@@ -5,8 +5,9 @@
 #include <algorithm>
 #include <climits>
 #include <cwchar>
-#include <map>
+#include <format>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <regex>
 
@@ -284,6 +285,62 @@ OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include)
     return set;
 }
 
+/// The paths of the projects in a .groupproj.
+std::vector<fs::path> ProjectPaths(const xml::Node& root, const fs::path& directory)
+{
+    std::vector<fs::path> paths;
+    for (const xml::Node& items : root.children) {
+        if (items.name != L"ItemGroup") {
+            continue;
+        }
+        for (const xml::Node& node : items.children) {
+            const std::wstring_view include = node.Attribute(L"Include");
+            if (node.name == L"Projects" && !include.empty()) {
+                paths.push_back((directory / include).lexically_normal());
+            }
+        }
+    }
+    return paths;
+}
+
+Project UnreadableProject(const fs::path& path, const std::wstring& error)
+{
+    Project project;
+    project.path = path;
+    project.name = path.filename().wstring();
+    project.error = error;
+    project.sections.push_back(
+        {L"File", {{L"Name", project.name}, {L"Path", path.wstring()}, {L"Error", project.error}}});
+    return project;
+}
+
+void LoadProjects(ProjectGroup& group, const std::vector<fs::path>& paths, LoadProgress* progress,
+                  const std::stop_token& stop)
+{
+    if (progress) {
+        progress->total = paths.size();
+    }
+    for (const fs::path& path : paths) {
+        if (stop.stop_requested()) {
+            break;
+        }
+        try {
+            group.projects.push_back(LoadProject(path));
+        } catch (const xml::Error& error) {
+            group.projects.push_back(UnreadableProject(path, error.Message()));
+        }
+        if (progress) {
+            ++progress->done;
+        }
+    }
+}
+
+std::wstring DurationText(std::chrono::duration<double> time)
+{
+    return time.count() < 1.0 ? std::format(L"{:.1f} ms", time.count() * 1000.0)
+                              : std::format(L"{:.2f} s", time.count());
+}
+
 } // namespace
 
 bool EqualNoCase(std::wstring_view a, std::wstring_view b)
@@ -431,68 +488,93 @@ Project LoadProject(const fs::path& file)
 ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std::stop_token stop)
 {
     const xml::Node root = LoadMsBuildFile(file);
-    const fs::path directory = file.parent_path();
 
     ProjectGroup group;
     group.path = file;
     group.name = file.stem().wstring();
-    std::vector<fs::path> paths;
-    for (const xml::Node& items : root.children) {
-        if (items.name != L"ItemGroup") {
-            continue;
-        }
-        for (const xml::Node& node : items.children) {
-            const std::wstring_view include = node.Attribute(L"Include");
-            if (node.name != L"Projects" || include.empty()) {
-                continue;
-            }
-            paths.push_back((directory / include).lexically_normal());
-        }
-    }
-    if (progress) {
-        progress->total = paths.size();
-    }
+    LoadProjects(group, ProjectPaths(root, file.parent_path()), progress, stop);
 
-    group.projects.reserve(paths.size());
-    for (const fs::path& path : paths) {
-        if (stop.stop_requested()) {
-            break;
-        }
-        try {
-            group.projects.push_back(LoadProject(path));
-        } catch (const xml::Error& error) {
-            Project project;
-            project.path = path;
-            project.name = path.filename().wstring();
-            project.error = error.Message();
-            project.sections.push_back(
-                {L"File", {{L"Name", project.name}, {L"Path", path.wstring()}, {L"Error", project.error}}});
-            group.projects.push_back(std::move(project));
-        }
-        if (progress) {
-            ++progress->done;
-        }
+    if (!group.projects.empty()) {
+        group.active = 0;
     }
-
     if (const auto active = ReadActiveProject(file)) {
         const auto it = std::ranges::find_if(group.projects, [&active](const Project& project) {
-            return EqualNoCase(project.path.wstring(), *active);
+            return EqualNoCase(project.path.native(), *active);
         });
         if (it != group.projects.end()) {
             group.active = static_cast<size_t>(it - group.projects.begin());
         }
     }
 
-    group.sections.push_back({L"File", {{L"Name", file.filename().wstring()}, {L"Path", file.wstring()}}});
-    PropertySection general{L"Project group", {}};
     for (const xml::Node& properties : root.children) {
         if (properties.name == L"PropertyGroup") {
-            std::ranges::move(ReadProperties(properties), std::back_inserter(general.properties));
+            std::ranges::move(ReadProperties(properties), std::back_inserter(group.properties));
         }
     }
-    if (!group.projects.empty()) {
+    DescribeGroup(group);
+    return group;
+}
+
+ProjectGroup LoadTemporaryGroup(const std::vector<fs::path>& files, LoadProgress* progress, std::stop_token stop)
+{
+    ProjectGroup group = MakeTemporaryGroup();
+    std::vector<fs::path> paths;
+    const auto add = [&paths](const fs::path& path) {
+        if (std::ranges::none_of(paths, [&path](const fs::path& other) {
+                return EqualNoCase(other.native(), path.native());
+            })) {
+            paths.push_back(path);
+        }
+    };
+    for (const fs::path& file : files) {
+        if (!EqualNoCase(file.extension().native(), L".groupproj")) {
+            add(file);
+            continue;
+        }
+        try {
+            std::ranges::for_each(ProjectPaths(LoadMsBuildFile(file), file.parent_path()), add);
+        } catch (const xml::Error& error) {
+            group.projects.push_back(UnreadableProject(file, error.Message()));
+        }
+    }
+    LoadProjects(group, paths, progress, stop);
+    DescribeGroup(group);
+    return group;
+}
+
+ProjectGroup MakeTemporaryGroup()
+{
+    ProjectGroup group;
+    group.kind = ProjectGroup::Kind::Temporary;
+    group.name = L"Temporary group";
+    DescribeGroup(group);
+    return group;
+}
+
+void DescribeGroup(ProjectGroup& group)
+{
+    PropertySection file{L"File", {}};
+    if (group.kind == ProjectGroup::Kind::Temporary) {
+        file.properties = {{L"Name", group.name}, {L"Path", L"None, the group is in memory only"}};
+    } else {
+        file.properties = {{L"Name", group.path.filename().wstring()}, {L"Path", group.path.wstring()}};
+    }
+
+    PropertySection general{L"Project group", {{L"Projects", std::to_wstring(group.projects.size())}}};
+    if (const size_t failed = FailedProjects(group); failed > 0) {
+        general.properties.push_back({L"Could not be read", std::to_wstring(failed)});
+    }
+    general.properties.push_back({L"Load time", DurationText(group.loadTime)});
+    if (group.active < group.projects.size()) {
         general.properties.push_back({L"Active project", group.projects[group.active].name});
     }
-    group.sections.push_back(std::move(general));
-    return group;
+    std::ranges::copy(group.properties, std::back_inserter(general.properties));
+
+    group.sections = {std::move(file), std::move(general)};
+}
+
+size_t FailedProjects(const ProjectGroup& group)
+{
+    return static_cast<size_t>(
+        std::ranges::count_if(group.projects, [](const Project& project) { return !project.error.empty(); }));
 }

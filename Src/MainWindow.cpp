@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <string>
+#include <utility>
 
 #include "resource.h"
 
@@ -255,6 +257,7 @@ bool MainWindow::CreateControls()
     separator.fsStyle = BTNS_SEP;
     const TBBUTTON buttons[]{
         button(Icon::Open, IDM_FILE_OPEN, BTNS_SHOWTEXT, L"Open"),
+        button(Icon::Add, IDM_FILE_ADD, BTNS_SHOWTEXT, L"Add"),
         button(Icon::Reload, IDM_FILE_RELOAD, 0, L"Reload (F5)"),
         separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
@@ -335,11 +338,14 @@ void MainWindow::OnCommand(int id)
 {
     switch (id) {
     case IDM_FILE_OPEN:
-        OpenWithDialog();
+        Open(AskForFiles(L"Open"));
+        break;
+    case IDM_FILE_ADD:
+        Add(AskForFiles(L"Add Projects"));
         break;
     case IDM_FILE_RELOAD:
-        if (!file_.empty()) {
-            Open(file_);
+        if (!open_.files.empty()) {
+            Load(open_);
         }
         break;
     case IDM_FILE_CLOSE:
@@ -378,11 +384,13 @@ void MainWindow::ShowPropertyMenu(POINT point)
     TrackPopupMenu(GetSubMenu(GetMenu(hwnd_), 1), TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
 }
 
-void MainWindow::OpenWithDialog()
+/// Returns the selected files, none if the dialog was canceled.
+std::vector<std::filesystem::path> MainWindow::AskForFiles(const wchar_t* title)
 {
+    std::vector<std::filesystem::path> files;
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
-        return;
+        return files;
     }
     constexpr COMDLG_FILTERSPEC filters[]{
         {L"C++Builder projects and groups (*.cbproj;*.groupproj)", L"*.cbproj;*.groupproj"},
@@ -390,26 +398,62 @@ void MainWindow::OpenWithDialog()
         {L"Project groups (*.groupproj)", L"*.groupproj"},
     };
     dialog->SetFileTypes(ARRAYSIZE(filters), filters);
-    if (dialog->Show(hwnd_) != S_OK) { // canceled
-        return;
+    dialog->SetTitle(title);
+    FILEOPENDIALOGOPTIONS options{};
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM);
+    ComPtr<IShellItemArray> items;
+    DWORD count = 0;
+    if (dialog->Show(hwnd_) != S_OK || FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count))) {
+        return files;
     }
-    ComPtr<IShellItem> item;
-    wchar_t* path = nullptr;
-    if (SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-        const std::filesystem::path file(path);
-        CoTaskMemFree(path);
-        Open(file);
+    for (DWORD i = 0; i < count; ++i) {
+        ComPtr<IShellItem> item;
+        wchar_t* path = nullptr;
+        if (SUCCEEDED(items->GetItemAt(i, &item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            files.emplace_back(path);
+            CoTaskMemFree(path);
+        }
     }
+    // The dialog puts the file clicked last first, whatever the list shows.
+    std::ranges::sort(files, [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    return files;
 }
 
-void MainWindow::Open(const std::filesystem::path& file)
+void MainWindow::Open(std::vector<std::filesystem::path> files)
 {
-    std::error_code ignored;
-    std::filesystem::path full = std::filesystem::absolute(file, ignored);
-    if (full.empty()) {
-        full = file;
+    const bool temporary = files.size() > 1;
+    Load({std::move(files), temporary, false});
+}
+
+void MainWindow::Add(std::vector<std::filesystem::path> files)
+{
+    if (files.empty()) {
+        return;
     }
-    loader_.Start(full, hwnd_, kLoadedMessage);
+    LoadRequest request{{}, true, true};
+    if (loader_.Running()) { // starting again drops what is being read, so ask for that as well
+        request = loader_.Request();
+        request.temporary = true;
+    }
+    std::ranges::move(files, std::back_inserter(request.files));
+    Load(std::move(request));
+}
+
+void MainWindow::Load(LoadRequest request)
+{
+    if (request.files.empty()) {
+        return;
+    }
+    for (std::filesystem::path& file : request.files) {
+        std::error_code error;
+        if (std::filesystem::path full = std::filesystem::absolute(file, error); !error) {
+            file = std::move(full);
+        }
+    }
+    loader_.Start(std::move(request), hwnd_, kLoadedMessage);
     SetTimer(hwnd_, kProgressTimer, kProgressInterval, nullptr);
 }
 
@@ -420,24 +464,33 @@ void MainWindow::OnLoaded(WPARAM run)
         return;
     }
     HideProgress();
+    LoadRequest& request = result->request;
     if (!result->error.empty()) {
-        const std::wstring message = L"Cannot open " + result->file.wstring() + L"\n\n" + result->error;
+        const std::wstring what = request.files.size() == 1 ? request.files.front().wstring() : L"the files";
+        const std::wstring message = L"Cannot open " + what + L"\n\n" + result->error;
         MessageBoxW(hwnd_, message.c_str(), kTitle, MB_OK | MB_ICONERROR);
         return;
     }
-    if (auto* group = std::get_if<ProjectGroup>(&result->content)) {
-        const auto failed = std::ranges::count_if(group->projects, [](const Project& p) { return !p.error.empty(); });
-        summary_ = std::format(L"{} project{}", group->projects.size(), group->projects.size() == 1 ? L"" : L"s");
-        if (failed > 0) {
+
+    size_t known = 0; // projects to add that were there already
+    if (request.add) {
+        const size_t count = result->group.projects.size();
+        known = count - tree_.Add(std::move(result->group));
+        std::ranges::move(request.files, std::back_inserter(open_.files));
+        open_.temporary = true;
+    } else {
+        tree_.Show(std::move(result->group));
+        open_ = std::move(request);
+    }
+
+    summary_.clear();
+    if (const ProjectGroup& group = tree_.Content(); group.kind != ProjectGroup::Kind::Single) {
+        summary_ = std::format(L"{} project{}", group.projects.size(), group.projects.size() == 1 ? L"" : L"s");
+        if (const size_t failed = FailedProjects(group); failed > 0) {
             summary_ += std::format(L", {} could not be read", failed);
         }
-        tree_.Show(std::move(*group));
-    } else {
-        summary_.clear();
-        tree_.Show(std::move(std::get<Project>(result->content)));
     }
-    file_ = result->file;
-    SetStatus(summary_);
+    SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
 }
 
@@ -454,7 +507,12 @@ void MainWindow::ShowProgress()
 {
     const size_t done  = loader_.Progress().done;
     const size_t total = loader_.Progress().total;
-    std::wstring text  = L"Loading " + loader_.File().filename().wstring();
+    std::wstring text  = L"Loading ";
+    if (const auto& files = loader_.Request().files; files.size() == 1) {
+        text += files.front().filename().wstring();
+    } else {
+        text += std::format(L"{} files", files.size());
+    }
     if (total > 0) {
         text += std::format(L": {} of {} projects", done, total);
     }
@@ -480,7 +538,7 @@ void MainWindow::CloseFile()
 {
     CancelLoading();
     tree_.Clear();
-    file_.clear();
+    open_ = {};
     summary_.clear();
     SetStatus(summary_);
     UpdateState();
@@ -490,8 +548,10 @@ void MainWindow::CloseFile()
 void MainWindow::UpdateState()
 {
     properties_.Show(tree_.SelectedSections());
-    const bool open = !file_.empty();
-    const std::wstring title = open ? file_.filename().wstring() + L" - " + kTitle : std::wstring(kTitle);
+    const bool open = !open_.files.empty();
+    const std::wstring name =
+        open_.temporary ? tree_.Content().name : open ? open_.files.front().filename().wstring() : L"";
+    const std::wstring title = open ? name + L" - " + kTitle : std::wstring(kTitle);
     SetWindowTextW(hwnd_, title.c_str());
     for (const int id : {IDM_FILE_RELOAD, IDM_FILE_CLOSE, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON,
                          IDM_VIEW_EXPAND_ALL, IDM_VIEW_COLLAPSE_ALL}) {

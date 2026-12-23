@@ -1,6 +1,8 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <filesystem>
 #include <stop_token>
 #include <string>
@@ -62,18 +64,29 @@ struct Project {
     std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
 };
 
+/// What the window shows: a group from a file, a temporary one or a project without a group.
 struct ProjectGroup {
-    std::filesystem::path path;
+    enum class Kind {
+        File,      ///< Read from a .groupproj.
+        Temporary, ///< Holds projects opened together; it exists in memory only.
+        Single     ///< Just one project, shown without a group around it.
+    };
+    static constexpr size_t kNoActive = static_cast<size_t>(-1);
+
+    Kind kind = Kind::File;
+    std::filesystem::path path; ///< Empty unless the kind is File.
     std::wstring name;
-    std::vector<Project> projects;
-    size_t active = 0; ///< Index into projects.
-    std::vector<PropertySection> sections;
+    std::deque<Project> projects; ///< A deque, as adding projects must not move those in the tree.
+    size_t active = kNoActive;    ///< Index into projects.
+    std::vector<Property> properties; ///< What the file sets.
+    std::chrono::duration<double> loadTime{}; ///< For reading all projects, those added later included.
+    std::vector<PropertySection> sections; ///< See DescribeGroup().
 };
 
-/// How far LoadProjectGroup() is, readable from another thread.
+/// How far loading a group is, readable from another thread.
 struct LoadProgress {
     std::atomic<size_t> done = 0;
-    std::atomic<size_t> total = 0; ///< 0 until the group itself is read.
+    std::atomic<size_t> total = 0; ///< 0 until the number of projects is known.
 };
 
 /// Reads a .cbproj. Throws xml::Error.
@@ -84,6 +97,20 @@ Project LoadProject(const std::filesystem::path& file);
 /// remaining projects are missing.
 ProjectGroup LoadProjectGroup(const std::filesystem::path& file, LoadProgress* progress = nullptr,
                               std::stop_token stop = {});
+
+/// Reads projects into a temporary group, each one once. Those of a .groupproj are added one by
+/// one. A file that cannot be read is in the group with its error set.
+ProjectGroup LoadTemporaryGroup(const std::vector<std::filesystem::path>& files, LoadProgress* progress = nullptr,
+                                std::stop_token stop = {});
+
+/// A temporary group without projects.
+ProjectGroup MakeTemporaryGroup();
+
+/// Sets the group's sections from its other members. To be called after any change of those.
+void DescribeGroup(ProjectGroup& group);
+
+/// The number of projects that could not be read.
+size_t FailedProjects(const ProjectGroup& group);
 
 /// The name C++Builder shows for a platform: "Win64x" is "Windows 64-bit (Modern)".
 std::wstring PlatformDisplayName(const std::wstring& platform);

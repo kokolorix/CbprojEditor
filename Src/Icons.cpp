@@ -186,6 +186,13 @@ void Draw(Graphics& g, Icon icon)
         g.DrawPolygon(&pen, front, ARRAYSIZE(front));
         break;
     }
+    case Icon::Add:
+        Window(g, kBlue, 1.5f, 1.5f, 11.0f, 10.0f);
+        Line(g, kPaper, 5.0f, 11.5f, 7.0f, 11.5f, 16.0f);
+        Line(g, kPaper, 5.0f, 7.0f, 11.5f, 16.0f, 11.5f);
+        Line(g, kGreen, 2.4f, 11.5f, 8.0f, 11.5f, 15.0f);
+        Line(g, kGreen, 2.4f, 8.0f, 11.5f, 15.0f, 11.5f);
+        break;
     case Icon::Reload: {
         Pen pen(kGreen, 2.0f);
         g.DrawArc(&pen, 3.0f, 3.0f, 10.0f, 10.0f, 0.0f, 290.0f);

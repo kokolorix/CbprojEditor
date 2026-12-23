@@ -9,6 +9,7 @@ BEGIN
     POPUP "&File"
     BEGIN
         MENUITEM "&Open...\tCtrl+O", IDM_FILE_OPEN
+        MENUITEM "&Add Projects...\tCtrl+Shift+O", IDM_FILE_ADD
         MENUITEM "&Reload\tF5",      IDM_FILE_RELOAD
         MENUITEM "&Close",           IDM_FILE_CLOSE
         MENUITEM SEPARATOR
@@ -29,6 +30,7 @@ END
 IDR_MAIN ACCELERATORS
 BEGIN
     "O",   IDM_FILE_OPEN,      VIRTKEY, CONTROL
+    "O",   IDM_FILE_ADD,       VIRTKEY, CONTROL, SHIFT
     VK_F5, IDM_FILE_RELOAD,    VIRTKEY
     "C",   IDM_EDIT_COPY_JSON, VIRTKEY, CONTROL, SHIFT
 END

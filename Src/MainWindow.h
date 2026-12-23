@@ -4,6 +4,8 @@
 #include <commctrl.h>
 
 #include <filesystem>
+#include <string>
+#include <vector>
 
 #include "Loader.h"
 #include "ProjectTree.h"
@@ -20,9 +22,11 @@ public:
     bool Create(HINSTANCE instance);
     HWND Handle() const { return hwnd_; }
 
-    /// Reads a .cbproj or .groupproj in the background and then shows it. Until then, and on an
-    /// error, the current content stays.
-    void Open(const std::filesystem::path& file);
+    /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
+    /// temporary group. Until then, and on an error, the current content stays.
+    void Open(std::vector<std::filesystem::path> files);
+    /// Likewise, but adds their projects to the current content, which becomes a temporary group.
+    void Add(std::vector<std::filesystem::path> files);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -32,7 +36,8 @@ private:
     void ApplyDpi();
     void Layout();
     void OnCommand(int id);
-    void OpenWithDialog();
+    std::vector<std::filesystem::path> AskForFiles(const wchar_t* title);
+    void Load(LoadRequest request);
     void ShowPropertyMenu(POINT point);
     void CloseFile();
     void OnLoaded(WPARAM run);
@@ -59,7 +64,7 @@ private:
     int treeWidth_ = 320; ///< At 96 DPI, so it survives a change of monitor.
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
 
-    std::filesystem::path file_; ///< The open file; empty if there is none.
+    LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     Loader loader_;
 };

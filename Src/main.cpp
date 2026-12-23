@@ -30,12 +30,10 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     }
     ShowWindow(window.Handle(), nCmdShow);
 
-    // A file on the command line, as from "Open with" in Explorer.
+    // Files on the command line, as from "Open with" in Explorer.
     int argc = 0;
     if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
-        if (argc > 1) {
-            window.Open(argv[1]);
-        }
+        window.Open({argv + std::min(argc, 1), argv + argc});
         LocalFree(argv);
     }
 

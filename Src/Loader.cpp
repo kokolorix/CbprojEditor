@@ -1,39 +1,50 @@
 #include "Loader.h"
 
+#include <chrono>
 #include <exception>
+#include <utility>
 
 #include "Xml.h"
 
 namespace {
 
-std::unique_ptr<LoadResult> Read(const std::filesystem::path& file, LoadProgress& progress, std::stop_token stop)
+std::unique_ptr<LoadResult> Read(const LoadRequest& request, LoadProgress& progress, std::stop_token stop)
 {
     auto result = std::make_unique<LoadResult>();
-    result->file = file;
+    result->request = request;
     try {
-        if (EqualNoCase(file.extension().wstring(), L".groupproj")) {
-            result->content = LoadProjectGroup(file, &progress, stop);
+        const auto start = std::chrono::steady_clock::now();
+        ProjectGroup& group = result->group;
+        if (request.temporary) {
+            group = LoadTemporaryGroup(request.files, &progress, stop);
+        } else if (const std::filesystem::path& file = request.files.front();
+                   EqualNoCase(file.extension().native(), L".groupproj")) {
+            group = LoadProjectGroup(file, &progress, stop);
         } else {
-            result->content = LoadProject(file);
+            group.kind = ProjectGroup::Kind::Single;
+            group.projects.push_back(LoadProject(file));
+            group.active = 0;
         }
+        group.loadTime = std::chrono::steady_clock::now() - start;
+        DescribeGroup(group);
     } catch (const xml::Error& error) {
         result->error = error.Message();
     } catch (const std::exception&) { // such as no memory; it must not end the process
-        result->error = L"The file could not be read.";
+        result->error = L"The files could not be read.";
     }
     return result;
 }
 
 } // namespace
 
-void Loader::Start(const std::filesystem::path& file, HWND window, UINT message)
+void Loader::Start(LoadRequest request, HWND window, UINT message)
 {
     Cancel();
-    file_ = file;
+    request_ = std::move(request);
     progress_.done = 0;
     progress_.total = 0;
-    thread_ = std::jthread([this, file, window, message, run = run_](std::stop_token stop) {
-        result_ = Read(file, progress_, stop);
+    thread_ = std::jthread([this, window, message, run = run_](std::stop_token stop) {
+        result_ = Read(request_, progress_, stop);
         PostMessageW(window, message, run, 0);
     });
 }

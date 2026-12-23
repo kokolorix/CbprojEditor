@@ -7,24 +7,30 @@
 #include <memory>
 #include <string>
 #include <thread>
-#include <variant>
+#include <vector>
 
 #include "Project.h"
 
+struct LoadRequest {
+    std::vector<std::filesystem::path> files;
+    bool temporary = false; ///< Put the projects into a temporary group; without it there is one file.
+    bool add = false;       ///< Add them to what is open instead of replacing it.
+};
+
 struct LoadResult {
-    std::filesystem::path file;
-    std::variant<Project, ProjectGroup> content;
+    LoadRequest request;
+    ProjectGroup group;
     std::wstring error; ///< Why the file could not be read; empty if it was.
 };
 
-/// Reads a .cbproj or .groupproj on a thread of its own, so that the window stays responsive.
+/// Reads .cbproj and .groupproj files on a thread of its own, so that the window stays responsive.
 class Loader {
 public:
     ~Loader() { Cancel(); }
 
-    /// Starts reading, instead of a file still being read. When done, the window gets the message;
+    /// Starts reading, instead of what is still being read. When done, the window gets the message;
     /// Take() then returns the result.
-    void Start(const std::filesystem::path& file, HWND window, UINT message);
+    void Start(LoadRequest request, HWND window, UINT message);
     /// Stops after the project being read. Its message may still arrive, but Take() returns nullptr.
     void Cancel();
     bool Running() const { return thread_.joinable(); }
@@ -32,11 +38,12 @@ public:
     /// The result, or nullptr if the message belongs to a canceled run.
     std::unique_ptr<LoadResult> Take(WPARAM run);
 
-    const std::filesystem::path& File() const { return file_; }
+    /// The last one started.
+    const LoadRequest& Request() const { return request_; }
     const LoadProgress& Progress() const { return progress_; }
 
 private:
-    std::filesystem::path file_;
+    LoadRequest request_;
     LoadProgress progress_;
     std::unique_ptr<LoadResult> result_; ///< Written by the thread, read after joining it.
     WPARAM run_ = 0;                     ///< Tells the messages of successive runs apart.
