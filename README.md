@@ -51,8 +51,11 @@ of a group show the number of its projects and the time it took to read them.
 The middle shows the file of the selected node, be it a project, a group, an
 option set, a source file, a form or a header; it is empty for a node without a
 file, such as a configuration or a temporary group. The file is read-only, with
-syntax colors, line numbers and folding. Ctrl+wheel zooms. The status bar names
-the language, the encoding and the line ends. Without a byte order mark a file
+syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
+Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
+is selected with the number of characters and lines, then the language, the
+encoding and the line ends, and the zoom. A click on the zoom opens a menu, a
+double click goes back to 100 %. Without a byte order mark a file
 counts as UTF-8 if it is valid as such, otherwise as ANSI. Binary files are not
 shown.
 

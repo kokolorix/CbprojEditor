@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
 #include <format>
 #include <string>
 
@@ -309,6 +310,110 @@ std::wstring FileView::Description() const
     return std::wstring(LanguageName(language_)) + L"  |  " + EncodingName(file_) + L"  |  " + lineEnds;
 }
 
+void FileView::NotifyStatus() const
+{
+    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kStatusChanged),
+                 reinterpret_cast<LPARAM>(hwnd_));
+}
+
+/// The index of Scintilla has the characters before the line, so only the line itself is counted.
+sptr_t FileView::CharactersBefore(sptr_t position) const
+{
+    const auto line  = static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position)));
+    const auto start = static_cast<uptr_t>(sci_(SCI_POSITIONFROMLINE, line));
+    return sci_(SCI_INDEXPOSITIONFROMLINE, line, SC_LINECHARACTERINDEX_UTF32) +
+           sci_(SCI_COUNTCHARACTERS, start, position);
+}
+
+/// As in ClipWatch: lines and columns count from 1, and a tab is one column.
+std::wstring FileView::SelectionText() const
+{
+    if (!HasText()) {
+        return {};
+    }
+    const auto lineOf   = [this](sptr_t position) { return sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position)); };
+    const auto startOf  = [this](sptr_t line) { return sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)); };
+    const auto columnOf = [&](sptr_t position) {
+        return sci_(SCI_COUNTCHARACTERS, static_cast<uptr_t>(startOf(lineOf(position))), position) + 1;
+    };
+    const auto counted = [](sptr_t count, const wchar_t* noun) {
+        return std::format(L"{} {}{}", count, noun, count == 1 ? L"" : L"s");
+    };
+
+    // All of them together: a rectangle or Ctrl+click makes several.
+    sptr_t first      = 0;
+    sptr_t last       = 0;
+    sptr_t characters = 0;
+    sptr_t lines      = 0;
+    sptr_t ranges     = 0;
+    const sptr_t count = sci_(SCI_GETSELECTIONS);
+    for (sptr_t i = 0; i < count; ++i) {
+        const sptr_t start = sci_(SCI_GETSELECTIONNSTART, static_cast<uptr_t>(i));
+        const sptr_t end   = sci_(SCI_GETSELECTIONNEND, static_cast<uptr_t>(i));
+        if (end <= start) {
+            continue;
+        }
+        first = ranges == 0 ? start : std::min(first, start);
+        last  = std::max(last, end);
+        ++ranges;
+        characters += CharactersBefore(end) - CharactersBefore(start);
+        // A selection that ends at the start of a line has nothing of it.
+        const sptr_t endLine = lineOf(end);
+        lines += endLine - lineOf(start) + (startOf(endLine) == end ? 0 : 1);
+    }
+
+    if (ranges == 0) {
+        const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+        return std::format(L"Ln {}, Col {}", lineOf(caret) + 1, columnOf(caret));
+    }
+    std::wstring text = std::format(L"Ln {}, Col {}\u2013", lineOf(first) + 1, columnOf(first));
+    if (lineOf(first) == lineOf(last)) {
+        text += std::to_wstring(columnOf(last));
+    } else {
+        text.insert(text.size() - 1, L" ");
+        text += std::format(L" Ln {}, Col {}", lineOf(last) + 1, columnOf(last));
+    }
+    return text + L"  (" + (ranges > 1 ? counted(ranges, L"selection") + L", " : L"") +
+           counted(characters, L"character") + L", " + counted(lines, L"line") + L")";
+}
+
+int FileView::ZoomPercent() const
+{
+    const int zoomed = std::max(pointSize_ + Zoom(), 2); // Scintilla draws nothing smaller
+    return (zoomed * 100 + pointSize_ / 2) / pointSize_;
+}
+
+void FileView::ShowZoomMenu(POINT point)
+{
+    enum : UINT { kIn = 1, kOut, kPercent = 100 };
+    constexpr int kPercents[]{50, 75, 100, 150, 200};
+    // Scintilla zooms by points, so this is the nearest size.
+    const auto pointsFor = [this](int percent) {
+        return static_cast<int>(std::lround(pointSize_ * (percent - 100) / 100.0));
+    };
+    const int zoom = Zoom();
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING | (zoom < kMaxZoom ? MF_ENABLED : MF_GRAYED), kIn, L"Zoom &In\tCtrl++");
+    AppendMenuW(menu, MF_STRING | (zoom > kMinZoom ? MF_ENABLED : MF_GRAYED), kOut, L"Zoom &Out\tCtrl+-");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    for (const int percent : kPercents) {
+        const std::wstring text = std::format(L"&{}%{}", percent, percent == 100 ? L"\tCtrl+0" : L"");
+        const UINT id = kPercent + static_cast<UINT>(percent);
+        AppendMenuW(menu, MF_STRING, id, text.c_str());
+        if (pointsFor(percent) == zoom) {
+            CheckMenuRadioItem(menu, id, id, id, MF_BYCOMMAND);
+        }
+    }
+    const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN,
+                                                          point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    if (command == kIn || command == kOut) {
+        SetZoom(zoom + (command == kIn ? 1 : -1));
+    } else if (command > kPercent) {
+        SetZoom(pointsFor(static_cast<int>(command - kPercent)));
+    }
+}
+
 void FileView::SetFont(HFONT font, UINT dpi)
 {
     // The size of the message font, in points and thus independent of the DPI.
@@ -381,6 +486,7 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
             HighlightBraces();
             HighlightSelectedWord();
+            NotifyStatus();
         }
         break;
     case SCN_PAINTED: // after everything that changes the visible lines
@@ -398,6 +504,7 @@ void FileView::OnNotify(const NMHDR& header)
         break;
     case SCN_ZOOM:
         UpdateMargins();
+        NotifyStatus();
         break;
     default:
         break;

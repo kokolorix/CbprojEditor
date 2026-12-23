@@ -344,6 +344,18 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETSCROLLWIDTHTRACKING, 1);
     sci(SCI_SETMULTIPLESELECTION, 1);
     sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
+    sci(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF32); // counts a large selection at once
+
+    // By itself Scintilla has only those of the numeric keypad.
+    for (const auto& [key, command] : std::initializer_list<std::pair<int, int>>{
+             {VK_OEM_PLUS | SCMOD_CTRL << 16, SCI_ZOOMIN},
+             {VK_OEM_PLUS | (SCMOD_CTRL | SCMOD_SHIFT) << 16, SCI_ZOOMIN},
+             {VK_OEM_MINUS | SCMOD_CTRL << 16, SCI_ZOOMOUT},
+             {'0' | SCMOD_CTRL << 16, SCI_SETZOOM},
+             {VK_NUMPAD0 | SCMOD_CTRL << 16, SCI_SETZOOM},
+         }) {
+        sci(SCI_ASSIGNCMDKEY, static_cast<uptr_t>(key), command);
+    }
 
     // Margin 0 has the line numbers, margin 1 the fold marks.
     sci(SCI_SETMARGINS, 2);

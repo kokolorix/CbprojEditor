@@ -43,6 +43,13 @@ constexpr int kMinTreeWidth    = 120; // at 96 DPI
 constexpr int kMinFileWidth    = 200; // at 96 DPI
 constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kProgressWidth   = 240; // at 96 DPI
+constexpr int kZoomWidth       = 80;  // at 96 DPI
+constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, so that it seldom moves
+constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
+constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
+
+/// The parts of the status bar.
+enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
 constexpr UINT kRecentLength   = 80;  // characters; longer paths lose their middle
 
@@ -168,11 +175,26 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             ShowProgress();
             return 0;
         }
+        if (wParam == kZoomMenuTimer) {
+            KillTimer(hwnd_, kZoomMenuTimer);
+            RECT part{};
+            SendMessageW(status_, SB_GETRECT, kZoomPart, reinterpret_cast<LPARAM>(&part));
+            POINT corner{part.left, part.top};
+            ClientToScreen(status_, &corner);
+            if (file_.HasText()) {
+                file_.ShowZoomMenu(corner);
+            }
+            return 0;
+        }
         break;
     case WM_SETFOCUS:
         SetFocus(view_.filesystem ? explorer_.Handle() : tree_.Handle());
         return 0;
     case WM_COMMAND:
+        if (LOWORD(wParam) == kFileId && HIWORD(wParam) == FileView::kStatusChanged) {
+            ShowFileStatus();
+            return 0;
+        }
         // The button closes the search bar as well; Ctrl+F and the menu only open it.
         if (LOWORD(wParam) == IDM_EDIT_FIND && reinterpret_cast<HWND>(lParam) == toolbar_ && file_.FindVisible()) {
             file_.HideFind();
@@ -197,6 +219,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (header->hwndFrom == tree_.Handle() && header->code == NM_CUSTOMDRAW) {
             return tree_.OnCustomDraw(*reinterpret_cast<const NMTVCUSTOMDRAW*>(lParam));
+        }
+        if (header->hwndFrom == status_ && (header->code == NM_CLICK || header->code == NM_DBLCLK)) {
+            OnStatusClick(*reinterpret_cast<const NMMOUSE*>(lParam));
+            return TRUE;
         }
         if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
@@ -551,17 +577,27 @@ void MainWindow::Layout()
         properties_.Move({right.right, splitter.top, client.right, splitter.bottom});
     }
 
-    // The description of the file has a part of its own, left of the size grip. While loading, the
-    // progress bar covers it.
-    const int grip = GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_);
-    const int parts[]{std::max(0L, client.right - Scale(kProgressWidth) - grip), -1};
-    SendMessageW(status_, SB_SETPARTS, ARRAYSIZE(parts), reinterpret_cast<LPARAM>(parts));
-    RECT part{};
-    SendMessageW(status_, SB_GETRECT, 1, reinterpret_cast<LPARAM>(&part));
-    InflateRect(&part, -Scale(2), -Scale(3));
-    MoveWindow(progress_, part.left, part.top, std::max(0L, part.right - part.left - grip),
-               std::max(0L, part.bottom - part.top), TRUE);
+    LayoutStatus();
     InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+/// The parts of the file are on the right, the last one with the size grip. While loading, the
+/// progress bar covers the description.
+void MainWindow::LayoutStatus()
+{
+    RECT client{};
+    GetClientRect(status_, &client);
+    const int zoom        = std::max(0L, client.right - Scale(kZoomWidth) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_));
+    const int description = std::max(0, zoom - Scale(kProgressWidth));
+    const int width       = std::max(Scale(kSelectionWidth), selectionWidth_);
+    const int selection   = std::clamp(description - width, std::min(description, Scale(kMinStatusWidth)), description);
+    const int parts[kStatusParts]{selection, description, zoom, -1};
+    SendMessageW(status_, SB_SETPARTS, kStatusParts, reinterpret_cast<LPARAM>(parts));
+    RECT part{};
+    SendMessageW(status_, SB_GETRECT, kDescriptionPart, reinterpret_cast<LPARAM>(&part));
+    InflateRect(&part, -Scale(2), -Scale(3));
+    MoveWindow(progress_, part.left, part.top, std::max(0L, part.right - part.left),
+               std::max(0L, part.bottom - part.top), TRUE);
 }
 
 void MainWindow::OnCommand(int id)
@@ -902,7 +938,53 @@ void MainWindow::HideProgress()
 
 void MainWindow::SetStatus(const std::wstring& text)
 {
-    SendMessageW(status_, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(text.c_str()));
+    SetStatusPart(kTextPart, text);
+}
+
+/// Without flicker while the caret moves: only what is new gets drawn.
+void MainWindow::SetStatusPart(int part, const std::wstring& text)
+{
+    const auto index = static_cast<WPARAM>(part);
+    std::wstring old(LOWORD(SendMessageW(status_, SB_GETTEXTLENGTHW, index, 0)), L'\0');
+    SendMessageW(status_, SB_GETTEXTW, index, reinterpret_cast<LPARAM>(old.data()));
+    if (text != old) {
+        SendMessageW(status_, SB_SETTEXTW, index, reinterpret_cast<LPARAM>(text.c_str()));
+    }
+}
+
+/// What the status bar says about the file, its selection and the zoom.
+void MainWindow::ShowFileStatus()
+{
+    const std::wstring selection = file_.SelectionText();
+    SIZE size{};
+    HDC dc = GetDC(status_);
+    const HGDIOBJ previous = SelectObject(dc, font_);
+    GetTextExtentPoint32W(dc, selection.c_str(), static_cast<int>(selection.size()), &size);
+    SelectObject(dc, previous);
+    ReleaseDC(status_, dc);
+    const int width = std::max(Scale(kSelectionWidth), static_cast<int>(size.cx) + Scale(12));
+    if (width != selectionWidth_) {
+        selectionWidth_ = width;
+        LayoutStatus();
+    }
+    SetStatusPart(kSelectionPart, selection);
+    SetStatusPart(kDescriptionPart, file_.Description());
+    SetStatusPart(kZoomPart, file_.HasText() ? std::format(L"Zoom {}%", file_.ZoomPercent()) : L"");
+}
+
+/// On the zoom, a click opens a menu and a double click goes back to 100 %, as in ClipWatch.
+void MainWindow::OnStatusClick(const NMMOUSE& mouse)
+{
+    if (mouse.dwItemSpec != kZoomPart || !file_.HasText()) {
+        return;
+    }
+    if (mouse.hdr.code == NM_DBLCLK) {
+        KillTimer(hwnd_, kZoomMenuTimer);
+        file_.SetZoom(0);
+        zoomReset_ = true;
+    } else if (!std::exchange(zoomReset_, false)) {
+        SetTimer(hwnd_, kZoomMenuTimer, GetDoubleClickTime(), nullptr);
+    }
 }
 
 void MainWindow::CloseFile()
@@ -946,7 +1028,7 @@ void MainWindow::ShowSelection()
     } else {
         ShowProjectSelection();
     }
-    SendMessageW(status_, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(file_.Description().c_str()));
+    ShowFileStatus();
     UpdateFindCommands();
 }
 

@@ -65,6 +65,10 @@ private:
     void ShowProgress();
     void HideProgress();
     void SetStatus(const std::wstring& text);
+    void SetStatusPart(int part, const std::wstring& text);
+    void LayoutStatus();
+    void ShowFileStatus();
+    void OnStatusClick(const NMMOUSE& mouse);
     void UpdateState();
     void ShowSelection();
     void ShowProjectSelection();
@@ -106,6 +110,8 @@ private:
 
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
+    int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.
+    bool zoomReset_ = false;     ///< By a double click, whose second click must not open the menu.
     Loader loader_;
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.

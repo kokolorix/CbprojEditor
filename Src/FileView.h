@@ -20,9 +20,14 @@ class FileView : private FindBar::Owner {
 public:
     /// The parent gets WM_COMMAND with this code when the search bar was opened or closed.
     static constexpr int kFindToggled = 1;
+    /// And with this one when the selection or the zoom has changed.
+    static constexpr int kStatusChanged = 2;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
+
+    static constexpr int kMinZoom = -10; ///< In points, as Scintilla limits it.
+    static constexpr int kMaxZoom = 60;
 
     /// Registers the window classes, also those of Scintilla; once, before the first Create().
     static bool Register(HINSTANCE instance);
@@ -46,6 +51,9 @@ public:
     bool HasText() const { return Visible() && file_.error.empty(); }
     /// Language, encoding and line ends for the status bar; empty if there is no text.
     std::wstring Description() const;
+    /// Line and column of the caret or of the selection, and how much is selected; empty if there is
+    /// no text.
+    std::wstring SelectionText() const;
 
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);
@@ -54,6 +62,10 @@ public:
     /// In points, added to the size of the font.
     int Zoom() const { return static_cast<int>(sci_(SCI_GETZOOM)); }
     void SetZoom(int points) { sci_(SCI_SETZOOM, static_cast<uptr_t>(points)); }
+    /// Relative to the size without zoom.
+    int ZoomPercent() const;
+    /// Opens a menu above the point, in screen coordinates.
+    void ShowZoomMenu(POINT point);
     void Move(const RECT& area);
 
     /// Shown instead of the vertical scroll bar.
@@ -86,6 +98,8 @@ private:
     void SetFile(const std::wstring& path, TextFile file);
     void SetText();
     void UpdateMargins();
+    void NotifyStatus() const;
+    sptr_t CharactersBefore(sptr_t position) const;
     void HighlightBraces();
     void HighlightSelectedWord();
 
