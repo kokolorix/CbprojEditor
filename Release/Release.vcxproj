@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Helper project: publishes a GitHub release of CbprojEditor. Built on request
+  only, like Docs: right click > Build. Taken over from ClipWatch.
+
+  It builds CbprojEditor.vcxproj in Release for x64 (whatever configuration is
+  selected; the post-build step writes CbprojEditor.version.json), then
+  Tools\PublishRelease.ps1 packs it into CbprojEditor.Version.<version>.x64.zip,
+  creates the tag Version<version> on the built commit and the release
+  "Version <version>" with ReleaseNotes.md as its text and the ZIP as its asset.
+
+  Before: write ReleaseNotes.md, commit and push. A dirty tree, an unpushed
+  commit or an existing tag stops it. Needs the GitHub CLI (gh), signed in.
+  msbuild Release\Release.vcxproj -p:Platform=x64 -p:ReleaseDraft=true creates a draft.
+-->
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{E2D1F8F1-0328-4CA5-9A6D-77B7010DA7A6}</ProjectGuid>
+    <RootNamespace>CbprojEditorRelease</RootNamespace>
+    <ProjectName>Release</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- Nothing here changes between two releases: without this, Visual Studio
+         would call the project up to date and never publish. -->
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros">
+    <!-- Project root (one level above Release\). -->
+    <CbprojEditorRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</CbprojEditorRoot>
+    <ReleaseDraft Condition="'$(ReleaseDraft)' == ''">false</ReleaseDraft>
+    <_ReleaseDraftSwitch Condition="'$(ReleaseDraft)' == 'true'"> -Draft</_ReleaseDraftSwitch>
+  </PropertyGroup>
+  <PropertyGroup>
+    <IntDir>$(CbprojEditorRoot)Obj\Release\</IntDir>
+    <OutDir>$(CbprojEditorRoot)Bin\Release\</OutDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="ReleaseNotes.md" />
+    <None Include="..\Tools\PublishRelease.ps1" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+
+  <!-- In Release whatever is selected in the solution: built from Visual Studio,
+       CurrentSolutionConfigurationContents would hold that selection (e.g. Debug). -->
+  <Target Name="PublishRelease" AfterTargets="Build">
+    <MSBuild Projects="$(CbprojEditorRoot)CbprojEditor.vcxproj" Targets="Build"
+             Properties="Configuration=Release;Platform=x64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false"
+             RemoveProperties="CurrentSolutionConfigurationContents;SolutionPath;SolutionFileName;SolutionName;SolutionExt;ReleaseDraft" />
+    <PropertyGroup>
+      <CbprojEditorX64Exe>$(CbprojEditorRoot)Bin\x64\Release\CbprojEditor.exe</CbprojEditorX64Exe>
+    </PropertyGroup>
+    <Message Importance="high" Text="Publishing $(CbprojEditorX64Exe)" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(CbprojEditorRoot)Tools\PublishRelease.ps1&quot; -Root &quot;$(CbprojEditorRoot).&quot; -X64Exe &quot;$(CbprojEditorX64Exe)&quot; -NotesPath &quot;$(MSBuildThisFileDirectory)ReleaseNotes.md&quot;$(_ReleaseDraftSwitch)" />
+  </Target>
+</Project>

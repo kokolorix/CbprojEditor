@@ -2,5 +2,15 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
+  <Folder Name="/Tools/">
+    <!-- Doxygen: built on request only, never as part of the solution build. -->
+    <Project Path="Doc/Docs.vcxproj" Id="2244a627-897e-4805-83fc-f3974dd7c69a">
+      <Build Project="false" />
+    </Project>
+    <!-- GitHub release: built on request only, see Release/Release.vcxproj. -->
+    <Project Path="Release/Release.vcxproj" Id="e2d1f8f1-0328-4ca5-9a6d-77b7010da7a6">
+      <Build Project="false" />
+    </Project>
+  </Folder>
   <Project Path="CbprojEditor.vcxproj" Id="ff05586f-7fbd-4c57-a925-cca32d76561a" />
 </Solution>
