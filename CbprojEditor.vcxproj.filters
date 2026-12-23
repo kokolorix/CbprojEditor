@@ -75,6 +75,9 @@
     <ClCompile Include="Src\MainWindow.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MiniMap.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Project.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -179,6 +182,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\MainWindow.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\MiniMap.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Project.h">

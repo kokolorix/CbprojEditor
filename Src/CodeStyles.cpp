@@ -231,11 +231,10 @@ sptr_t Opaque(COLORREF color)
 }
 
 /// Resets all styles, so that none of the previous language stays.
-/// The size is in hundredths of a point.
-void ResetStyles(const Sci& sci, int size)
+void ResetStyles(const Sci& sci, int pointSize)
 {
     sci(SCI_STYLESETFONT, STYLE_DEFAULT, "Consolas");
-    sci(SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT, size);
+    sci(SCI_STYLESETSIZE, STYLE_DEFAULT, pointSize);
     const Palette& colors = Theme::Colors();
     sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(colors.text));
     sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(colors.window));
@@ -420,38 +419,7 @@ void ApplyOptions(const Sci& sci, const TextOptions& options)
 
 void ApplyStyles(const Sci& sci, Language language, int pointSize)
 {
-    ResetStyles(sci, pointSize * SC_FONT_SIZE_MULTIPLIER);
+    ResetStyles(sci, pointSize);
     ApplyEditorColors(sci);
-    ApplyTokenColors(sci, language);
-}
-
-void ConfigureMiniMap(const Sci& sci, int size)
-{
-    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
-    sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
-    sci(SCI_USEPOPUP, SC_POPUP_NEVER);
-    sci(SCI_SETVSCROLLBAR, 0);
-    sci(SCI_SETHSCROLLBAR, 0);
-    sci(SCI_SETENDATLASTLINE, 0);
-    sci(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
-    sci(SCI_SETSELEOLFILLED, 1);
-    sci(SCI_SETMARGINS, 0);
-
-    // Without the outlines, which are too much for lines of a few pixels.
-    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_FULLBOX);
-    sci(SCI_INDICSETALPHA, kFindIndicator, 200);
-    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
-    sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_HIDDEN);
-
-    ApplyMiniMapStyles(sci, Language::None, size);
-}
-
-void ApplyMiniMapStyles(const Sci& sci, Language language, int size)
-{
-    const Palette& colors = Theme::Colors();
-    ResetStyles(sci, size);
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, Opaque(colors.viewBack));
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Opaque(colors.viewBack));
-    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
     ApplyTokenColors(sci, language);
 }

@@ -22,8 +22,6 @@ constexpr WORD kScintillaCopy = 13;           // of the context menu of Scintill
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
-constexpr int kMiniMapFont     = 200; // hundredths of a point, the smallest that Scintilla draws ...
-constexpr int kMiniMapFontWidth = 60; // ... up to this width at 96 DPI; above, it grows in proportion
 constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
 constexpr size_t kMaxMatches   = 100000;
@@ -41,7 +39,8 @@ bool FileView::Register(HINSTANCE instance)
     wc.hInstance     = instance;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kClassName;
-    return Scintilla_RegisterClasses(instance) != 0 && RegisterClassExW(&wc) != 0 && FindBar::Register(instance);
+    return Scintilla_RegisterClasses(instance) != 0 && RegisterClassExW(&wc) != 0 &&
+           FindBar::Register(instance) && MiniMap::Register(instance);
 }
 
 void FileView::Unregister()
@@ -64,25 +63,17 @@ bool FileView::CreateControls()
     }
     editor_ = CreateWindowExW(0, L"Scintilla", L"File", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN, 0, 0, 0, 0, hwnd_,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEditorId)), instance, nullptr);
-    miniMap_ = CreateWindowExW(0, L"Scintilla", L"Minimap", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, hwnd_,
-                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMiniMapId)), instance, nullptr);
     message_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_CENTER | SS_NOPREFIX, 0, 0, 0, 0, hwnd_, nullptr,
                                instance, nullptr);
-    if (!editor_ || !miniMap_ || !message_) {
+    if (!editor_ || !message_ || !miniMap_.Create(hwnd_, kMiniMapId, editor_)) {
         return false;
     }
     SetWindowSubclass(editor_, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
-    SetWindowSubclass(miniMap_, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
-    sci_  = Sci(editor_);
-    mini_ = Sci(miniMap_);
+    sci_ = Sci(editor_);
     ConfigureEditor(sci_, pointSize_);
     sci_(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, kVisibleSlop);
     sci_(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, kVisibleSlop);
     sci_(SCI_SETVSCROLLBAR, !miniMapVisible_);
-    // One document for both, with its text, lexer and marked matches; each has its own colors, folds
-    // and selection.
-    mini_(SCI_SETDOCPOINTER, 0, sci_(SCI_GETDOCPOINTER));
-    ConfigureMiniMap(mini_, miniMapFont_);
     return true;
 }
 
@@ -237,7 +228,7 @@ void FileView::SetFile(const std::wstring& path, TextFile file)
     }
     ShowWindow(message_, failed ? SW_SHOWNA : SW_HIDE);
     ShowWindow(editor_, failed ? SW_HIDE : SW_SHOWNA);
-    ShowWindow(miniMap_, !failed && miniMapVisible_ ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(miniMap_.Handle(), !failed && miniMapVisible_ ? SW_SHOWNA : SW_HIDE);
     ShowWindow(hwnd_, SW_SHOWNA);
 }
 
@@ -251,7 +242,7 @@ void FileView::SetText()
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_CLEARALL);
     ApplyLanguage(sci_, language_, pointSize_);
-    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
+    miniMap_.Reset();
     sci_(SCI_ADDTEXT, file_.text.size(), file_.text.data());
     file_.text = {};
     sci_(SCI_SETEOLMODE, file_.lineEnds == LineEnds::Lf   ? SC_EOL_LF
@@ -328,11 +319,9 @@ void FileView::SetFont(HFONT font, UINT dpi)
     dpi_ = dpi;
     SendMessageW(message_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     // With the first version of per-monitor DPI, Windows tells only the top-level window.
-    for (const HWND control : {editor_, miniMap_}) {
-        SendMessageW(control, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
-    }
+    SendMessageW(editor_, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
     ApplyStyles(sci_, language_, pointSize_);
-    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
+    miniMap_.Reset();
     find_.SetFont(font, dpi);
     UpdateMargins();
     Layout();
@@ -341,13 +330,13 @@ void FileView::SetFont(HFONT font, UINT dpi)
 void FileView::SetOptions(const TextOptions& options)
 {
     ApplyOptions(sci_, options);
-    mini_(SCI_SETTABWIDTH, static_cast<uptr_t>(options.tabWidth)); // the rest is only for the editor
+    miniMap_.Reset(); // for the width of the tabs
 }
 
 void FileView::ApplyTheme()
 {
     ApplyStyles(sci_, language_, pointSize_);
-    ApplyMiniMapStyles(mini_, language_, miniMapFont_);
+    miniMap_.Reset();
     Theme::ApplyToControl(editor_); // the scroll bars
     find_.ApplyTheme();
     InvalidateRect(message_, nullptr, TRUE);
@@ -379,14 +368,8 @@ void FileView::Layout()
     const int map  = std::min(Scale(miniMapWidth_), std::max(Scale(kMinMiniMapWidth), width - Scale(kMinEditorWidth)));
     const int edge = std::max(0, width - map - 1);
     MoveWindow(editor_, 0, top, edge, height, TRUE);
-    MoveWindow(miniMap_, edge + 1, top, map, height, TRUE);
-    // The same part of each line fits at any width.
-    if (const int font = std::max(kMiniMapFont, MulDiv(kMiniMapFont, map, Scale(kMiniMapFontWidth)));
-        font != miniMapFont_) {
-        miniMapFont_ = font;
-        ApplyMiniMapStyles(mini_, language_, miniMapFont_);
-    }
-    UpdateMiniMap();
+    MoveWindow(miniMap_.Handle(), edge + 1, top, map, height, TRUE);
+    miniMap_.SetGrip(Scale(kMiniMapGrip));
     miniMapEdge_ = {edge, top, edge + 1 + Scale(kMiniMapGrip), top + height};
 }
 
@@ -401,7 +384,12 @@ void FileView::OnNotify(const NMHDR& header)
         }
         break;
     case SCN_PAINTED: // after everything that changes the visible lines
-        UpdateMiniMap();
+        miniMap_.Update();
+        break;
+    case SCN_MODIFIED:
+        if (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
+            miniMap_.Reset();
+        }
         break;
     case SCN_DOUBLECLICK:
         if (linesFiltered_ || filterPaused_) { // once Scintilla is done with the click
@@ -553,6 +541,7 @@ void FileView::ClearSearch()
     invalidRegex_ = false;
     sci_(SCI_SETINDICATORCURRENT, kFindIndicator);
     sci_(SCI_INDICATORCLEARRANGE, 0, sci_(SCI_GETLENGTH));
+    InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
 }
 
 /// Finds all matches; the selection stays as it is.
@@ -586,6 +575,7 @@ void FileView::Search()
             sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
         }
     }
+    InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
     UpdateLineFilter();
     UpdateFindStatus();
 }
@@ -743,7 +733,7 @@ void FileView::SetMiniMap(bool show)
 {
     miniMapVisible_ = show;
     sci_(SCI_SETVSCROLLBAR, !show); // the minimap shows the position and scrolls as well
-    ShowWindow(miniMap_, show && HasText() ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(miniMap_.Handle(), show && HasText() ? SW_SHOWNA : SW_HIDE);
     Layout();
 }
 
@@ -751,44 +741,6 @@ void FileView::SetMiniMapWidth(int width)
 {
     miniMapWidth_ = std::clamp(width, kMinMiniMapWidth, kMaxMiniMapWidth);
     Layout();
-}
-
-/// Shades the lines that the editor shows, and scrolls in proportion, so that they reach both ends.
-void FileView::UpdateMiniMap()
-{
-    if (!miniMapVisible_) {
-        return;
-    }
-    const sptr_t lines    = sci_(SCI_GETLINECOUNT);
-    const sptr_t top      = sci_(SCI_GETFIRSTVISIBLELINE);
-    const sptr_t onScreen = std::max<sptr_t>(1, sci_(SCI_LINESONSCREEN));
-    const sptr_t first    = std::min(sci_(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(top)), lines - 1);
-    const sptr_t last     = std::min(sci_(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(top + onScreen - 1)), lines - 1);
-
-    // The shade is a selection: a marker would belong to the document and thus to the editor, too.
-    const sptr_t start = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(first));
-    const sptr_t end   = last + 1 < lines ? sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(last + 1))
-                                          : sci_(SCI_GETLENGTH);
-    if (mini_(SCI_GETSELECTIONSTART) != start || mini_(SCI_GETSELECTIONEND) != end) {
-        mini_(SCI_SETSELECTION, static_cast<uptr_t>(end), start);
-    }
-    if (scrolling_) { // stays as it is under the mouse
-        return;
-    }
-    const sptr_t hidden = std::max<sptr_t>(0, lines - std::max<sptr_t>(1, mini_(SCI_LINESONSCREEN)));
-    const sptr_t rest   = std::max<sptr_t>(1, lines - (last - first + 1));
-    mini_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::min(first * hidden / rest, hidden)));
-    mini_(SCI_SETXOFFSET, 0);
-}
-
-/// Shows the line at the point in the middle of the editor.
-void FileView::ScrollToMiniMapPoint(POINT point)
-{
-    const sptr_t position = mini_(SCI_POSITIONFROMPOINT, static_cast<uptr_t>(std::max(0L, point.x)),
-                                  static_cast<sptr_t>(std::max(0L, point.y)));
-    const sptr_t line     = mini_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
-    const sptr_t visible  = sci_(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
-    sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - sci_(SCI_LINESONSCREEN) / 2)));
 }
 
 bool FileView::OnMiniMapEdge(POINT point) const
@@ -803,63 +755,4 @@ void FileView::DragMiniMapEdge(int x)
     const int widest = client.right - Scale(kMinEditorWidth);
     const int width  = std::min<int>(client.right - (x - resizeOffset_) - 1, widest);
     SetMiniMapWidth(MulDiv(width, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_)));
-}
-
-/// It only scrolls: no caret, no selection by the mouse, no focus.
-LRESULT CALLBACK FileView::MiniMapProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
-{
-    auto& self = *reinterpret_cast<FileView*>(data);
-    const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-    switch (msg) {
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK: {
-        POINT inView = point;
-        MapWindowPoints(hwnd, self.hwnd_, &inView, 1);
-        if (self.OnMiniMapEdge(inView)) {
-            return SendMessageW(self.hwnd_, WM_LBUTTONDOWN, wParam, MAKELPARAM(inView.x, inView.y));
-        }
-        SetCapture(hwnd);
-        self.scrolling_ = true;
-        self.ScrollToMiniMapPoint(point);
-        return 0;
-    }
-    case WM_MOUSEMOVE:
-        if (self.scrolling_) {
-            self.ScrollToMiniMapPoint(point);
-        }
-        return 0;
-    case WM_LBUTTONUP:
-        if (self.scrolling_) {
-            ReleaseCapture();
-        }
-        return 0;
-    case WM_CAPTURECHANGED:
-        if (self.scrolling_) {
-            self.scrolling_ = false;
-            self.UpdateMiniMap();
-        }
-        return 0;
-    case WM_RBUTTONDOWN:
-    case WM_RBUTTONUP:
-    case WM_MBUTTONDOWN:
-    case WM_MBUTTONUP:
-    case WM_CONTEXTMENU:
-        return 0;
-    case WM_MOUSEWHEEL:
-    case WM_MOUSEHWHEEL:
-        return SendMessageW(self.editor_, msg, wParam, lParam);
-    case WM_SETCURSOR: {
-        POINT cursor{};
-        GetCursorPos(&cursor);
-        ScreenToClient(self.hwnd_, &cursor);
-        SetCursor(LoadCursorW(nullptr, self.OnMiniMapEdge(cursor) ? IDC_SIZEWE : IDC_ARROW));
-        return TRUE;
-    }
-    case WM_NCDESTROY:
-        RemoveWindowSubclass(hwnd, MiniMapProc, id);
-        break;
-    default:
-        break;
-    }
-    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }

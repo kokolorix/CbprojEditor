@@ -8,14 +8,14 @@
 
 #include "CodeStyles.h"
 #include "FindBar.h"
+#include "MiniMap.h"
 #include "TextFile.h"
 
 /// Shows the content of a file with Scintilla, or the reason why it cannot be shown. Read-only for
 /// now; the encoding and the line ends of the file are kept for writing it back later.
 ///
-/// As in ClipWatch there is a search bar above the text, and a minimap on the right: the whole text
-/// in tiny print, with the lines the editor shows shaded and the matches of the search marked. A
-/// click on it or dragging scrolls the editor, dragging its left edge changes its width.
+/// As in ClipWatch there is a search bar above the text, and a minimap on the right. Dragging the left
+/// edge of the minimap changes its width.
 class FileView : private FindBar::Owner {
 public:
     /// The parent gets WM_COMMAND with this code when the search bar was opened or closed.
@@ -74,8 +74,6 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
                                        DWORD_PTR self);
-    static LRESULT CALLBACK MiniMapProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
-                                        DWORD_PTR self);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void OnNotify(const NMHDR& header);
 
@@ -101,19 +99,16 @@ private:
     std::string TextOf(sptr_t start, sptr_t end) const;
     void CopyVisibleLines() const;
 
-    void UpdateMiniMap();
-    void ScrollToMiniMapPoint(POINT point);
     bool OnMiniMapEdge(POINT point) const;
     void DragMiniMapEdge(int x);
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
     HWND hwnd_ = nullptr;
     HWND editor_ = nullptr;
-    HWND miniMap_ = nullptr; ///< Shows the same document as the editor.
     HWND message_ = nullptr; ///< In place of the editor if there is no text.
     Sci sci_;
-    Sci mini_;
     FindBar find_;
+    MiniMap miniMap_;
     int pointSize_ = 9;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
@@ -131,9 +126,7 @@ private:
 
     bool miniMapVisible_ = true;
     int miniMapWidth_ = 60;
-    int miniMapFont_ = 200;      ///< In hundredths of a point; grows with the width.
     RECT miniMapEdge_{};         ///< Where the mouse changes the width.
-    bool scrolling_ = false;     ///< The mouse drags on the minimap ...
-    bool resizing_ = false;      ///< ... or its edge.
+    bool resizing_ = false;      ///< The mouse drags it.
     int resizeOffset_ = 0;       ///< Cursor to edge, in pixels.
 };

@@ -64,10 +64,11 @@ with matches* (Alt+L); with the last one a double click in the text switches
 between these lines and all of them. The search goes on in the next file that is
 selected. Escape closes the bar.
 
-The minimap on the right shows the whole file in tiny print, with the visible
-lines shaded and the matches marked. A click or dragging on it scrolls, dragging
-its left edge changes its width, and the print grows with it. View → Minimap hides it and brings back the
-scroll bar.
+The minimap on the right shows the file in tiny print, with the visible lines
+shaded and the matches marked. Dragging the shaded part goes through the whole
+file, as in Visual Studio Code, and a click elsewhere goes there. Dragging its
+left edge changes its width, and the print grows with it. View → Minimap hides
+it and brings back the scroll bar.
 
 On the right are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →
