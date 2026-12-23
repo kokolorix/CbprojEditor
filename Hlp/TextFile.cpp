@@ -61,17 +61,6 @@ std::wstring ReadBytes(const std::filesystem::path& path, std::string& bytes)
     return {};
 }
 
-std::string ToUtf8(std::wstring_view text)
-{
-    const int length = static_cast<int>(text.size());
-    std::string result(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr,
-                                                               nullptr)),
-                       '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
-                        nullptr);
-    return result;
-}
-
 std::wstring Decode(std::string_view bytes, UINT codePage)
 {
     std::wstring text;
@@ -118,6 +107,22 @@ LineEnds FindLineEnds(std::string_view text)
 }
 
 } // namespace
+
+std::string ToUtf8(std::wstring_view text)
+{
+    const int length = static_cast<int>(text.size());
+    std::string result(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr,
+                                                               nullptr)),
+                       '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
+                        nullptr);
+    return result;
+}
+
+std::wstring FromUtf8(std::string_view text)
+{
+    return Decode(text, CP_UTF8);
+}
 
 TextFile ReadTextFile(const std::filesystem::path& path)
 {

@@ -218,6 +218,14 @@ void Draw(Graphics& g, Icon icon)
     case Icon::CollapseAll:
         PlusMinus(g, false);
         break;
+    case Icon::Find: {
+        SolidBrush fill(Color(255, 200, 225, 245));
+        Pen ring(ink, 1.6f);
+        Line(g, ink, 2.6f, 10.0f, 10.0f, 14.0f, 14.0f);
+        g.FillEllipse(&fill, 2.0f, 2.0f, 9.0f, 9.0f);
+        g.DrawEllipse(&ring, 2.0f, 2.0f, 9.0f, 9.0f);
+        break;
+    }
     case Icon::Properties:
         Window(g, ink, 1.5f, 2.5f, 13.0f, 11.0f);
         Box(g, kBlue, Color(255, 200, 225, 245), 9.5f, 5.5f, 5.0f, 8.0f);

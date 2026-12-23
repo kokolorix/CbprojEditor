@@ -57,6 +57,8 @@ private:
     void UpdateState();
     void ShowSelection();
     void ShowProperties(bool show);
+    void ShowMiniMap(bool show);
+    void UpdateFindCommands();
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;

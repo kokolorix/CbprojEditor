@@ -25,6 +25,10 @@ BEGIN
     BEGIN
         MENUITEM "Copy &Value",                     IDM_EDIT_COPY_VALUE
         MENUITEM "Copy All as &JSON\tCtrl+Shift+C", IDM_EDIT_COPY_JSON
+        MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F",           IDM_EDIT_FIND
+        MENUITEM "Find &Next\tF3",             IDM_EDIT_FIND_NEXT
+        MENUITEM "Find &Previous\tShift+F3",   IDM_EDIT_FIND_PREVIOUS
     END
     POPUP "&View"
     BEGIN
@@ -34,6 +38,7 @@ BEGIN
         MENUITEM "&Properties\tF4",  IDM_VIEW_PROPERTIES
         MENUITEM SEPARATOR
         MENUITEM "&Word Wrap\tAlt+Z", IDM_VIEW_WORD_WRAP
+        MENUITEM "&Minimap",         IDM_VIEW_MINIMAP
         POPUP "Tab Si&ze"
         BEGIN
             MENUITEM "&1", IDM_TAB_SIZE_1
@@ -65,6 +70,9 @@ IDR_MAIN ACCELERATORS
 BEGIN
     "O",   IDM_FILE_OPEN,      VIRTKEY, CONTROL
     "O",   IDM_FILE_ADD,       VIRTKEY, CONTROL, SHIFT
+    "F",   IDM_EDIT_FIND,      VIRTKEY, CONTROL
+    VK_F3, IDM_EDIT_FIND_NEXT, VIRTKEY
+    VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F5, IDM_FILE_RELOAD,    VIRTKEY
     VK_OEM_COMMA, IDM_FILE_SETTINGS, VIRTKEY, CONTROL

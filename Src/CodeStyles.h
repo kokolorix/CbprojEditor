@@ -47,6 +47,8 @@ struct TextOptions {
 
 /// Marks the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
+/// Marks the matches of the search.
+constexpr int kFindIndicator = INDICATOR_CONTAINER + 1;
 
 /// Fonts, margins for line numbers and folding, and colors, as in ClipWatch. The control is
 /// read-only afterwards.
@@ -59,3 +61,9 @@ void ApplyOptions(const Sci& sci, const TextOptions& options);
 
 /// Only the font and the colors, after a change of the theme. Folded lines stay folded.
 void ApplyStyles(const Sci& sci, Language language, int pointSize);
+
+/// The text in tiny print without margins, scroll bars and caret, for a control that already shows
+/// the document of an editor. The shaded lines are its selection.
+void ConfigureMiniMap(const Sci& sci, int pointSize);
+/// As ApplyStyles().
+void ApplyMiniMapStyles(const Sci& sci, Language language, int pointSize);

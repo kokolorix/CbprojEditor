@@ -22,6 +22,8 @@
 ///     TreeWidth=320
 ///     PropertiesWidth=400
 ///     Zoom=0
+///     MiniMap=1
+///     MiniMapWidth=60
 ///     WordWrap=0
 ///     TabWidth=4
 ///     ShowSpaceTab=0
@@ -51,6 +53,8 @@ struct View {
     int treeWidth = 320;
     int propertiesWidth = 400;
     int zoom = 0;
+    bool miniMap = true;
+    int miniMapWidth = 60;
     TextOptions text;
 };
 

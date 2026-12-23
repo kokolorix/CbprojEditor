@@ -45,6 +45,9 @@
     <ClCompile Include="Src\FileView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FindBar.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Icons.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -122,6 +125,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FileView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FindBar.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Icons.h">

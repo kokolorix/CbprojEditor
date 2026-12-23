@@ -36,6 +36,19 @@ the language, the encoding and the line ends. Without a byte order mark a file
 counts as UTF-8 if it is valid as such, otherwise as ANSI. Binary files are not
 shown.
 
+Edit → Find (Ctrl+F), or the magnifier in the toolbar, opens the search bar
+above the file, as in ClipWatch. All matches are marked while typing; Enter or
+F3 goes to the next one, with Shift to the previous one. The options are match
+case (Alt+C), whole word (Alt+W), regular expression (Alt+R) and *only the lines
+with matches* (Alt+L); with the last one a double click in the text switches
+between these lines and all of them. The search goes on in the next file that is
+selected. Escape closes the bar.
+
+The minimap on the right shows the whole file in tiny print, with the visible
+lines shaded and the matches marked. A click or dragging on it scrolls, dragging
+its left edge changes its width. View → Minimap hides it and brings back the
+scroll bar.
+
 On the right are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →
 Properties, hides them and shows them again. The selected value is shown in full
@@ -53,7 +66,7 @@ mode of Windows, also while running. It is the default.
 File → Settings (Ctrl+,), or the gear in the toolbar, opens a page with all
 options, as in ClipWatch. Each of them is in the View menu as well and is saved
 at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
-tab size and visible spaces, line ends and indent guides. Escape or the back
+minimap, the tab size and visible spaces, line ends and indent guides. Escape or the back
 button closes the page.
 
 ## Settings

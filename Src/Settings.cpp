@@ -6,6 +6,7 @@
 #include <cwchar>
 #include <string>
 
+#include "FileView.h"
 #include "Project.h"
 
 #pragma comment(lib, "ole32.lib")
@@ -165,6 +166,9 @@ View LoadView()
     view.treeWidth       = ReadInt(kView, L"TreeWidth", view.treeWidth, 1, kMaxPaneWidth);
     view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
     view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
+    view.miniMap         = ReadInt(kView, L"MiniMap", view.miniMap, 0, 1) != 0;
+    view.miniMapWidth    = ReadInt(kView, L"MiniMapWidth", view.miniMapWidth, FileView::kMinMiniMapWidth,
+                                   FileView::kMaxMiniMapWidth);
     TextOptions& text = view.text;
     text.wordWrap         = ReadInt(kView, L"WordWrap", text.wordWrap, 0, 1) != 0;
     text.tabWidth         = ReadInt(kView, L"TabWidth", text.tabWidth, 1, 8);
@@ -182,6 +186,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"TreeWidth", view.treeWidth);
     WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
     WriteInt(kView, L"Zoom", view.zoom);
+    WriteInt(kView, L"MiniMap", view.miniMap);
+    WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);

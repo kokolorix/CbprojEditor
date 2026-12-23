@@ -124,6 +124,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ApplyDpi();
         ApplyTheme();
         file_.SetZoom(view_.zoom);
+        file_.SetMiniMapWidth(view_.miniMapWidth);
+        ShowMiniMap(view_.miniMap);
         ApplyTextOptions();
         FillRecentMenu(); // the settings page reads the menu, too
         ShowProperties(view_.properties);
@@ -161,6 +163,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SetFocus(tree_.Handle());
         return 0;
     case WM_COMMAND:
+        // The button closes the search bar as well; Ctrl+F and the menu only open it.
+        if (LOWORD(wParam) == IDM_EDIT_FIND && reinterpret_cast<HWND>(lParam) == toolbar_ && file_.FindVisible()) {
+            file_.HideFind();
+            return 0;
+        }
         OnCommand(LOWORD(wParam));
         settingsPage_.Refresh();
         return 0;
@@ -177,10 +184,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_ITEMEXPANDINGW) {
             tree_.OnItemExpanding(*reinterpret_cast<NMTREEVIEWW*>(lParam));
             return FALSE; // allows it
-        }
-        if (header->hwndFrom == file_.Handle()) {
-            file_.OnNotify(*header);
-            return 0;
         }
         if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
@@ -200,7 +203,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     }
-    case WM_CTLCOLORSTATIC: // the read-only value and the message of the file view; gray would look disabled
+    case WM_CTLCOLORSTATIC: // the read-only value; gray would look disabled
         return Theme::ColorText(wParam);
     case WM_ERASEBKGND: {
         RECT client{};
@@ -329,6 +332,8 @@ bool MainWindow::CreateControls()
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
         separator,
+        button(Icon::Find, IDM_EDIT_FIND, BTNS_CHECK, L"Find in the file (Ctrl+F)"),
+        separator,
         button(Icon::Properties, IDM_VIEW_PROPERTIES, BTNS_CHECK, L"Show properties (F4)"),
         button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
         separator,
@@ -393,6 +398,7 @@ void MainWindow::SaveView()
 {
     view_.theme = Theme::Mode();
     view_.zoom  = file_.Zoom();
+    view_.miniMapWidth = file_.MiniMapWidth();
     Settings::SaveView(view_);
 }
 
@@ -555,6 +561,10 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_WORD_WRAP:
         toggle(view_.text.wordWrap);
         break;
+    case IDM_VIEW_MINIMAP:
+        ShowMiniMap(!view_.miniMap);
+        SaveView();
+        break;
     case IDM_SHOW_SPACE_TAB:
         toggle(view_.text.showSpaceTab);
         break;
@@ -589,7 +599,22 @@ void MainWindow::OnCommand(int id)
         CloseFile();
         break;
     case IDCANCEL: // IsDialogMessageW makes it from Escape
-        CancelLoading();
+        if (loader_.Running()) {
+            CancelLoading();
+        } else if (IsChild(file_.Handle(), GetFocus())) {
+            file_.HideFind();
+        }
+        break;
+    case kFileId: // its search bar was opened or closed
+        UpdateFindCommands();
+        break;
+    case IDM_EDIT_FIND:
+        file_.ShowFind();
+        UpdateFindCommands(); // a click on the button has changed it
+        break;
+    case IDM_EDIT_FIND_NEXT:
+    case IDM_EDIT_FIND_PREVIOUS:
+        file_.FindNext(id == IDM_EDIT_FIND_NEXT);
         break;
     case IDM_FILE_EXIT:
         SendMessageW(hwnd_, WM_CLOSE, 0, 0);
@@ -622,14 +647,21 @@ void MainWindow::OnCommand(int id)
     }
 }
 
-/// The Edit menu as a context menu of the property list.
+/// The commands of the Edit menu for the properties.
 void MainWindow::ShowPropertyMenu(POINT point)
 {
     if (point.x == -1 && point.y == -1) { // opened with the keyboard
         point = {Scale(20), Scale(20)};
         ClientToScreen(properties_.ListHandle(), &point);
     }
-    TrackPopupMenu(GetSubMenu(GetMenu(hwnd_), 1), TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
+    HMENU menu = CreatePopupMenu();
+    for (const UINT id : {IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON}) {
+        wchar_t text[80]{};
+        GetMenuStringW(GetMenu(hwnd_), id, text, ARRAYSIZE(text), MF_BYCOMMAND);
+        AppendMenuW(menu, MF_STRING | (open_.files.empty() ? MF_GRAYED : MF_ENABLED), id, text);
+    }
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
 }
 
 /// Returns the selected files, none if the dialog was canceled.
@@ -835,6 +867,24 @@ void MainWindow::ShowSelection()
         file_.Show(path);
     }
     SendMessageW(status_, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(file_.Description().c_str()));
+    UpdateFindCommands();
+}
+
+void MainWindow::UpdateFindCommands()
+{
+    const bool text = file_.HasText();
+    for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text ? MF_ENABLED : MF_GRAYED));
+    }
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
+    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && file_.FindVisible(), 0));
+}
+
+void MainWindow::ShowMiniMap(bool show)
+{
+    view_.miniMap = show;
+    file_.SetMiniMap(show);
+    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_MINIMAP, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
 }
 
 void MainWindow::ShowProperties(bool show)

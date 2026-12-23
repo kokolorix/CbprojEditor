@@ -272,6 +272,7 @@ void ApplyEditorColors(const Sci& sci)
         sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldBack));
     }
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
     sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE, Opaque(colors.symbol));
     for (const auto& [lineEnd, name] : std::initializer_list<std::pair<const char*, const char*>>{
              {"\r\n", "CRLF"}, {"\r", "CR"}, {"\n", "LF"}}) {
@@ -279,6 +280,16 @@ void ApplyEditorColors(const Sci& sci)
         sci(SCI_SETREPRESENTATION, text, name);
         sci(SCI_SETREPRESENTATIONAPPEARANCE, text, SC_REPRESENTATION_BLOB | SC_REPRESENTATION_COLOUR);
         sci(SCI_SETREPRESENTATIONCOLOUR, text, Opaque(colors.symbol));
+    }
+}
+
+void ApplyTokenColors(const Sci& sci, Language language)
+{
+    if (const StyleMap* styles = Info(language).styles) {
+        for (const auto& [style, token] : *styles) {
+            sci(SCI_STYLESETFORE, static_cast<uptr_t>(style), static_cast<sptr_t>(TokenColor(token)));
+            sci(SCI_STYLESETITALIC, static_cast<uptr_t>(style), token == Token::Comment || token == Token::String);
+        }
     }
 }
 
@@ -362,6 +373,11 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_INDICSETOUTLINEALPHA, kWordIndicator, 140);
     sci(SCI_INDICSETUNDER, kWordIndicator, 1);
 
+    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_ROUNDBOX);
+    sci(SCI_INDICSETALPHA, kFindIndicator, 110);
+    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 230);
+    sci(SCI_INDICSETUNDER, kFindIndicator, 1);
+
     ApplyStyles(sci, Language::None, pointSize);
 }
 
@@ -405,10 +421,37 @@ void ApplyStyles(const Sci& sci, Language language, int pointSize)
 {
     ResetStyles(sci, pointSize);
     ApplyEditorColors(sci);
-    if (const StyleMap* styles = Info(language).styles) {
-        for (const auto& [style, token] : *styles) {
-            sci(SCI_STYLESETFORE, static_cast<uptr_t>(style), static_cast<sptr_t>(TokenColor(token)));
-            sci(SCI_STYLESETITALIC, static_cast<uptr_t>(style), token == Token::Comment || token == Token::String);
-        }
-    }
+    ApplyTokenColors(sci, language);
+}
+
+void ConfigureMiniMap(const Sci& sci, int pointSize)
+{
+    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
+    sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
+    sci(SCI_USEPOPUP, SC_POPUP_NEVER);
+    sci(SCI_SETZOOM, static_cast<uptr_t>(-10)); // down to 2 points, the least Scintilla draws
+    sci(SCI_SETVSCROLLBAR, 0);
+    sci(SCI_SETHSCROLLBAR, 0);
+    sci(SCI_SETENDATLASTLINE, 0);
+    sci(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
+    sci(SCI_SETSELEOLFILLED, 1);
+    sci(SCI_SETMARGINS, 0);
+
+    // Without the outlines, which are too much for lines of a few pixels.
+    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_FULLBOX);
+    sci(SCI_INDICSETALPHA, kFindIndicator, 200);
+    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
+    sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_HIDDEN);
+
+    ApplyMiniMapStyles(sci, Language::None, pointSize);
+}
+
+void ApplyMiniMapStyles(const Sci& sci, Language language, int pointSize)
+{
+    const Palette& colors = Theme::Colors();
+    ResetStyles(sci, pointSize);
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, Opaque(colors.viewBack));
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Opaque(colors.viewBack));
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
+    ApplyTokenColors(sci, language);
 }

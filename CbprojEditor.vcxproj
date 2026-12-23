@@ -104,6 +104,7 @@
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
+    <ClCompile Include="Src\FindBar.cpp" />
     <ClCompile Include="Src\Icons.cpp" />
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
@@ -124,6 +125,7 @@
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\DfmLexer.h" />
     <ClInclude Include="Src\FileView.h" />
+    <ClInclude Include="Src\FindBar.h" />
     <ClInclude Include="Src\Icons.h" />
     <ClInclude Include="Src\Loader.h" />
     <ClInclude Include="Src\MainWindow.h" />

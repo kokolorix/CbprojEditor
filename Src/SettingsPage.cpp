@@ -72,6 +72,8 @@ const std::vector<Card>& Cards()
          {IDM_VIEW_PROPERTIES}},
         {L"File view", Kind::Toggle, L'\xE751', L"Word wrap", L"Long lines wrap at the width of the view (Alt+Z)",
          {IDM_VIEW_WORD_WRAP}},
+        {nullptr, Kind::Toggle, L'\xE8A1', L"Minimap", L"Overview of the whole file in place of the scroll bar",
+         {IDM_VIEW_MINIMAP}},
         {nullptr, Kind::Choice, L'\xE7FD', L"Tab size", L"Columns of a tab",
          {IDM_TAB_SIZE_1, IDM_TAB_SIZE_1 + 1, IDM_TAB_SIZE_1 + 2, IDM_TAB_SIZE_1 + 3, IDM_TAB_SIZE_1 + 4,
           IDM_TAB_SIZE_1 + 5, IDM_TAB_SIZE_1 + 6, IDM_TAB_SIZE_8}},
