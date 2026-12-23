@@ -1,69 +1,74 @@
 #include <windows.h>
+#include <commctrl.h>
+#include <objbase.h>
+#include <objidl.h>
+#include <shellapi.h>
 
+#include <algorithm>
+
+// The GDI+ headers use min and max, which NOMINMAX removes.
+namespace Gdiplus {
+using std::max;
+using std::min;
+}
+#include <gdiplus.h>
+
+#include "MainWindow.h"
 #include "resource.h"
+
+#pragma comment(lib, "shell32.lib")
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' " \
+                        "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
 
-constexpr wchar_t kClassName[] = L"CbprojEditorMainWindow";
-constexpr wchar_t kTitle[]     = L"CbprojEditor";
-
-// Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
-// The window class keeps both icons until the process ends.
-HICON LoadAppIcon(HINSTANCE hInstance, int cxMetric, int cyMetric)
+int Run(HINSTANCE hInstance, int nCmdShow)
 {
-    return static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
-                                         GetSystemMetrics(cxMetric), GetSystemMetrics(cyMetric),
-                                         LR_DEFAULTCOLOR));
-}
+    MainWindow window;
+    if (!window.Create(hInstance)) {
+        return 1;
+    }
+    ShowWindow(window.Handle(), nCmdShow);
 
-LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
-{
-    switch (msg) {
-    case WM_DPICHANGED: {
-        const auto* r = reinterpret_cast<const RECT*>(lParam);
-        SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left,
-                     r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        return 0;
+    // Files on the command line, as from "Open with" in Explorer.
+    int argc = 0;
+    if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+        window.Open({argv + std::min(argc, 1), argv + argc});
+        LocalFree(argv);
     }
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
-    default:
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
+
+    HACCEL accelerators = LoadAcceleratorsW(hInstance, MAKEINTRESOURCEW(IDR_MAIN));
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        // IsDialogMessageW moves the focus between the panes with the Tab key.
+        if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
+            !IsDialogMessageW(window.Handle(), &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
     }
+    return static_cast<int>(msg.wParam);
 }
 
 } // namespace
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int nCmdShow)
 {
-    WNDCLASSEXW wc{};
-    wc.cbSize        = sizeof(wc);
-    wc.lpfnWndProc   = WndProc;
-    wc.hInstance     = hInstance;
-    wc.hIcon         = LoadAppIcon(hInstance, SM_CXICON, SM_CYICON);
-    wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    wc.lpszClassName = kClassName;
-    wc.hIconSm       = LoadAppIcon(hInstance, SM_CXSMICON, SM_CYSMICON);
-
-    if (!RegisterClassExW(&wc)) {
+    // The file dialog needs an apartment-threaded COM.
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         return 1;
     }
+    const INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES | ICC_TREEVIEW_CLASSES | ICC_LISTVIEW_CLASSES |
+                                            ICC_PROGRESS_CLASS};
+    InitCommonControlsEx(&controls);
 
-    HWND hwnd = CreateWindowExW(0, kClassName, kTitle, WS_OVERLAPPEDWINDOW,
-                                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-                                nullptr, nullptr, hInstance, nullptr);
-    if (!hwnd) {
-        return 1;
-    }
+    ULONG_PTR gdiplus = 0;
+    const Gdiplus::GdiplusStartupInput input;
+    Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
 
-    ShowWindow(hwnd, nCmdShow);
+    const int result = Run(hInstance, nCmdShow);
 
-    MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
-    return static_cast<int>(msg.wParam);
+    Gdiplus::GdiplusShutdown(gdiplus);
+    CoUninitialize();
+    return result;
 }

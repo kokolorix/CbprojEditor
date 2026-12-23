@@ -1,0 +1,240 @@
+#include "Icons.h"
+
+#include <objidl.h>
+
+#include <algorithm>
+
+// The GDI+ headers use min and max, which NOMINMAX removes.
+namespace Gdiplus {
+using std::max;
+using std::min;
+}
+#include <gdiplus.h>
+
+#pragma comment(lib, "gdiplus.lib")
+
+using namespace Gdiplus;
+
+namespace {
+
+// All coordinates are on a grid of 16 x 16 units.
+
+const Color kInk(255, 90, 90, 90);
+const Color kPaper(255, 255, 255, 255);
+const Color kBlue(255, 45, 125, 200);
+const Color kPurple(255, 134, 72, 160);
+const Color kGreen(255, 60, 150, 80);
+const Color kFolder(255, 235, 185, 75);
+const Color kFolderEdge(255, 176, 128, 30);
+const Color kWarning(255, 240, 170, 20);
+
+void Box(Graphics& g, const Color& edge, const Color& fill, REAL x, REAL y, REAL w, REAL h)
+{
+    SolidBrush brush(fill);
+    Pen pen(edge, 1.0f);
+    g.FillRectangle(&brush, x, y, w, h);
+    g.DrawRectangle(&pen, x, y, w, h);
+}
+
+void Line(Graphics& g, const Color& color, REAL width, REAL x1, REAL y1, REAL x2, REAL y2)
+{
+    Pen pen(color, width);
+    g.DrawLine(&pen, x1, y1, x2, y2);
+}
+
+void Page(Graphics& g)
+{
+    const PointF outline[]{{3.5f, 1.5f}, {9.5f, 1.5f}, {12.5f, 4.5f}, {12.5f, 14.5f}, {3.5f, 14.5f}};
+    SolidBrush brush(kPaper);
+    Pen pen(kInk, 1.0f);
+    g.FillPolygon(&brush, outline, ARRAYSIZE(outline));
+    g.DrawPolygon(&pen, outline, ARRAYSIZE(outline));
+    Line(g, kInk, 1.0f, 9.5f, 1.5f, 9.5f, 4.5f);
+    Line(g, kInk, 1.0f, 9.5f, 4.5f, 12.5f, 4.5f);
+}
+
+void Badge(Graphics& g, const Color& color, const wchar_t* text)
+{
+    Page(g);
+    SolidBrush fill(color);
+    g.FillRectangle(&fill, 1.0f, 7.0f, 14.0f, 7.0f);
+    FontFamily family(L"Segoe UI");
+    Font font(&family, 6.5f, FontStyleBold, UnitPixel);
+    StringFormat format(StringFormat::GenericTypographic());
+    format.SetAlignment(StringAlignmentCenter);
+    format.SetLineAlignment(StringAlignmentCenter);
+    format.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+    SolidBrush white(kPaper);
+    g.DrawString(text, -1, &font, RectF(1.0f, 7.0f, 14.0f, 7.0f), &format, &white);
+}
+
+void Window(Graphics& g, const Color& color, REAL x, REAL y, REAL w, REAL h)
+{
+    Box(g, color, kPaper, x, y, w, h);
+    SolidBrush title(color);
+    g.FillRectangle(&title, x, y, w, 3.0f);
+}
+
+void Gear(Graphics& g, const Color& color, REAL cx, REAL cy, REAL radius)
+{
+    const GraphicsState state = g.Save();
+    g.TranslateTransform(cx, cy);
+    for (int i = 0; i < 8; ++i) {
+        Line(g, color, radius * 0.45f, 0.0f, -radius * 0.6f, 0.0f, -radius);
+        g.RotateTransform(45.0f);
+    }
+    Pen ring(color, radius * 0.4f);
+    const REAL r = radius * 0.58f;
+    g.DrawEllipse(&ring, -r, -r, 2 * r, 2 * r);
+    g.Restore(state);
+}
+
+void Arc(Graphics& g, const Color& color, REAL start, REAL sweep)
+{
+    Pen pen(color, 2.4f);
+    g.DrawArc(&pen, 2.5f, 2.5f, 11.0f, 11.0f, start, sweep);
+}
+
+void PlusMinus(Graphics& g, bool plus)
+{
+    Box(g, kInk, kPaper, 2.5f, 2.5f, 11.0f, 11.0f);
+    Line(g, kBlue, 1.8f, 5.0f, 8.0f, 11.0f, 8.0f);
+    if (plus) {
+        Line(g, kBlue, 1.8f, 8.0f, 5.0f, 8.0f, 11.0f);
+    }
+}
+
+void Draw(Graphics& g, Icon icon)
+{
+    switch (icon) {
+    case Icon::Group:
+        Window(g, kBlue, 1.5f, 1.5f, 9.0f, 9.0f);
+        Window(g, kBlue, 5.5f, 5.5f, 9.0f, 9.0f);
+        break;
+    case Icon::Project:
+        Window(g, kBlue, 1.5f, 2.5f, 13.0f, 11.0f);
+        Line(g, kInk, 1.0f, 4.0f, 8.0f, 7.0f, 8.0f);
+        Line(g, kInk, 1.0f, 4.0f, 11.0f, 7.0f, 11.0f);
+        Line(g, kInk, 1.0f, 9.0f, 8.0f, 12.0f, 8.0f);
+        Line(g, kInk, 1.0f, 9.0f, 11.0f, 12.0f, 11.0f);
+        break;
+    case Icon::ProjectError: {
+        const PointF triangle[]{{8.0f, 1.5f}, {15.0f, 14.0f}, {1.0f, 14.0f}};
+        SolidBrush fill(kWarning);
+        g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
+        Line(g, Color(255, 40, 40, 40), 1.6f, 8.0f, 5.5f, 8.0f, 10.0f);
+        Line(g, Color(255, 40, 40, 40), 1.6f, 8.0f, 11.2f, 8.0f, 12.8f);
+        break;
+    }
+    case Icon::Configurations:
+        Gear(g, kInk, 6.0f, 6.0f, 5.5f);
+        Gear(g, kBlue, 11.5f, 11.5f, 4.2f);
+        break;
+    case Icon::Configuration:
+        Gear(g, kInk, 8.0f, 8.0f, 6.5f);
+        break;
+    case Icon::Platforms:
+        Arc(g, Color(255, 215, 70, 60), 185.0f, 110.0f);
+        Arc(g, kBlue, 305.0f, 110.0f);
+        Arc(g, kGreen, 65.0f, 110.0f);
+        break;
+    case Icon::Platform:
+        Box(g, kInk, Color(255, 200, 225, 245), 1.5f, 2.5f, 13.0f, 8.0f);
+        Line(g, kInk, 1.5f, 8.0f, 10.5f, 8.0f, 13.5f);
+        Line(g, kInk, 1.0f, 4.5f, 13.5f, 11.5f, 13.5f);
+        break;
+    case Icon::OptionSet:
+        Page(g);
+        for (const REAL y : {7.0f, 9.5f, 12.0f}) {
+            Line(g, kInk, 0.8f, 5.0f, y, 11.0f, y);
+        }
+        Line(g, kBlue, 1.8f, 9.0f, 6.0f, 9.0f, 8.0f);
+        Line(g, kBlue, 1.8f, 6.5f, 8.5f, 6.5f, 10.5f);
+        Line(g, kBlue, 1.8f, 8.5f, 11.0f, 8.5f, 13.0f);
+        break;
+    case Icon::Unit:
+        Page(g);
+        Line(g, kGreen, 1.0f, 5.5f, 7.5f, 10.5f, 7.5f);
+        Line(g, kGreen, 1.0f, 5.5f, 9.5f, 10.5f, 9.5f);
+        Line(g, kGreen, 1.0f, 5.5f, 11.5f, 10.5f, 11.5f);
+        break;
+    case Icon::Cpp:
+        Badge(g, kPurple, L"C++");
+        break;
+    case Icon::Header:
+        Badge(g, kPurple, L"H");
+        break;
+    case Icon::Pascal:
+        Badge(g, kBlue, L"PAS");
+        break;
+    case Icon::Form:
+        Window(g, kPurple, 1.5f, 2.5f, 13.0f, 11.0f);
+        Box(g, kInk, Color(255, 225, 225, 225), 8.5f, 9.5f, 4.0f, 2.0f);
+        break;
+    case Icon::File:
+        Page(g);
+        break;
+    case Icon::Open: {
+        const PointF back[]{{1.5f, 13.5f}, {1.5f, 2.5f}, {6.0f, 2.5f}, {7.5f, 4.5f}, {13.5f, 4.5f}, {13.5f, 13.5f}};
+        const PointF front[]{{1.5f, 13.5f}, {4.0f, 7.5f}, {15.5f, 7.5f}, {13.0f, 13.5f}};
+        SolidBrush fill(kFolder);
+        SolidBrush light(Color(255, 250, 215, 125));
+        Pen pen(kFolderEdge, 1.0f);
+        g.FillPolygon(&fill, back, ARRAYSIZE(back));
+        g.DrawPolygon(&pen, back, ARRAYSIZE(back));
+        g.FillPolygon(&light, front, ARRAYSIZE(front));
+        g.DrawPolygon(&pen, front, ARRAYSIZE(front));
+        break;
+    }
+    case Icon::Add:
+        Window(g, kBlue, 1.5f, 1.5f, 11.0f, 10.0f);
+        Line(g, kPaper, 5.0f, 11.5f, 7.0f, 11.5f, 16.0f);
+        Line(g, kPaper, 5.0f, 7.0f, 11.5f, 16.0f, 11.5f);
+        Line(g, kGreen, 2.4f, 11.5f, 8.0f, 11.5f, 15.0f);
+        Line(g, kGreen, 2.4f, 8.0f, 11.5f, 15.0f, 11.5f);
+        break;
+    case Icon::Reload: {
+        Pen pen(kGreen, 2.0f);
+        g.DrawArc(&pen, 3.0f, 3.0f, 10.0f, 10.0f, 0.0f, 290.0f);
+        const PointF head[]{{8.6f, 0.4f}, {14.0f, 3.2f}, {9.0f, 7.0f}};
+        SolidBrush fill(kGreen);
+        g.FillPolygon(&fill, head, ARRAYSIZE(head));
+        break;
+    }
+    case Icon::ExpandAll:
+        PlusMinus(g, true);
+        break;
+    case Icon::CollapseAll:
+        PlusMinus(g, false);
+        break;
+    case Icon::CopyJson:
+        Badge(g, kBlue, L"{ }");
+        break;
+    case Icon::Count:
+        break;
+    }
+}
+
+} // namespace
+
+HIMAGELIST CreateIcons(int size)
+{
+    constexpr int count = static_cast<int>(Icon::Count);
+    HIMAGELIST list = ImageList_Create(size, size, ILC_COLOR32, count, 0);
+    for (int i = 0; list && i < count; ++i) {
+        Bitmap bitmap(size, size, PixelFormat32bppARGB);
+        {
+            Graphics g(&bitmap);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            g.ScaleTransform(size / 16.0f, size / 16.0f);
+            Draw(g, static_cast<Icon>(i));
+        }
+        HICON icon = nullptr;
+        if (bitmap.GetHICON(&icon) == Ok) {
+            ImageList_AddIcon(list, icon);
+            DestroyIcon(icon);
+        }
+    }
+    return list;
+}
