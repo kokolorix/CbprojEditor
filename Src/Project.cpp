@@ -8,6 +8,7 @@
 #include <map>
 #include <iterator>
 #include <optional>
+#include <regex>
 
 #include "Xml.h"
 
@@ -32,6 +33,7 @@ SourceFile MakeFile(const fs::path& directory, std::wstring_view include)
     file.path = include.find(L"$(") != std::wstring_view::npos
                     ? std::wstring(include)
                     : (directory / relative).lexically_normal().wstring();
+    file.sections.push_back({L"File", {{L"Name", file.name}, {L"Path", file.path}}});
     return file;
 }
 
@@ -64,7 +66,11 @@ std::vector<SourceFile> BuildFiles(const fs::path& directory, std::vector<Item> 
         }
         std::vector<SourceFile> members;
         if (!item.header.empty()) {
-            members.push_back(MakeFile(directory, item.header));
+            SourceFile header = MakeFile(directory, item.header);
+            // Its own item, if there is one, says more than the unit's reference to it.
+            const auto own = std::ranges::find_if(
+                items, [&header](const Item& other) { return EqualNoCase(other.file.path, header.path); });
+            members.push_back(own != items.end() ? own->file : std::move(header));
         }
         // The form is an item of its own (FormResources) that shares only the name with its unit.
         const std::wstring stem = fs::path(item.file.path).replace_extension().wstring();
@@ -78,6 +84,7 @@ std::vector<SourceFile> BuildFiles(const fs::path& directory, std::vector<Item> 
             SourceFile file;
             file.path = stem + L'.' + item.formType;
             file.name = fs::path(file.path).filename().wstring();
+            file.sections.push_back({L"File", {{L"Name", file.name}, {L"Path", file.path}}});
             members.push_back(std::move(file));
         }
         if (members.empty()) {
@@ -108,8 +115,54 @@ struct ConfigurationItem {
     std::wstring parent;
 };
 
+/// The property groups by the key in their condition: "Cfg_1" for a configuration on all
+/// platforms, "Cfg_1_Win64x" for it on one platform.
+using KeyedProperties = std::map<std::wstring, std::vector<Property>>;
+
+std::vector<Property> ReadProperties(const xml::Node& group)
+{
+    std::vector<Property> properties;
+    for (const xml::Node& node : group.children) {
+        properties.push_back({node.name, node.text});
+    }
+    return properties;
+}
+
+/// The key of a group that holds settings, whose condition is '$(Key)'!=''. The groups that only
+/// switch keys on have a longer condition and yield nothing.
+std::optional<std::wstring> SettingsKey(std::wstring_view condition)
+{
+    static const std::wregex pattern(LR"(\s*'\$\((\w+)\)'\s*!=\s*''\s*)");
+    std::wcmatch match;
+    if (std::regex_match(condition.data(), condition.data() + condition.size(), match, pattern)) {
+        return match[1].str();
+    }
+    return std::nullopt;
+}
+
+void AddSection(std::vector<PropertySection>& sections, std::wstring title, const KeyedProperties& settings,
+                const std::wstring& key)
+{
+    const auto it = settings.find(key);
+    if (it != settings.end() && !it->second.empty()) {
+        sections.push_back({std::move(title), it->second});
+    }
+}
+
+std::vector<PropertySection> ConfigurationSections(const std::wstring& key, const KeyedProperties& settings,
+                                                   const std::vector<std::wstring>& platforms)
+{
+    std::vector<PropertySection> sections;
+    AddSection(sections, L"All platforms", settings, key);
+    for (const std::wstring& platform : platforms) {
+        AddSection(sections, PlatformDisplayName(platform), settings, key + L'_' + platform);
+    }
+    return sections;
+}
+
 std::vector<BuildConfiguration> ConfigurationsBelow(const std::vector<ConfigurationItem>& items,
-                                                    const std::wstring& parent, size_t depth = 0)
+                                                    const std::wstring& parent, const KeyedProperties& settings,
+                                                    const std::vector<std::wstring>& platforms, size_t depth = 0)
 {
     std::vector<BuildConfiguration> result;
     if (depth > items.size()) { // a cycle in the file
@@ -117,7 +170,8 @@ std::vector<BuildConfiguration> ConfigurationsBelow(const std::vector<Configurat
     }
     for (const ConfigurationItem& item : items) {
         if (item.parent == parent && item.key != parent) {
-            result.push_back({item.name, ConfigurationsBelow(items, item.key, depth + 1)});
+            result.push_back({item.name, ConfigurationsBelow(items, item.key, settings, platforms, depth + 1),
+                              ConfigurationSections(item.key, settings, platforms)});
         }
     }
     return result;
@@ -216,6 +270,8 @@ Project LoadProject(const fs::path& file)
 
     std::vector<Item> items;
     std::vector<ConfigurationItem> configurations;
+    KeyedProperties settings;
+    PropertySection general{L"Project", {}};
     for (const xml::Node& group : root.children) {
         if (group.name == L"PropertyGroup") {
             take(appType, group, L"AppType");
@@ -223,6 +279,12 @@ Project LoadProject(const fs::path& file)
             take(mainSource, group, L"MainSource");
             take(project.activeConfiguration, group, L"Config");
             take(project.activePlatform, group, L"Platform");
+            const std::wstring_view condition = group.Attribute(L"Condition");
+            if (condition.empty()) {
+                std::ranges::move(ReadProperties(group), std::back_inserter(general.properties));
+            } else if (const auto key = SettingsKey(condition)) {
+                std::ranges::move(ReadProperties(group), std::back_inserter(settings[*key]));
+            }
         } else if (group.name == L"ItemGroup") {
             for (const xml::Node& node : group.children) {
                 const std::wstring_view include = node.Attribute(L"Include");
@@ -237,6 +299,9 @@ Project LoadProject(const fs::path& file)
                 Item item;
                 item.type = node.name;
                 item.file = MakeFile(directory, include == L"$(MainSource)" ? mainSource : include);
+                PropertySection details{L"Project item", {{L"Type", node.name}}};
+                std::ranges::move(ReadProperties(node), std::back_inserter(details.properties));
+                item.file.sections.push_back(std::move(details));
                 item.header = node.ChildText(L"DependentOn");
                 item.formType = node.ChildText(L"FormType");
                 if (const std::wstring order(node.ChildText(L"BuildOrder")); !order.empty()) {
@@ -250,26 +315,45 @@ Project LoadProject(const fs::path& file)
     project.name = file.stem().wstring() + TargetExtension(appType, projectType);
     project.files = BuildFiles(directory, std::move(items));
 
+    project.sections.push_back(
+        {L"File", {{L"Name", file.filename().wstring()}, {L"Path", file.wstring()}, {L"Target", project.name}}});
+    project.sections.push_back(std::move(general));
+
+    std::vector<std::wstring> allPlatforms; // the disabled ones too, as they can have settings
+    if (const xml::Node* extensions = root.Child(L"ProjectExtensions")) {
+        if (const xml::Node* borland = extensions->Child(L"BorlandProject")) {
+            if (const xml::Node* platforms = borland->Child(L"Platforms")) {
+                PropertySection enabled{L"Target platforms", {}};
+                for (const xml::Node& platform : platforms->children) {
+                    std::wstring name(platform.Attribute(L"value"));
+                    enabled.properties.push_back({PlatformDisplayName(name), platform.text});
+                    if (EqualNoCase(platform.text, L"True")) {
+                        project.platforms.push_back({name, {}});
+                    }
+                    allPlatforms.push_back(std::move(name));
+                }
+                project.platformSections.push_back(std::move(enabled));
+            }
+        }
+    }
+    for (TargetPlatform& platform : project.platforms) {
+        for (const ConfigurationItem& configuration : configurations) {
+            AddSection(platform.sections,
+                       configuration.name == L"Base" ? std::wstring(L"All configurations") : configuration.name,
+                       settings, configuration.key + L'_' + platform.name);
+        }
+    }
+
     // "Base" is the root that Debug and Release derive from, not a configuration one can build.
-    for (BuildConfiguration& top : ConfigurationsBelow(configurations, L"")) {
+    for (BuildConfiguration& top : ConfigurationsBelow(configurations, L"", settings, allPlatforms)) {
         if (top.name == L"Base") {
+            project.baseSections = std::move(top.sections);
             std::ranges::move(top.children, std::back_inserter(project.configurations));
         } else {
             project.configurations.push_back(std::move(top));
         }
     }
 
-    if (const xml::Node* extensions = root.Child(L"ProjectExtensions")) {
-        if (const xml::Node* borland = extensions->Child(L"BorlandProject")) {
-            if (const xml::Node* platforms = borland->Child(L"Platforms")) {
-                for (const xml::Node& platform : platforms->children) {
-                    if (EqualNoCase(platform.text, L"True")) {
-                        project.platforms.emplace_back(platform.Attribute(L"value"));
-                    }
-                }
-            }
-        }
-    }
     return project;
 }
 
@@ -298,6 +382,8 @@ ProjectGroup LoadProjectGroup(const fs::path& file)
                 project.path = path;
                 project.name = path.filename().wstring();
                 project.error = error.Message();
+                project.sections.push_back(
+                    {L"File", {{L"Name", project.name}, {L"Path", path.wstring()}, {L"Error", project.error}}});
                 group.projects.push_back(std::move(project));
             }
         }
@@ -311,5 +397,17 @@ ProjectGroup LoadProjectGroup(const fs::path& file)
             group.active = static_cast<size_t>(it - group.projects.begin());
         }
     }
+
+    group.sections.push_back({L"File", {{L"Name", file.filename().wstring()}, {L"Path", file.wstring()}}});
+    PropertySection general{L"Project group", {}};
+    for (const xml::Node& properties : root.children) {
+        if (properties.name == L"PropertyGroup") {
+            std::ranges::move(ReadProperties(properties), std::back_inserter(general.properties));
+        }
+    }
+    if (!group.projects.empty()) {
+        general.properties.push_back({L"Active project", group.projects[group.active].name});
+    }
+    group.sections.push_back(std::move(general));
     return group;
 }

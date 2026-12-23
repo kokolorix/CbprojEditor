@@ -7,15 +7,32 @@
 
 /// What a .cbproj or .groupproj contains, as far as the tree shows it.
 
+struct Property {
+    std::wstring name; ///< As in the file, such as "BCC_OptimizeForSpeed".
+    std::wstring value;
+};
+
+struct PropertySection {
+    std::wstring title;
+    std::vector<Property> properties;
+};
+
 struct SourceFile {
     std::wstring name;               ///< File name without directory.
     std::wstring path;               ///< Full path, or the raw text if it contains MSBuild macros.
     std::vector<SourceFile> members; ///< A unit's files: source, form and header.
+    std::vector<PropertySection> sections;
 };
 
 struct BuildConfiguration {
     std::wstring name; ///< Such as "Release".
     std::vector<BuildConfiguration> children;
+    std::vector<PropertySection> sections; ///< What this configuration sets itself, by platform.
+};
+
+struct TargetPlatform {
+    std::wstring name;                     ///< MSBuild name, such as "Win64x".
+    std::vector<PropertySection> sections; ///< What is set for this platform only, by configuration.
 };
 
 struct Project {
@@ -25,8 +42,11 @@ struct Project {
     std::wstring activeConfiguration;
     std::wstring activePlatform;         ///< MSBuild name, such as "Win64x".
     std::vector<BuildConfiguration> configurations; ///< Without "Base", which every one derives from.
-    std::vector<std::wstring> platforms; ///< Enabled platforms, by MSBuild name.
+    std::vector<TargetPlatform> platforms; ///< The enabled ones.
     std::vector<SourceFile> files;       ///< In build order.
+    std::vector<PropertySection> sections;
+    std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
+    std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
 };
 
 struct ProjectGroup {
@@ -34,6 +54,7 @@ struct ProjectGroup {
     std::wstring name;
     std::vector<Project> projects;
     size_t active = 0; ///< Index into projects.
+    std::vector<PropertySection> sections;
 };
 
 /// Reads a .cbproj. Throws xml::Error.

@@ -21,8 +21,11 @@ constexpr wchar_t kClassName[] = L"CbprojEditorMainWindow";
 constexpr wchar_t kTitle[]     = L"CbprojEditor";
 constexpr int kToolbarId       = 100;
 constexpr int kTreeId          = 101;
+constexpr int kPropertiesId    = 102;
+constexpr int kValueId         = 103;
 constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
+constexpr int kMinPanelWidth   = 200; // at 96 DPI
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
 // The window class keeps both icons until the process ends.
@@ -119,6 +122,14 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             tree_.OnGetInfoTip(*reinterpret_cast<NMTVGETINFOTIPW*>(lParam));
             return 0;
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
+            properties_.Show(tree_.SelectedSections());
+            return 0;
+        }
+        if (header->hwndFrom == properties_.ListHandle() && header->code == LVN_ITEMCHANGED) {
+            properties_.OnItemChanged(*reinterpret_cast<NMLISTVIEW*>(lParam));
+            return 0;
+        }
         break;
     }
     case WM_PAINT: {
@@ -155,7 +166,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                                 static_cast<int>(dpi_));
             RECT client{};
             GetClientRect(hwnd_, &client);
-            const int limit = MulDiv(client.right, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_)) - kSplitterWidth;
+            const int limit = MulDiv(client.right, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi_)) - kSplitterWidth -
+                              kMinPanelWidth;
             treeWidth_ = std::max(kMinTreeWidth, std::min(treeWidth_, limit));
             Layout();
         }
@@ -179,7 +191,8 @@ bool MainWindow::CreateControls()
     toolbar_ = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
                                WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS, 0, 0, 0, 0,
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
-    if (!toolbar_ || !tree_.Create(hwnd_, kTreeId)) {
+    if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) ||
+        !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
         return false;
     }
 
@@ -225,6 +238,7 @@ void MainWindow::ApplyDpi()
     SendMessageW(tree_.Handle(), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
+    properties_.SetFont(font, dpi_);
 
     if (icons_) {
         ImageList_Destroy(icons_);
@@ -252,6 +266,9 @@ void MainWindow::Layout()
     const RECT splitter = SplitterRect();
     MoveWindow(tree_.Handle(), 0, splitter.top, splitter.left,
                std::max(0L, splitter.bottom - splitter.top), TRUE);
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    properties_.Move({splitter.right, splitter.top, client.right, client.bottom});
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -336,9 +353,10 @@ void MainWindow::CloseFile()
     UpdateState();
 }
 
-/// Title and enabled commands, which depend on whether a file is open.
+/// Title, enabled commands and properties after a file was opened or closed.
 void MainWindow::UpdateState()
 {
+    properties_.Show(tree_.SelectedSections());
     const bool open = !file_.empty();
     const std::wstring title = open ? file_.filename().wstring() + L" - " + kTitle : std::wstring(kTitle);
     SetWindowTextW(hwnd_, title.c_str());

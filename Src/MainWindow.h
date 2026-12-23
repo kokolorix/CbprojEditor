@@ -6,8 +6,9 @@
 #include <filesystem>
 
 #include "ProjectTree.h"
+#include "PropertyPanel.h"
 
-/// The application window: menu, toolbar, project tree and a splitter to its right.
+/// The application window: menu, toolbar, project tree, splitter and properties.
 class MainWindow {
 public:
     MainWindow() = default;
@@ -40,6 +41,7 @@ private:
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
     ProjectTree tree_;
+    PropertyPanel properties_;
     HIMAGELIST icons_ = nullptr;
     HFONT font_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;

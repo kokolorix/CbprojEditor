@@ -42,7 +42,9 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     HACCEL accelerators = LoadAcceleratorsW(hInstance, MAKEINTRESOURCEW(IDR_MAIN));
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg)) {
+        // IsDialogMessageW moves the focus between the panes with the Tab key.
+        if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
+            !IsDialogMessageW(window.Handle(), &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

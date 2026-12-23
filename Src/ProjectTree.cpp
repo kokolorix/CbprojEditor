@@ -66,9 +66,10 @@ bool ProjectTree::Create(HWND parent, int id)
     return true;
 }
 
-HTREEITEM ProjectTree::Add(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip, bool bold)
+HTREEITEM ProjectTree::Add(HTREEITEM parent, const std::wstring& text, Icon icon, std::wstring tip,
+                           const std::vector<PropertySection>& sections, bool bold)
 {
-    tips_.push_back(std::move(tip));
+    nodes_.push_back({std::move(tip), sections});
 
     TVINSERTSTRUCTW insert{};
     insert.hParent             = parent;
@@ -77,7 +78,7 @@ HTREEITEM ProjectTree::Add(HTREEITEM parent, const std::wstring& text, Icon icon
     insert.itemex.pszText      = const_cast<wchar_t*>(text.c_str());
     insert.itemex.iImage       = static_cast<int>(icon);
     insert.itemex.iSelectedImage = static_cast<int>(icon);
-    insert.itemex.lParam       = static_cast<LPARAM>(tips_.size() - 1);
+    insert.itemex.lParam       = static_cast<LPARAM>(nodes_.size() - 1);
     insert.itemex.stateMask    = TVIS_BOLD;
     insert.itemex.state        = bold ? TVIS_BOLD : 0;
     return TreeView_InsertItem(tree_, &insert);
@@ -87,7 +88,7 @@ void ProjectTree::AddConfigurations(HTREEITEM parent, const std::vector<BuildCon
                                     const std::wstring& active)
 {
     for (const BuildConfiguration& configuration : configurations) {
-        const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {},
+        const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {}, configuration.sections,
                                    EqualNoCase(configuration.name, active));
         AddConfigurations(item, configuration.children, active);
     }
@@ -96,7 +97,8 @@ void ProjectTree::AddConfigurations(HTREEITEM parent, const std::vector<BuildCon
 void ProjectTree::AddFile(HTREEITEM parent, const SourceFile& file)
 {
     const HTREEITEM item =
-        Add(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path);
+        Add(parent, file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path,
+            file.sections);
     for (const SourceFile& member : file.members) {
         AddFile(item, member);
     }
@@ -106,21 +108,22 @@ HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool
 {
     if (!project.error.empty()) {
         return Add(parent, project.name, Icon::ProjectError, project.path.wstring() + L"\r\n" + project.error,
-                   active);
+                   project.sections, active);
     }
 
-    const HTREEITEM root = Add(parent, project.name, Icon::Project, project.path.wstring(), active);
+    const HTREEITEM root = Add(parent, project.name, Icon::Project, project.path.wstring(), project.sections, active);
 
     const HTREEITEM configurations =
-        Add(root, WithActive(L"Build Configurations", project.activeConfiguration), Icon::Configurations, {});
+        Add(root, WithActive(L"Build Configurations", project.activeConfiguration), Icon::Configurations, {},
+            project.baseSections);
     AddConfigurations(configurations, project.configurations, project.activeConfiguration);
 
     const HTREEITEM platforms =
         Add(root, WithActive(L"Target Platforms", PlatformDisplayName(project.activePlatform)),
-            Icon::Platforms, {});
-    for (const std::wstring& platform : project.platforms) {
-        Add(platforms, PlatformDisplayName(platform), Icon::Platform, {},
-            EqualNoCase(platform, project.activePlatform));
+            Icon::Platforms, {}, project.platformSections);
+    for (const TargetPlatform& platform : project.platforms) {
+        Add(platforms, PlatformDisplayName(platform.name), Icon::Platform, {}, platform.sections,
+            EqualNoCase(platform.name, project.activePlatform));
     }
 
     for (const SourceFile& file : project.files) {
@@ -133,7 +136,8 @@ void ProjectTree::Show(const ProjectGroup& group)
 {
     const RedrawLock lock(tree_);
     Clear();
-    const HTREEITEM root = Add(TVI_ROOT, group.name, Icon::Group, group.path.wstring());
+    updating_ = true;
+    const HTREEITEM root = Add(TVI_ROOT, group.name, Icon::Group, group.path.wstring(), group.sections);
     HTREEITEM active = root;
     for (size_t i = 0; i < group.projects.size(); ++i) {
         const HTREEITEM item = AddProject(root, group.projects[i], i == group.active);
@@ -144,21 +148,39 @@ void ProjectTree::Show(const ProjectGroup& group)
     TreeView_Expand(tree_, root, TVE_EXPAND);
     TreeView_Expand(tree_, active, TVE_EXPAND);
     TreeView_SelectItem(tree_, active);
+    updating_ = false;
 }
 
 void ProjectTree::Show(const Project& project)
 {
     const RedrawLock lock(tree_);
     Clear();
+    updating_ = true;
     const HTREEITEM root = AddProject(TVI_ROOT, project, true);
     TreeView_Expand(tree_, root, TVE_EXPAND);
     TreeView_SelectItem(tree_, root);
+    updating_ = false;
 }
 
 void ProjectTree::Clear()
 {
+    updating_ = true;
     TreeView_DeleteAllItems(tree_);
-    tips_.clear();
+    nodes_.clear();
+    updating_ = false;
+}
+
+const std::vector<PropertySection>& ProjectTree::SelectedSections() const
+{
+    static const std::vector<PropertySection> none;
+    TVITEMW item{};
+    item.mask  = TVIF_PARAM;
+    item.hItem = TreeView_GetSelection(tree_);
+    if (!item.hItem || !TreeView_GetItem(tree_, &item)) {
+        return none;
+    }
+    const auto index = static_cast<size_t>(item.lParam);
+    return index < nodes_.size() ? nodes_[index].sections : none;
 }
 
 void ProjectTree::ExpandBelow(HTREEITEM first, UINT code)
@@ -181,7 +203,7 @@ void ProjectTree::ExpandAll(bool expand)
 void ProjectTree::OnGetInfoTip(NMTVGETINFOTIPW& tip) const
 {
     const auto index = static_cast<size_t>(tip.lParam);
-    if (index < tips_.size() && tip.cchTextMax > 0) {
-        wcsncpy_s(tip.pszText, static_cast<size_t>(tip.cchTextMax), tips_[index].c_str(), _TRUNCATE);
+    if (index < nodes_.size() && tip.cchTextMax > 0) {
+        wcsncpy_s(tip.pszText, static_cast<size_t>(tip.cchTextMax), nodes_[index].tip.c_str(), _TRUNCATE);
     }
 }
