@@ -24,10 +24,20 @@ struct SourceFile {
     std::vector<PropertySection> sections;
 };
 
+/// An .optset file, whose options a configuration imports before it sets its own.
+struct OptionSet {
+    std::filesystem::path path;
+    std::wstring name;                     ///< File name without directory.
+    std::wstring error;                    ///< Why the file could not be read; empty if it was.
+    std::vector<PropertySection> options;  ///< As a section with an empty title, or the condition as title.
+    std::vector<PropertySection> sections; ///< What the tree node shows.
+};
+
 struct BuildConfiguration {
     std::wstring name; ///< Such as "Release".
     std::vector<BuildConfiguration> children;
     std::vector<PropertySection> sections; ///< What this configuration sets itself, by platform.
+    std::vector<OptionSet> optionSets;
 };
 
 struct TargetPlatform {
@@ -46,6 +56,7 @@ struct Project {
     std::vector<SourceFile> files;       ///< In build order.
     std::vector<PropertySection> sections;
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
+    std::vector<OptionSet> baseOptionSets;
     std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
 };
 

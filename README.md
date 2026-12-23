@@ -8,7 +8,12 @@ Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
 On the right are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. The selected value
-is shown in full below the list.
+is shown in full below the list. Option sets (`.optset`) are nodes below the
+configuration that imports them, and their values are listed there as well.
+
+A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
+copies the value of the selected row, Ctrl+Shift+C all properties of the node
+as JSON.
 Nothing is written yet.
 
 ## Version

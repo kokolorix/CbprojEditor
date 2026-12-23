@@ -128,11 +128,18 @@ std::vector<Property> ReadProperties(const xml::Node& group)
     return properties;
 }
 
-/// The key of a group that holds settings, whose condition is '$(Key)'!=''. The groups that only
-/// switch keys on have a longer condition and yield nothing.
+/// Everything the project sets, by key.
+struct Settings {
+    KeyedProperties properties;
+    std::map<std::wstring, std::vector<OptionSet>> optionSets;
+};
+
+/// The key of a group that holds settings, whose condition is '$(Key)'!='', or of an option set's
+/// import, which adds "And Exists('...')". The groups that only switch keys on have another
+/// condition and yield nothing.
 std::optional<std::wstring> SettingsKey(std::wstring_view condition)
 {
-    static const std::wregex pattern(LR"(\s*'\$\((\w+)\)'\s*!=\s*''\s*)");
+    static const std::wregex pattern(LR"(\s*'\$\((\w+)\)'\s*!=\s*''\s*(?:[Aa][Nn][Dd]\s+Exists\(.*\)\s*)?)");
     std::wcmatch match;
     if (std::regex_match(condition.data(), condition.data() + condition.size(), match, pattern)) {
         return match[1].str();
@@ -140,28 +147,58 @@ std::optional<std::wstring> SettingsKey(std::wstring_view condition)
     return std::nullopt;
 }
 
-void AddSection(std::vector<PropertySection>& sections, std::wstring title, const KeyedProperties& settings,
-                const std::wstring& key)
+/// Adds what is set for the key: first the option sets, then the project's own values, which win.
+void AddSections(std::vector<PropertySection>& sections, const std::wstring& title, const Settings& settings,
+                 const std::wstring& key)
 {
-    const auto it = settings.find(key);
-    if (it != settings.end() && !it->second.empty()) {
-        sections.push_back({std::move(title), it->second});
+    if (const auto it = settings.optionSets.find(key); it != settings.optionSets.end()) {
+        for (const OptionSet& set : it->second) {
+            const std::wstring from = title + L" \u2013 from " + set.name;
+            if (!set.error.empty()) {
+                sections.push_back({from, {{L"Error", set.error}}});
+            }
+            for (const PropertySection& options : set.options) {
+                sections.push_back({options.title.empty() ? from : from + L", if " + options.title,
+                                    options.properties});
+            }
+        }
+    }
+    const auto it = settings.properties.find(key);
+    if (it != settings.properties.end() && !it->second.empty()) {
+        sections.push_back({title, it->second});
     }
 }
 
-std::vector<PropertySection> ConfigurationSections(const std::wstring& key, const KeyedProperties& settings,
+/// The option sets of a configuration, for all platforms and for single ones.
+std::vector<OptionSet> OptionSetsOf(const std::wstring& key, const Settings& settings,
+                                    const std::vector<std::wstring>& platforms)
+{
+    std::vector<OptionSet> result;
+    const auto add = [&](const std::wstring& settingsKey) {
+        if (const auto it = settings.optionSets.find(settingsKey); it != settings.optionSets.end()) {
+            result.insert(result.end(), it->second.begin(), it->second.end());
+        }
+    };
+    add(key);
+    for (const std::wstring& platform : platforms) {
+        add(key + L'_' + platform);
+    }
+    return result;
+}
+
+std::vector<PropertySection> ConfigurationSections(const std::wstring& key, const Settings& settings,
                                                    const std::vector<std::wstring>& platforms)
 {
     std::vector<PropertySection> sections;
-    AddSection(sections, L"All platforms", settings, key);
+    AddSections(sections, L"All platforms", settings, key);
     for (const std::wstring& platform : platforms) {
-        AddSection(sections, PlatformDisplayName(platform), settings, key + L'_' + platform);
+        AddSections(sections, PlatformDisplayName(platform), settings, key + L'_' + platform);
     }
     return sections;
 }
 
 std::vector<BuildConfiguration> ConfigurationsBelow(const std::vector<ConfigurationItem>& items,
-                                                    const std::wstring& parent, const KeyedProperties& settings,
+                                                    const std::wstring& parent, const Settings& settings,
                                                     const std::vector<std::wstring>& platforms, size_t depth = 0)
 {
     std::vector<BuildConfiguration> result;
@@ -171,7 +208,8 @@ std::vector<BuildConfiguration> ConfigurationsBelow(const std::vector<Configurat
     for (const ConfigurationItem& item : items) {
         if (item.parent == parent && item.key != parent) {
             result.push_back({item.name, ConfigurationsBelow(items, item.key, settings, platforms, depth + 1),
-                              ConfigurationSections(item.key, settings, platforms)});
+                              ConfigurationSections(item.key, settings, platforms),
+                              OptionSetsOf(item.key, settings, platforms)});
         }
     }
     return result;
@@ -219,6 +257,31 @@ xml::Node LoadMsBuildFile(const fs::path& file)
         throw xml::Error(L"The file is not an MSBuild project.");
     }
     return root;
+}
+
+/// Never throws xml::Error: a project is worth showing without its option set.
+OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include)
+{
+    const SourceFile file = MakeFile(directory, include);
+    OptionSet set;
+    set.path = file.path;
+    set.name = file.name;
+    set.sections = file.sections;
+    try {
+        for (const xml::Node& group : LoadMsBuildFile(set.path).children) {
+            if (group.name == L"PropertyGroup" && !group.children.empty()) {
+                set.options.push_back({std::wstring(group.Attribute(L"Condition")), ReadProperties(group)});
+            }
+        }
+    } catch (const xml::Error& error) {
+        set.error = error.Message();
+        set.sections.front().properties.push_back({L"Error", set.error});
+    }
+    for (const PropertySection& options : set.options) {
+        set.sections.push_back({options.title.empty() ? L"Options" : L"Options, if " + options.title,
+                                options.properties});
+    }
+    return set;
 }
 
 } // namespace
@@ -270,7 +333,7 @@ Project LoadProject(const fs::path& file)
 
     std::vector<Item> items;
     std::vector<ConfigurationItem> configurations;
-    KeyedProperties settings;
+    Settings settings;
     PropertySection general{L"Project", {}};
     for (const xml::Node& group : root.children) {
         if (group.name == L"PropertyGroup") {
@@ -283,7 +346,14 @@ Project LoadProject(const fs::path& file)
             if (condition.empty()) {
                 std::ranges::move(ReadProperties(group), std::back_inserter(general.properties));
             } else if (const auto key = SettingsKey(condition)) {
-                std::ranges::move(ReadProperties(group), std::back_inserter(settings[*key]));
+                std::ranges::move(ReadProperties(group), std::back_inserter(settings.properties[*key]));
+            }
+        } else if (group.name == L"Import") {
+            const std::wstring_view include = group.Attribute(L"Project");
+            if (EqualNoCase(fs::path(include).extension().wstring(), L".optset")) {
+                // Without a condition of the usual form it applies everywhere, like Base.
+                const std::wstring key = SettingsKey(group.Attribute(L"Condition")).value_or(L"Base");
+                settings.optionSets[key].push_back(LoadOptionSet(directory, include));
             }
         } else if (group.name == L"ItemGroup") {
             for (const xml::Node& node : group.children) {
@@ -338,9 +408,9 @@ Project LoadProject(const fs::path& file)
     }
     for (TargetPlatform& platform : project.platforms) {
         for (const ConfigurationItem& configuration : configurations) {
-            AddSection(platform.sections,
-                       configuration.name == L"Base" ? std::wstring(L"All configurations") : configuration.name,
-                       settings, configuration.key + L'_' + platform.name);
+            AddSections(platform.sections,
+                        configuration.name == L"Base" ? std::wstring(L"All configurations") : configuration.name,
+                        settings, configuration.key + L'_' + platform.name);
         }
     }
 
@@ -348,6 +418,7 @@ Project LoadProject(const fs::path& file)
     for (BuildConfiguration& top : ConfigurationsBelow(configurations, L"", settings, allPlatforms)) {
         if (top.name == L"Base") {
             project.baseSections = std::move(top.sections);
+            project.baseOptionSets = std::move(top.optionSets);
             std::ranges::move(top.children, std::back_inserter(project.configurations));
         } else {
             project.configurations.push_back(std::move(top));

@@ -12,6 +12,7 @@ enum class Icon {
     Configuration,
     Platforms,
     Platform,
+    OptionSet,
     Unit,
     Cpp,
     Header,
@@ -22,6 +23,7 @@ enum class Icon {
     Reload,
     ExpandAll,
     CollapseAll,
+    CopyJson,
     Count
 };
 

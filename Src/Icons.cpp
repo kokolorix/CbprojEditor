@@ -143,6 +143,15 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kInk, 1.5f, 8.0f, 10.5f, 8.0f, 13.5f);
         Line(g, kInk, 1.0f, 4.5f, 13.5f, 11.5f, 13.5f);
         break;
+    case Icon::OptionSet:
+        Page(g);
+        for (const REAL y : {7.0f, 9.5f, 12.0f}) {
+            Line(g, kInk, 0.8f, 5.0f, y, 11.0f, y);
+        }
+        Line(g, kBlue, 1.8f, 9.0f, 6.0f, 9.0f, 8.0f);
+        Line(g, kBlue, 1.8f, 6.5f, 8.5f, 6.5f, 10.5f);
+        Line(g, kBlue, 1.8f, 8.5f, 11.0f, 8.5f, 13.0f);
+        break;
     case Icon::Unit:
         Page(g);
         Line(g, kGreen, 1.0f, 5.5f, 7.5f, 10.5f, 7.5f);
@@ -190,6 +199,9 @@ void Draw(Graphics& g, Icon icon)
         break;
     case Icon::CollapseAll:
         PlusMinus(g, false);
+        break;
+    case Icon::CopyJson:
+        Badge(g, kBlue, L"{ }");
         break;
     case Icon::Count:
         break;

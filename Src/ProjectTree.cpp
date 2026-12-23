@@ -90,7 +90,17 @@ void ProjectTree::AddConfigurations(HTREEITEM parent, const std::vector<BuildCon
     for (const BuildConfiguration& configuration : configurations) {
         const HTREEITEM item = Add(parent, configuration.name, Icon::Configuration, {}, configuration.sections,
                                    EqualNoCase(configuration.name, active));
+        AddOptionSets(item, configuration.optionSets);
         AddConfigurations(item, configuration.children, active);
+    }
+}
+
+void ProjectTree::AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& optionSets)
+{
+    for (const OptionSet& set : optionSets) {
+        const std::wstring path = set.path.wstring();
+        Add(parent, set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
+            set.error.empty() ? path : path + L"\r\n" + set.error, set.sections);
     }
 }
 
@@ -116,6 +126,7 @@ HTREEITEM ProjectTree::AddProject(HTREEITEM parent, const Project& project, bool
     const HTREEITEM configurations =
         Add(root, WithActive(L"Build Configurations", project.activeConfiguration), Icon::Configurations, {},
             project.baseSections);
+    AddOptionSets(configurations, project.baseOptionSets);
     AddConfigurations(configurations, project.configurations, project.activeConfiguration);
 
     const HTREEITEM platforms =

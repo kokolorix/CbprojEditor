@@ -39,6 +39,7 @@ private:
     HTREEITEM AddProject(HTREEITEM parent, const Project& project, bool active);
     void AddConfigurations(HTREEITEM parent, const std::vector<BuildConfiguration>& configurations,
                            const std::wstring& active);
+    void AddOptionSets(HTREEITEM parent, const std::vector<OptionSet>& optionSets);
     void AddFile(HTREEITEM parent, const SourceFile& file);
     void ExpandBelow(HTREEITEM first, UINT code);
 

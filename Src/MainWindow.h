@@ -31,6 +31,7 @@ private:
     void Layout();
     void OnCommand(int id);
     void OpenWithDialog();
+    void ShowPropertyMenu(POINT point);
     void CloseFile();
     void UpdateState();
 

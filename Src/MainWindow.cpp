@@ -126,12 +126,20 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             properties_.Show(tree_.SelectedSections());
             return 0;
         }
-        if (header->hwndFrom == properties_.ListHandle() && header->code == LVN_ITEMCHANGED) {
-            properties_.OnItemChanged(*reinterpret_cast<NMLISTVIEW*>(lParam));
+        if (header->hwndFrom == properties_.ListHandle()) {
+            properties_.OnNotify(*header);
             return 0;
         }
         break;
     }
+    case WM_CTLCOLORSTATIC: // the read-only value below the list; gray would look disabled
+        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+    case WM_CONTEXTMENU:
+        if (reinterpret_cast<HWND>(wParam) == properties_.ListHandle()) {
+            ShowPropertyMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        }
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
@@ -217,6 +225,8 @@ bool MainWindow::CreateControls()
         separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
+        separator,
+        button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
     };
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
 }
@@ -289,6 +299,12 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_EXIT:
         DestroyWindow(hwnd_);
         break;
+    case IDM_EDIT_COPY_VALUE:
+        properties_.CopyValue();
+        break;
+    case IDM_EDIT_COPY_JSON:
+        properties_.CopyAllAsJson();
+        break;
     case IDM_VIEW_EXPAND_ALL:
         tree_.ExpandAll(true);
         break;
@@ -298,6 +314,16 @@ void MainWindow::OnCommand(int id)
     default:
         break;
     }
+}
+
+/// The Edit menu as a context menu of the property list.
+void MainWindow::ShowPropertyMenu(POINT point)
+{
+    if (point.x == -1 && point.y == -1) { // opened with the keyboard
+        point = {Scale(20), Scale(20)};
+        ClientToScreen(properties_.ListHandle(), &point);
+    }
+    TrackPopupMenu(GetSubMenu(GetMenu(hwnd_), 1), TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
 }
 
 void MainWindow::OpenWithDialog()
@@ -360,7 +386,8 @@ void MainWindow::UpdateState()
     const bool open = !file_.empty();
     const std::wstring title = open ? file_.filename().wstring() + L" - " + kTitle : std::wstring(kTitle);
     SetWindowTextW(hwnd_, title.c_str());
-    for (const int id : {IDM_FILE_RELOAD, IDM_FILE_CLOSE, IDM_VIEW_EXPAND_ALL, IDM_VIEW_COLLAPSE_ALL}) {
+    for (const int id : {IDM_FILE_RELOAD, IDM_FILE_CLOSE, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON,
+                         IDM_VIEW_EXPAND_ALL, IDM_VIEW_COLLAPSE_ALL}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (open ? MF_ENABLED : MF_GRAYED));
         SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(open, 0));
     }

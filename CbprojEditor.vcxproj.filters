@@ -18,6 +18,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Hlp\Clipboard.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
+    <ClCompile Include="Hlp\Json.cpp">
+      <Filter>Hlp</Filter>
+    </ClCompile>
     <ClCompile Include="Hlp\Xml.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
@@ -61,6 +67,12 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Hlp\Clipboard.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Hlp\Json.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
     <ClInclude Include="Hlp\Xml.h">
       <Filter>Hlp</Filter>
     </ClInclude>
