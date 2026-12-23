@@ -10,11 +10,16 @@ File → Recent Files has the last ten of them, the latest first, and asks befor
 it clears the list. Files are read in the background; the status bar shows the
 progress of a large group, and Escape cancels it.
 
-A package has the nodes *Contains* and *Requires*. A required `.bpi` that is not
-at the path in the project is looked up in the library folder of C++Builder
-(BDSLIB), below the active platform and configuration, such as `win32\debug`,
-and shown with the path found there. If it is not there either, its properties
-say so.
+Each project has the nodes *Contains* and *Requires*, as C++Builder shows them
+for a package. An application or a DLL requires the packages it is linked with
+(`LinkPackageImports`), or without runtime packages the static libraries. If the
+active configuration and platform have no such list, it is taken from another
+one, and the properties name it.
+
+A required file is looked up in the library path, the output folders and the
+library folder of C++Builder (BDSLIB) for the active platform and configuration,
+and shown with the path found there. If it is in none of them, its properties
+list the folders.
 
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects

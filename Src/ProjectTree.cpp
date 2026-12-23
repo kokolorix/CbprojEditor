@@ -173,12 +173,8 @@ void ProjectTree::Populate(HTREEITEM root)
             EqualNoCase(platform.name, project.activePlatform));
     }
 
-    if (project.package) {
-        AddFiles(AddItem(root, L"Contains", Icon::Folder, {}, nullptr), project.files);
-        AddFiles(AddItem(root, L"Requires", Icon::Folder, {}, nullptr), project.requiredPackages);
-    } else {
-        AddFiles(root, project.files);
-    }
+    AddFiles(AddItem(root, L"Contains", Icon::Folder, {}, nullptr), project.files);
+    AddFiles(AddItem(root, L"Requires", Icon::Folder, {}, nullptr), project.references);
 }
 
 void ProjectTree::OnItemExpanding(const NMTREEVIEWW& change)

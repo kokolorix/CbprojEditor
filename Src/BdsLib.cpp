@@ -12,14 +12,14 @@
 
 namespace fs = std::filesystem;
 
-namespace {
-
 std::wstring EnvironmentVariable(const wchar_t* name)
 {
     std::wstring value(GetEnvironmentVariableW(name, nullptr, 0), L'\0');
     value.resize(value.empty() ? 0 : GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size())));
     return value;
 }
+
+namespace {
 
 /// The root folder of the newest installation that still exists; empty if there is none.
 fs::path InstalledRoot()

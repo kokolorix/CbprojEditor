@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 
 /// The folder with the libraries of C++Builder, which the IDE calls BDSLIB. Below it is a folder for
 /// each platform, with one for each configuration: "win32\debug".
@@ -13,3 +14,6 @@
 ///
 /// Empty if there is none. It is looked up once and can be called from any thread.
 const std::filesystem::path& BdsLibFolder();
+
+/// Empty if it is not set.
+std::wstring EnvironmentVariable(const wchar_t* name);

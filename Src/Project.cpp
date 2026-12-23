@@ -122,45 +122,6 @@ struct ConfigurationItem {
     std::wstring parent;
 };
 
-/// The configuration and those it derives from, the nearest first and without "Base".
-std::vector<std::wstring> WithParents(const std::vector<ConfigurationItem>& items, const std::wstring& name)
-{
-    std::vector<std::wstring> result;
-    auto item = std::ranges::find_if(
-        items, [&name](const ConfigurationItem& other) { return EqualNoCase(other.name, name); });
-    while (item != items.end() && item->name != L"Base" && result.size() < items.size()) { // a cycle ends, too
-        result.push_back(item->name);
-        item = std::ranges::find(items, item->parent, &ConfigurationItem::key);
-    }
-    return result;
-}
-
-/// The project names a .bpi without its folder, and it is rarely next to the project. Looks for it
-/// where C++Builder has its own, in the folder of the platform and the configuration, or of one the
-/// configuration derives from. If it is not there either, the path stays as it is.
-void FindImportLibrary(SourceFile& file, const std::wstring& platform, const std::vector<std::wstring>& configurations)
-{
-    std::error_code error;
-    if (file.path.find(L"$(") != std::wstring::npos || fs::exists(file.path, error)) {
-        return;
-    }
-    std::vector<Property>& properties = file.sections.front().properties; // see MakeFile()
-    if (BdsLibFolder().empty()) {
-        properties.push_back({L"Not found", L"The library folder of C++Builder (BDSLIB) is unknown"});
-        return;
-    }
-    const fs::path folder = BdsLibFolder() / platform;
-    for (const std::wstring& configuration : configurations) {
-        const fs::path path = (folder / configuration / file.name).lexically_normal();
-        if (fs::exists(path, error)) {
-            file.path = path.wstring();
-            std::ranges::find(properties, L"Path", &Property::name)->value = file.path;
-            return;
-        }
-    }
-    properties.push_back({L"Not found", L"Neither here nor below " + folder.wstring()});
-}
-
 /// The property groups by the key in their condition: "Cfg_1" for a configuration on all
 /// platforms, "Cfg_1_Win64x" for it on one platform.
 using KeyedProperties = std::map<std::wstring, std::vector<Property>>;
@@ -191,6 +152,224 @@ std::optional<std::wstring> SettingsKey(std::wstring_view condition)
         return match[1].str();
     }
     return std::nullopt;
+}
+
+/// The configuration and those it derives from, the nearest first, so "Base" is the last.
+std::vector<ConfigurationItem> WithParents(const std::vector<ConfigurationItem>& items, const std::wstring& name)
+{
+    std::vector<ConfigurationItem> result;
+    auto item = std::ranges::find_if(
+        items, [&name](const ConfigurationItem& other) { return EqualNoCase(other.name, name); });
+    while (item != items.end() && result.size() < items.size()) { // a cycle ends, too
+        result.push_back(*item);
+        item = std::ranges::find(items, item->parent, &ConfigurationItem::key);
+    }
+    return result;
+}
+
+struct LessNoCase {
+    bool operator()(const std::wstring& a, const std::wstring& b) const
+    {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    }
+};
+
+/// The values of MSBuild properties for one configuration and platform, by name.
+using Values = std::map<std::wstring, std::wstring, LessNoCase>;
+
+std::wstring ValueOf(const Values& values, const std::wstring& name)
+{
+    const auto it = values.find(name);
+    return it != values.end() ? it->second : std::wstring();
+}
+
+/// Replaces the macros. As in MSBuild an unknown one is an environment variable or empty.
+std::wstring Expand(const std::wstring& text, const Values& values)
+{
+    std::wstring result;
+    size_t position = 0;
+    for (;;) {
+        const size_t begin = text.find(L"$(", position);
+        const size_t end = begin == std::wstring::npos ? begin : text.find(L')', begin);
+        if (end == std::wstring::npos) {
+            return result + text.substr(position);
+        }
+        const std::wstring name = text.substr(begin + 2, end - begin - 2);
+        result += text.substr(position, begin - position);
+        result += values.contains(name) ? ValueOf(values, name) : EnvironmentVariable(name.c_str());
+        position = end + 1;
+    }
+}
+
+void Apply(Values& values, const std::vector<Property>& properties)
+{
+    for (const Property& property : properties) {
+        values.insert_or_assign(property.name, Expand(property.value, values));
+    }
+}
+
+/// What the project and its option sets set, without the defaults of C++Builder. A value can refer to
+/// the one before, as in "Lib;$(ILINK_LibraryPath)".
+Values Evaluate(const std::vector<Property>& general, const Settings& settings,
+                const std::vector<ConfigurationItem>& configurations, const std::wstring& configuration,
+                const std::wstring& platform)
+{
+    Values values;
+    if (const fs::path& lib = BdsLibFolder(); !lib.empty()) {
+        values = {{L"BDS", lib.parent_path().wstring()}, {L"BDSLIB", lib.wstring()}};
+    }
+    Apply(values, general);
+    values.insert_or_assign(L"Config", configuration);
+    values.insert_or_assign(L"Platform", platform);
+    const std::vector<ConfigurationItem> chain = WithParents(configurations, configuration);
+    for (auto item = chain.rbegin(); item != chain.rend(); ++item) {
+        for (const std::wstring& key : {item->key, item->key + L'_' + platform}) {
+            if (const auto sets = settings.optionSets.find(key); sets != settings.optionSets.end()) {
+                for (const OptionSet& set : sets->second) {
+                    for (const PropertySection& options : set.options) {
+                        if (options.title.empty()) {
+                            Apply(values, options.properties);
+                        }
+                    }
+                }
+            }
+            if (const auto own = settings.properties.find(key); own != settings.properties.end()) {
+                Apply(values, own->second);
+            }
+        }
+    }
+    return values;
+}
+
+/// The entries of a list with semicolons.
+std::vector<std::wstring> SplitList(const std::wstring& text)
+{
+    std::vector<std::wstring> result;
+    for (size_t begin = 0; begin < text.size();) {
+        const size_t end = std::min(text.find(L';', begin), text.size());
+        const size_t first = text.find_first_not_of(L" \t\r\n", begin);
+        if (first < end) {
+            result.push_back(text.substr(first, text.find_last_not_of(L" \t\r\n", end - 1) - first + 1));
+        }
+        begin = end + 1;
+    }
+    return result;
+}
+
+bool ContainsNoCase(const std::vector<std::wstring>& list, const std::wstring& text)
+{
+    return std::ranges::any_of(list, [&text](const std::wstring& other) { return EqualNoCase(other, text); });
+}
+
+/// The folders where the linker looks for a library, then those that C++Builder searches by default.
+std::vector<std::wstring> LibraryFolders(const fs::path& directory, const Values& values,
+                                         const std::vector<ConfigurationItem>& chain)
+{
+    std::vector<std::wstring> folders;
+    const auto add = [&](const fs::path& folder) {
+        const std::wstring path = (directory / folder / L"").lexically_normal().parent_path().wstring();
+        if (!ContainsNoCase(folders, path)) {
+            folders.push_back(path);
+        }
+    };
+    for (const wchar_t* name : {L"ILINK_LibraryPath", L"BPILibOutputDir", L"FinalOutputDir"}) {
+        std::ranges::for_each(SplitList(ValueOf(values, name)), add);
+    }
+    if (!BdsLibFolder().empty()) {
+        const fs::path platform = BdsLibFolder() / ValueOf(values, L"Platform");
+        for (const ConfigurationItem& configuration : chain) {
+            if (configuration.name != L"Base") {
+                add(platform / configuration.name);
+            }
+        }
+        add(platform / L"Release");
+        add(platform / L"Release" / L"psdk");
+    }
+    return folders;
+}
+
+/// A project names a library mostly without its folder. If it is in none of the folders, the path
+/// stays as it is, in the folder of the project.
+void FindLibrary(SourceFile& file, const std::vector<std::wstring>& folders)
+{
+    std::error_code error;
+    if (file.path.find(L"$(") != std::wstring::npos || fs::exists(file.path, error)) {
+        return;
+    }
+    std::vector<Property>& properties = file.sections.front().properties; // see MakeFile()
+    std::wstring searched;
+    for (const std::wstring& folder : folders) {
+        const fs::path path = fs::path(folder) / file.name;
+        if (fs::exists(path, error)) {
+            file.path = path.wstring();
+            std::ranges::find(properties, L"Path", &Property::name)->value = file.path;
+            return;
+        }
+        searched += (searched.empty() ? L"" : L"; ") + folder;
+    }
+    properties.push_back({L"Not found in", searched});
+    if (BdsLibFolder().empty()) {
+        properties.push_back({L"Not searched", L"The library folder of C++Builder (BDSLIB) is unknown"});
+    }
+}
+
+/// The libraries that an application or a DLL links: with runtime packages their .bpi files,
+/// otherwise the static libraries. The IDE often keeps the list for one configuration only. If the
+/// active one has none, it is taken from another, or from one for Win32.
+std::vector<SourceFile> LinkedLibraries(const fs::path& directory, const std::vector<Property>& general,
+                                        const Settings& settings, const std::vector<ConfigurationItem>& items,
+                                        const std::wstring& activeConfiguration, const std::wstring& activePlatform)
+{
+    std::vector<std::wstring> configurations{activeConfiguration};
+    for (const ConfigurationItem& item : items) {
+        if (item.name != L"Base" && !ContainsNoCase(configurations, item.name)) {
+            configurations.push_back(item.name);
+        }
+    }
+    std::vector<std::wstring> platforms{activePlatform};
+    if (!EqualNoCase(activePlatform, L"Win32")) {
+        platforms.push_back(L"Win32");
+    }
+    const bool packages = EqualNoCase(
+        ValueOf(Evaluate(general, settings, items, activeConfiguration, activePlatform), L"UsePackages"), L"true");
+
+    std::vector<SourceFile> files;
+    for (const std::wstring& platform : platforms) {
+        for (const std::wstring& configuration : configurations) {
+            const Values values = Evaluate(general, settings, items, configuration, platform);
+            std::vector<std::wstring> names;
+            const auto add = [&](const wchar_t* property, const wchar_t* extension) {
+                for (const std::wstring& entry : SplitList(ValueOf(values, property))) {
+                    const std::wstring name = fs::path(entry).replace_extension(extension).wstring();
+                    if (ContainsNoCase(names, name)) {
+                        continue;
+                    }
+                    names.push_back(name);
+                    SourceFile file = MakeFile(directory, name);
+                    file.sections.push_back({L"Reference", {{L"Property", property},
+                                                            {L"Set for", configuration + L", " +
+                                                                             PlatformDisplayName(platform)}}});
+                    files.push_back(std::move(file));
+                }
+            };
+            if (packages) {
+                add(L"LinkPackageImports", L".bpi");
+                if (!names.empty()) {
+                    // What Win32 links statically is a package on the other platforms.
+                    add(L"LinkPackageStatics", EqualNoCase(platform, activePlatform) ? L".lib" : L".bpi");
+                }
+            } else {
+                add(L"LinkPackageStatics", L".lib");
+                if (names.empty()) {
+                    add(L"LinkPackageImports", L".lib");
+                }
+            }
+            if (!files.empty()) {
+                return files;
+            }
+        }
+    }
+    return files;
 }
 
 /// Adds what is set for the key: first the option sets, then the project's own values, which win.
@@ -486,23 +665,35 @@ Project LoadProject(const fs::path& file)
 
     const std::wstring extension = TargetExtension(appType, projectType);
     project.name = file.stem().wstring() + extension;
-    project.package = extension == L".bpl";
-    const std::vector<std::wstring> active = WithParents(configurations, project.activeConfiguration);
+
     std::vector<Item> contained;
     for (Item& item : items) {
         if (item.type == L"PackageImport") {
-            FindImportLibrary(item.file, project.activePlatform, active);
-            if (project.package) {
-                project.requiredPackages.push_back(std::move(item.file));
-                continue;
-            }
+            project.references.push_back(std::move(item.file));
+        } else {
+            contained.push_back(std::move(item));
         }
-        contained.push_back(std::move(item));
     }
-    SortByName(project.requiredPackages);
     project.files = BuildFiles(directory, std::move(contained));
-    if (project.package) {
-        SortByName(project.files);
+    SortByName(project.files);
+
+    // A project from before there were platforms is for Win32.
+    const std::wstring platform = project.activePlatform.empty() ? L"Win32" : project.activePlatform;
+    // A package names what it requires as items, the others as an option. A static library links nothing.
+    if (extension != L".bpl" && extension != L".lib") {
+        std::ranges::move(LinkedLibraries(directory, general.properties, settings, configurations,
+                                          project.activeConfiguration, platform),
+                          std::back_inserter(project.references));
+    }
+    if (!project.references.empty()) {
+        const std::vector<std::wstring> folders = LibraryFolders(
+            directory,
+            Evaluate(general.properties, settings, configurations, project.activeConfiguration, platform),
+            WithParents(configurations, project.activeConfiguration));
+        for (SourceFile& reference : project.references) {
+            FindLibrary(reference, folders);
+        }
+        SortByName(project.references);
     }
 
     project.sections.push_back(
