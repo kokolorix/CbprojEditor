@@ -42,4 +42,14 @@
       <Filter>Res</Filter>
     </ResourceCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Res\resource.h">
+      <Filter>Res</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Res\CbprojEditor.ico">
+      <Filter>Res</Filter>
+    </Image>
+  </ItemGroup>
 </Project>
