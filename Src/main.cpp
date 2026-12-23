@@ -15,6 +15,8 @@ using std::min;
 
 #include "FileView.h"
 #include "MainWindow.h"
+#include "Settings.h"
+#include "Theme.h"
 #include "resource.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -25,11 +27,13 @@ namespace {
 
 int Run(HINSTANCE hInstance, int nCmdShow)
 {
+    const Settings::View view = Settings::LoadView();
+    Theme::Initialize(view.theme); // the windows and menus take their colors from it
+
     MainWindow window;
-    if (!window.Create(hInstance)) {
+    if (!window.Create(hInstance, view, nCmdShow)) {
         return 1;
     }
-    ShowWindow(window.Handle(), nCmdShow);
 
     // Files on the command line, as from "Open with" in Explorer.
     int argc = 0;

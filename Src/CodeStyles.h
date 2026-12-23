@@ -36,6 +36,15 @@ Language LanguageOf(const std::filesystem::path& file);
 /// Such as "C++".
 const wchar_t* LanguageName(Language language);
 
+/// How a text is shown, independent of its language.
+struct TextOptions {
+    bool wordWrap = false;
+    int tabWidth = 4; ///< In columns, 1 to 8.
+    bool showSpaceTab = false;
+    bool showLineEnds = false;
+    bool showIndentGuides = false;
+};
+
 /// Marks the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
 
@@ -45,3 +54,8 @@ void ConfigureEditor(const Sci& sci, int pointSize);
 
 /// Sets the lexer with its keywords and colors. Nothing of the previous language stays.
 void ApplyLanguage(const Sci& sci, Language language, int pointSize);
+
+void ApplyOptions(const Sci& sci, const TextOptions& options);
+
+/// Only the font and the colors, after a change of the theme. Folded lines stay folded.
+void ApplyStyles(const Sci& sci, Language language, int pointSize);

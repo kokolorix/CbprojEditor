@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <windowsx.h>
+#include <shlwapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -10,10 +11,12 @@
 #include <string>
 #include <utility>
 
+#include "Theme.h"
 #include "resource.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shlwapi.lib")
 
 using Microsoft::WRL::ComPtr;
 
@@ -35,6 +38,8 @@ constexpr int kMinTreeWidth    = 120; // at 96 DPI
 constexpr int kMinFileWidth    = 200; // at 96 DPI
 constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kProgressWidth   = 240; // at 96 DPI
+constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
+constexpr UINT kRecentLength   = 80;  // characters; longer paths lose their middle
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
 // The window class keeps both icons until the process ends.
@@ -57,9 +62,10 @@ MainWindow::~MainWindow()
     }
 }
 
-bool MainWindow::Create(HINSTANCE instance)
+bool MainWindow::Create(HINSTANCE instance, const Settings::View& view, int showCommand)
 {
     instance_ = instance;
+    view_     = view;
 
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
@@ -67,7 +73,6 @@ bool MainWindow::Create(HINSTANCE instance)
     wc.hInstance     = instance;
     wc.hIcon         = LoadAppIcon(instance, SM_CXICON, SM_CYICON);
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     wc.lpszMenuName  = MAKEINTRESOURCEW(IDR_MAIN);
     wc.lpszClassName = kClassName;
     wc.hIconSm       = LoadAppIcon(instance, SM_CXSMICON, SM_CYSMICON);
@@ -75,9 +80,19 @@ bool MainWindow::Create(HINSTANCE instance)
         return false;
     }
 
-    return CreateWindowExW(0, kClassName, kTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
-                           CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, instance,
-                           this) != nullptr;
+    const Settings::Window last = Settings::LoadWindow();
+    const RECT& bounds = last.bounds;
+    const bool known = !IsRectEmpty(&bounds);
+    if (!CreateWindowExW(0, kClassName, kTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                         known ? bounds.left : CW_USEDEFAULT, known ? bounds.top : CW_USEDEFAULT,
+                         known ? bounds.right - bounds.left : CW_USEDEFAULT,
+                         known ? bounds.bottom - bounds.top : CW_USEDEFAULT, nullptr, nullptr, instance, this)) {
+        return false;
+    }
+    // What a shortcut asks for, such as minimized, comes first.
+    const bool normal = showCommand == SW_SHOWNORMAL || showCommand == SW_SHOWDEFAULT;
+    ShowWindow(hwnd_, last.maximized && normal ? SW_SHOWMAXIMIZED : showCommand);
+    return true;
 }
 
 LRESULT CALLBACK MainWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -96,19 +111,28 @@ LRESULT CALLBACK MainWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 
 LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 {
+    if (LRESULT result = 0; Theme::HandleMenuBar(hwnd_, msg, wParam, lParam, result)) {
+        return result;
+    }
     switch (msg) {
     case WM_CREATE:
         if (!CreateControls()) {
             return -1;
         }
         dpi_ = GetDpiForWindow(hwnd_);
+        recentMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 0), kRecentPosition);
         ApplyDpi();
-        ShowProperties(true);
+        ApplyTheme();
+        file_.SetZoom(view_.zoom);
+        ApplyTextOptions();
+        FillRecentMenu(); // the settings page reads the menu, too
+        ShowProperties(view_.properties);
         UpdateState();
         return 0;
     case WM_DPICHANGED: {
         dpi_ = LOWORD(wParam);
         ApplyDpi();
+        UpdateIcons();
         const auto* r = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left,
                      r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -118,7 +142,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED) {
             Layout();
+            settingsPage_.Place();
         }
+        return 0;
+    case WM_MOVE:
+        settingsPage_.Place();
         return 0;
     case kLoadedMessage:
         OnLoaded(wParam);
@@ -134,6 +162,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_COMMAND:
         OnCommand(LOWORD(wParam));
+        settingsPage_.Refresh();
         return 0;
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
@@ -153,6 +182,18 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             file_.OnNotify(*header);
             return 0;
         }
+        if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
+            if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
+                return result;
+            }
+            break;
+        }
+        if (header->hwndFrom == properties_.ListHandle() && header->code == NM_CUSTOMDRAW) {
+            if (LRESULT result = 0; Theme::DrawListView(lParam, result)) {
+                return result;
+            }
+            break;
+        }
         if (header->hwndFrom == properties_.ListHandle()) {
             properties_.OnNotify(*header);
             return 0;
@@ -160,7 +201,25 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         break;
     }
     case WM_CTLCOLORSTATIC: // the read-only value and the message of the file view; gray would look disabled
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        return Theme::ColorText(wParam);
+    case WM_ERASEBKGND: {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        FillRect(reinterpret_cast<HDC>(wParam), &client, Theme::Brush(Theme::Colors().window));
+        return TRUE;
+    }
+    case WM_SETTINGCHANGE: // among others the app mode of Windows and high contrast
+    case WM_SYSCOLORCHANGE:
+        if (Theme::Update()) {
+            ApplyTheme();
+        }
+        break;
+    case WM_INITMENUPOPUP:
+        if (reinterpret_cast<HMENU>(wParam) == recentMenu_) {
+            FillRecentMenu();
+            return 0;
+        }
+        break;
     case WM_CONTEXTMENU:
         if (reinterpret_cast<HWND>(wParam) == properties_.ListHandle()) {
             ShowPropertyMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
@@ -171,7 +230,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
         for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect()}) {
-            FillRect(dc, &splitter, GetSysColorBrush(COLOR_BTNFACE));
+            FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
         }
         EndPaint(hwnd_, &ps);
         return 0;
@@ -202,7 +261,15 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CAPTURECHANGED:
         dragging_ = Splitter::None;
         return 0;
+    case WM_ENDSESSION: // Windows shuts down and sends no WM_CLOSE
+        if (wParam) {
+            SaveView();
+            Settings::SaveWindow(hwnd_);
+        }
+        return 0;
     case WM_CLOSE:
+        SaveView();
+        Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
         ShowWindow(hwnd_, SW_HIDE);
         DestroyWindow(hwnd_);
@@ -220,14 +287,16 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 bool MainWindow::CreateControls()
 {
     toolbar_ = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
-                               WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS, 0, 0, 0, 0,
+                               WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS | CCS_NODIVIDER,
+                               0, 0, 0, 0,
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
     if (!toolbar_ || !tree_.Create(hwnd_, kTreeId) || !file_.Create(hwnd_, kFileId) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
         return false;
     }
-    status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0,
-                              hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
+    status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
+                              WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
+                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
     if (!status_) {
         return false;
     }
@@ -262,39 +331,108 @@ bool MainWindow::CreateControls()
         separator,
         button(Icon::Properties, IDM_VIEW_PROPERTIES, BTNS_CHECK, L"Show properties (F4)"),
         button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
+        separator,
+        button(Icon::Configuration, IDM_FILE_SETTINGS, 0, L"Settings (Ctrl+,)"),
     };
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
 }
 
-/// Font and icons for the current DPI. The controls get the new ones before the old ones go.
+/// Font and sizes for the current DPI. The controls get the new font before the old one goes.
 void MainWindow::ApplyDpi()
 {
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi_);
     HFONT font = CreateFontIndirectW(&metrics.lfMessageFont);
-    HIMAGELIST icons = CreateIcons(Scale(16));
 
     SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
-    SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
     SendMessageW(toolbar_, TB_SETPADDING, 0, MAKELPARAM(Scale(8), Scale(8)));
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0);
 
     SendMessageW(tree_.Handle(), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
     file_.SetFont(font, dpi_);
     properties_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
-    if (icons_) {
-        ImageList_Destroy(icons_);
-    }
     if (font_) {
         DeleteObject(font_);
     }
+    font_ = font;
+}
+
+/// For the current DPI and theme.
+void MainWindow::UpdateIcons()
+{
+    HIMAGELIST icons = CreateIcons(Scale(16), Theme::IsDark());
+    SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
+    TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
+    if (icons_) {
+        ImageList_Destroy(icons_);
+    }
     icons_ = icons;
-    font_  = font;
+}
+
+/// All colors, at the start and after a switch between light and dark.
+void MainWindow::ApplyTheme()
+{
+    Theme::ApplyToWindow(hwnd_);
+    for (const HWND control : {toolbar_, tree_.Handle(), status_, progress_}) {
+        Theme::ApplyToControl(control);
+    }
+    file_.ApplyTheme();
+    properties_.ApplyTheme();
+    UpdateIcons();
+    CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
+                       IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    settingsPage_.Refresh();
+}
+
+void MainWindow::SaveView()
+{
+    view_.theme = Theme::Mode();
+    view_.zoom  = file_.Zoom();
+    Settings::SaveView(view_);
+}
+
+/// To the file view and the menu.
+void MainWindow::ApplyTextOptions()
+{
+    const TextOptions& options = view_.text;
+    file_.SetOptions(options);
+    HMENU menu = GetMenu(hwnd_);
+    for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
+                                 {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
+                                 {IDM_SHOW_LINE_ENDS, options.showLineEnds},
+                                 {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
+        CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+    }
+    CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8, IDM_TAB_SIZE_1 + static_cast<UINT>(options.tabWidth) - 1,
+                       MF_BYCOMMAND);
+}
+
+/// Reads the list each time, since another instance may have changed it.
+void MainWindow::FillRecentMenu()
+{
+    while (DeleteMenu(recentMenu_, 0, MF_BYPOSITION)) {
+    }
+    recent_ = Settings::LoadRecent();
+    for (size_t i = 0; i < recent_.size(); ++i) {
+        wchar_t path[kRecentLength]{};
+        PathCompactPathExW(path, recent_[i].c_str(), kRecentLength, 0);
+        std::wstring text = i < 9 ? std::format(L"&{} ", i + 1) : i == 9 ? L"1&0 " : L"";
+        for (const wchar_t* c = path; *c; ++c) {
+            text.append(*c == L'&' ? 2 : 1, *c); // a single one would underline the next character
+        }
+        AppendMenuW(recentMenu_, MF_STRING, IDM_RECENT_FIRST + i, text.c_str());
+    }
+    if (recent_.empty()) {
+        AppendMenuW(recentMenu_, MF_STRING | MF_GRAYED, 0, L"(empty)");
+        return;
+    }
+    AppendMenuW(recentMenu_, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(recentMenu_, MF_STRING, IDM_RECENT_CLEAR, L"&Clear List");
 }
 
 RECT MainWindow::TreeSplitterRect() const
@@ -305,7 +443,7 @@ RECT MainWindow::TreeSplitterRect() const
     GetWindowRect(toolbar_, &toolbar);
     RECT status{};
     GetWindowRect(status_, &status);
-    const int left = Scale(treeWidth_);
+    const int left = Scale(view_.treeWidth);
     return {left, toolbar.bottom - toolbar.top, left + Scale(kSplitterWidth),
             client.bottom - (status.bottom - status.top)};
 }
@@ -313,7 +451,7 @@ RECT MainWindow::TreeSplitterRect() const
 /// Between the file and the properties; empty while these are hidden.
 RECT MainWindow::PropertiesSplitterRect() const
 {
-    if (!showProperties_) {
+    if (!view_.properties) {
         return {};
     }
     RECT client{};
@@ -323,7 +461,7 @@ RECT MainWindow::PropertiesSplitterRect() const
     // In a narrow window the properties give way to the file, but not completely.
     const int widest = std::max<int>(client.right - tree.right - width - Scale(kMinFileWidth),
                                      Scale(kMinPropertiesWidth));
-    const int left   = std::max<int>(client.right - std::min(Scale(propertiesWidth_), widest) - width, tree.right);
+    const int left   = std::max<int>(client.right - std::min(Scale(view_.propertiesWidth), widest) - width, tree.right);
     return {left, tree.top, left + width, tree.bottom};
 }
 
@@ -350,16 +488,16 @@ void MainWindow::Drag(POINT point)
     if (dragging_ == Splitter::Tree) {
         RECT client{};
         GetClientRect(hwnd_, &client);
-        const int right = showProperties_ ? kSplitterWidth + propertiesWidth_ : 0;
+        const int right = view_.properties ? kSplitterWidth + view_.propertiesWidth : 0;
         const int limit = unscale(client.right) - kSplitterWidth - kMinFileWidth - right;
-        treeWidth_ = std::max(kMinTreeWidth, std::min(unscale(point.x - dragOffset_), limit));
+        view_.treeWidth = std::max(kMinTreeWidth, std::min(unscale(point.x - dragOffset_), limit));
         Layout();
     } else if (dragging_ == Splitter::Properties) {
         RECT client{};
         GetClientRect(hwnd_, &client);
         const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
         const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
-        propertiesWidth_ = std::max(kMinPropertiesWidth, std::min(width, limit));
+        view_.propertiesWidth = std::max(kMinPropertiesWidth, std::min(width, limit));
         Layout();
     }
 }
@@ -374,8 +512,8 @@ void MainWindow::Layout()
     RECT client{};
     GetClientRect(hwnd_, &client);
     const RECT right = PropertiesSplitterRect();
-    file_.Move({splitter.right, splitter.top, showProperties_ ? right.left : client.right, splitter.bottom});
-    if (showProperties_) {
+    file_.Move({splitter.right, splitter.top, view_.properties ? right.left : client.right, splitter.bottom});
+    if (view_.properties) {
         properties_.Move({right.right, splitter.top, client.right, splitter.bottom});
     }
 
@@ -394,7 +532,38 @@ void MainWindow::Layout()
 
 void MainWindow::OnCommand(int id)
 {
+    if (id >= IDM_RECENT_FIRST && static_cast<size_t>(id - IDM_RECENT_FIRST) < recent_.size()) {
+        Open({recent_[static_cast<size_t>(id - IDM_RECENT_FIRST)]});
+        return;
+    }
+    if (id >= IDM_TAB_SIZE_1 && id <= IDM_TAB_SIZE_8) {
+        view_.text.tabWidth = id - IDM_TAB_SIZE_1 + 1;
+        ApplyTextOptions();
+        SaveView();
+        return;
+    }
+    const auto toggle = [this](bool& option) {
+        option = !option;
+        ApplyTextOptions();
+        SaveView();
+    };
     switch (id) {
+    case IDM_FILE_SETTINGS:
+        FillRecentMenu();
+        settingsPage_.Show(hwnd_);
+        break;
+    case IDM_VIEW_WORD_WRAP:
+        toggle(view_.text.wordWrap);
+        break;
+    case IDM_SHOW_SPACE_TAB:
+        toggle(view_.text.showSpaceTab);
+        break;
+    case IDM_SHOW_LINE_ENDS:
+        toggle(view_.text.showLineEnds);
+        break;
+    case IDM_SHOW_INDENT_GUIDES:
+        toggle(view_.text.showIndentGuides);
+        break;
     case IDM_FILE_OPEN:
         Open(AskForFiles(L"Open"));
         break;
@@ -403,7 +572,17 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_FILE_RELOAD:
         if (!open_.files.empty()) {
-            Load(open_);
+            LoadRequest request = open_;
+            request.reload = true;
+            Load(std::move(request));
+        }
+        break;
+    case IDM_RECENT_CLEAR:
+        // Above the settings page, if the command comes from there.
+        if (MessageBoxW(GetLastActivePopup(hwnd_), L"Clear the list of recent files?", kTitle,
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
+            Settings::ClearRecent();
+            FillRecentMenu();
         }
         break;
     case IDM_FILE_CLOSE:
@@ -422,7 +601,15 @@ void MainWindow::OnCommand(int id)
         properties_.CopyAllAsJson();
         break;
     case IDM_VIEW_PROPERTIES:
-        ShowProperties(!showProperties_);
+        ShowProperties(!view_.properties);
+        SaveView();
+        break;
+    case IDM_THEME_SYSTEM:
+    case IDM_THEME_LIGHT:
+    case IDM_THEME_DARK:
+        Theme::SetMode(static_cast<ThemeMode>(id - IDM_THEME_SYSTEM));
+        ApplyTheme();
+        SaveView();
         break;
     case IDM_VIEW_EXPAND_ALL:
         tree_.ExpandAll(true);
@@ -498,6 +685,7 @@ void MainWindow::Add(std::vector<std::filesystem::path> files)
     if (loader_.Running()) { // starting again drops what is being read, so ask for that as well
         request = loader_.Request();
         request.temporary = true;
+        request.reload    = false;
     }
     std::ranges::move(files, std::back_inserter(request.files));
     Load(std::move(request));
@@ -530,7 +718,21 @@ void MainWindow::OnLoaded(WPARAM run)
         const std::wstring what = request.files.size() == 1 ? request.files.front().wstring() : L"the files";
         const std::wstring message = L"Cannot open " + what + L"\n\n" + result->error;
         MessageBoxW(hwnd_, message.c_str(), kTitle, MB_OK | MB_ICONERROR);
+        // Not if only its drive is missing at the moment.
+        std::error_code error;
+        if (request.files.size() == 1 && std::filesystem::exists(request.files.front().root_path(), error) &&
+            !std::filesystem::exists(request.files.front(), error)) {
+            Settings::RemoveRecent(request.files.front());
+        }
         return;
+    }
+    if (!request.reload) {
+        std::vector<std::filesystem::path> files;
+        std::ranges::copy_if(request.files, std::back_inserter(files), [](const std::filesystem::path& file) {
+            std::error_code error;
+            return std::filesystem::exists(file, error);
+        });
+        Settings::AddRecent(files);
     }
 
     size_t known = 0; // projects to add that were there already
@@ -543,6 +745,7 @@ void MainWindow::OnLoaded(WPARAM run)
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         tree_.Show(std::move(result->group));
         open_ = std::move(request);
+        open_.reload = false;
     }
 
     summary_.clear();
@@ -636,7 +839,7 @@ void MainWindow::ShowSelection()
 
 void MainWindow::ShowProperties(bool show)
 {
-    showProperties_ = show;
+    view_.properties = show;
     properties_.SetVisible(show);
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_PROPERTIES, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
     SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(show, 0));

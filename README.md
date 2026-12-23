@@ -6,8 +6,9 @@ File → Open (Ctrl+O) reads a `.cbproj` or a `.groupproj`; a file name on the
 command line does the same. The tree on the left shows the content the way the
 Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
-Files are read in the background; the status bar shows the progress of a large
-group, and Escape cancels it.
+File → Recent Files has the last ten of them, the latest first, and asks before
+it clears the list. Files are read in the background; the status bar shows the
+progress of a large group, and Escape cancels it.
 
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
@@ -33,7 +34,23 @@ imports them, and their values are listed there as well.
 A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
-Nothing is written yet.
+Nothing is written to the projects yet.
+
+View → Theme switches between light and dark; *System Setting* follows the app
+mode of Windows, also while running. It is the default.
+
+File → Settings (Ctrl+,), or the gear in the toolbar, opens a page with all
+options, as in ClipWatch. Each of them is in the View menu as well and is saved
+at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
+tab size and visible spaces, line ends and indent guides. Escape or the back
+button closes the page.
+
+## Settings
+`%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
+the theme, the widths of the panes, whether the properties are shown, the zoom
+and the options of the file view and the recent files. It is a plain INI file and can be edited
+by hand while CbprojEditor is not running; without it everything has its
+default. `Src/Settings.h` lists the keys.
 
 ## Third-party code
 The file view is [Scintilla](https://www.scintilla.org) with the lexers of

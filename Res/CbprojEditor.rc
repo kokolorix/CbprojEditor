@@ -10,8 +10,14 @@ BEGIN
     BEGIN
         MENUITEM "&Open...\tCtrl+O", IDM_FILE_OPEN
         MENUITEM "&Add Projects...\tCtrl+Shift+O", IDM_FILE_ADD
+        POPUP "Recent &Files"
+        BEGIN
+            MENUITEM "&Clear List",  IDM_RECENT_CLEAR // the files are added when it opens
+        END
         MENUITEM "&Reload\tF5",      IDM_FILE_RELOAD
         MENUITEM "&Close",           IDM_FILE_CLOSE
+        MENUITEM SEPARATOR
+        MENUITEM "&Settings...\tCtrl+,", IDM_FILE_SETTINGS
         MENUITEM SEPARATOR
         MENUITEM "E&xit",            IDM_FILE_EXIT
     END
@@ -26,6 +32,32 @@ BEGIN
         MENUITEM "&Collapse All",    IDM_VIEW_COLLAPSE_ALL
         MENUITEM SEPARATOR
         MENUITEM "&Properties\tF4",  IDM_VIEW_PROPERTIES
+        MENUITEM SEPARATOR
+        MENUITEM "&Word Wrap\tAlt+Z", IDM_VIEW_WORD_WRAP
+        POPUP "Tab Si&ze"
+        BEGIN
+            MENUITEM "&1", IDM_TAB_SIZE_1
+            MENUITEM "&2", IDM_TAB_SIZE_1 + 1
+            MENUITEM "&3", IDM_TAB_SIZE_1 + 2
+            MENUITEM "&4", IDM_TAB_SIZE_1 + 3
+            MENUITEM "&5", IDM_TAB_SIZE_1 + 4
+            MENUITEM "&6", IDM_TAB_SIZE_1 + 5
+            MENUITEM "&7", IDM_TAB_SIZE_1 + 6
+            MENUITEM "&8", IDM_TAB_SIZE_8
+        END
+        POPUP "Show &Symbols"
+        BEGIN
+            MENUITEM "&Spaces and Tabs", IDM_SHOW_SPACE_TAB
+            MENUITEM "&Line Ends",       IDM_SHOW_LINE_ENDS
+            MENUITEM "&Indent Guides",   IDM_SHOW_INDENT_GUIDES
+        END
+        MENUITEM SEPARATOR
+        POPUP "&Theme"
+        BEGIN
+            MENUITEM "&System Setting", IDM_THEME_SYSTEM
+            MENUITEM "&Light",          IDM_THEME_LIGHT
+            MENUITEM "&Dark",           IDM_THEME_DARK
+        END
     END
 END
 
@@ -35,6 +67,8 @@ BEGIN
     "O",   IDM_FILE_ADD,       VIRTKEY, CONTROL, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F5, IDM_FILE_RELOAD,    VIRTKEY
+    VK_OEM_COMMA, IDM_FILE_SETTINGS, VIRTKEY, CONTROL
+    "Z",   IDM_VIEW_WORD_WRAP, VIRTKEY, ALT
     "C",   IDM_EDIT_COPY_JSON, VIRTKEY, CONTROL, SHIFT
 END
 

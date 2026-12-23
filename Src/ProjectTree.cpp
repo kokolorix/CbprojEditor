@@ -1,12 +1,8 @@
 #include "ProjectTree.h"
 
-#include <uxtheme.h>
-
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
-
-#pragma comment(lib, "uxtheme.lib")
 
 namespace {
 
@@ -63,7 +59,6 @@ bool ProjectTree::Create(HWND parent, int id)
     if (!tree_) {
         return false;
     }
-    SetWindowTheme(tree_, L"Explorer", nullptr);
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     return true;
 }

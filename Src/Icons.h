@@ -29,6 +29,7 @@ enum class Icon {
     Count
 };
 
-/// Draws all icons at the given size in pixels, so they are sharp at every DPI.
+/// Draws all icons at the given size in pixels, so they are sharp at every DPI, and for a light or
+/// a dark background.
 /// The caller destroys the list. GDI+ must be running.
-HIMAGELIST CreateIcons(int size);
+HIMAGELIST CreateIcons(int size, bool dark);

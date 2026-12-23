@@ -11,6 +11,8 @@
 #include "Loader.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
+#include "Settings.h"
+#include "SettingsPage.h"
 
 /// The application window: menu, toolbar, project tree, file, properties and status bar.
 class MainWindow {
@@ -20,7 +22,8 @@ public:
     MainWindow(const MainWindow&) = delete;
     MainWindow& operator=(const MainWindow&) = delete;
 
-    bool Create(HINSTANCE instance);
+    /// Shows the window as well, where it was the last time.
+    bool Create(HINSTANCE instance, const Settings::View& view, int showCommand);
     HWND Handle() const { return hwnd_; }
 
     /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
@@ -35,6 +38,11 @@ private:
 
     bool CreateControls();
     void ApplyDpi();
+    void ApplyTheme();
+    void UpdateIcons();
+    void SaveView();
+    void ApplyTextOptions();
+    void FillRecentMenu();
     void Layout();
     void OnCommand(int id);
     std::vector<std::filesystem::path> AskForFiles(const wchar_t* title);
@@ -68,9 +76,7 @@ private:
     HFONT font_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
-    int treeWidth_ = 320; ///< At 96 DPI, so it survives a change of monitor.
-    int propertiesWidth_ = 400; ///< Likewise at 96 DPI.
-    bool showProperties_ = true;
+    Settings::View view_; ///< The widths are at 96 DPI, so they survive a change of monitor.
     enum class Splitter { None, Tree, Properties };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
@@ -78,4 +84,7 @@ private:
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     Loader loader_;
+    SettingsPage settingsPage_;
+    HMENU recentMenu_ = nullptr; ///< File > Recent Files.
+    std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
 };

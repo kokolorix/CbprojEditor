@@ -1,0 +1,226 @@
+#include "Settings.h"
+
+#include <shlobj.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <string>
+
+#include "Project.h"
+
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+
+namespace {
+
+constexpr wchar_t kWindow[] = L"Window";
+constexpr wchar_t kView[]   = L"View";
+constexpr wchar_t kRecent[] = L"Recent";
+constexpr int kMinWindowWidth  = 200;
+constexpr int kMinWindowHeight = 150;
+constexpr int kMaxPaneWidth    = 5000;
+
+std::wstring Read(const wchar_t* section, const wchar_t* key)
+{
+    std::wstring value(512, L'\0');
+    for (;;) {
+        const DWORD length = GetPrivateProfileStringW(section, key, L"", value.data(),
+                                                      static_cast<DWORD>(value.size()), Settings::File().c_str());
+        if (length + 1 < value.size() || value.size() > 0xFFFF) {
+            value.resize(length);
+            return value;
+        }
+        value.resize(value.size() * 2);
+    }
+}
+
+int ReadInt(const wchar_t* section, const wchar_t* key, int fallback, int low, int high)
+{
+    const std::wstring text = Read(section, key);
+    wchar_t* end = nullptr;
+    const long value = std::wcstol(text.c_str(), &end, 10);
+    return end == text.c_str() || value < low || value > high ? fallback : static_cast<int>(value);
+}
+
+/// Creates the file as UTF-16. Without its byte order mark, Windows would write ANSI, which cannot
+/// hold every path.
+void Prepare()
+{
+    const std::filesystem::path path = Settings::File();
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        constexpr wchar_t mark = 0xFEFF;
+        DWORD written = 0;
+        WriteFile(file, &mark, sizeof(mark), &written, nullptr);
+        CloseHandle(file);
+    }
+}
+
+void Write(const wchar_t* section, const wchar_t* key, const std::wstring& value)
+{
+    WritePrivateProfileStringW(section, key, value.c_str(), Settings::File().c_str());
+}
+
+void WriteInt(const wchar_t* section, const wchar_t* key, int value)
+{
+    Write(section, key, std::to_wstring(value));
+}
+
+void WriteRecent(const std::vector<std::filesystem::path>& files)
+{
+    Prepare();
+    std::wstring lines;
+    for (size_t i = 0; i < files.size(); ++i) {
+        lines += L"File" + std::to_wstring(i + 1) + L"=" + files[i].native();
+        lines += L'\0';
+    }
+    lines += L'\0';
+    WritePrivateProfileSectionW(kRecent, lines.c_str(), Settings::File().c_str());
+}
+
+void Remove(std::vector<std::filesystem::path>& files, const std::filesystem::path& file)
+{
+    std::erase_if(files, [&file](const std::filesystem::path& present) {
+        return EqualNoCase(present.native(), file.native());
+    });
+}
+
+} // namespace
+
+namespace Settings {
+
+std::filesystem::path File()
+{
+    static const std::filesystem::path file = [] {
+        std::filesystem::path path;
+        PWSTR folder = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &folder))) {
+            path = std::filesystem::path(folder) / L"CbprojEditor" / L"CbprojEditor.ini";
+        }
+        CoTaskMemFree(folder);
+        return path;
+    }();
+    return file;
+}
+
+Window LoadWindow()
+{
+    constexpr int kLimit = 100000;
+    Window window;
+    window.maximized = ReadInt(kWindow, L"Maximized", 0, 0, 1) != 0;
+    const int x      = ReadInt(kWindow, L"X", kLimit, -kLimit, kLimit);
+    const int y      = ReadInt(kWindow, L"Y", kLimit, -kLimit, kLimit);
+    int width        = ReadInt(kWindow, L"Width", 0, kMinWindowWidth, kLimit);
+    int height       = ReadInt(kWindow, L"Height", 0, kMinWindowHeight, kLimit);
+    if (x == kLimit || y == kLimit || width == 0 || height == 0) {
+        return window;
+    }
+
+    window.bounds = {x, y, x + width, y + height};
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromRect(&window.bounds, MONITOR_DEFAULTTONEAREST), &info)) {
+        const RECT& work = info.rcWork;
+        width  = std::min<int>(width, work.right - work.left);
+        height = std::min<int>(height, work.bottom - work.top);
+        const int left = std::clamp<int>(x, work.left, work.right - width);
+        const int top  = std::clamp<int>(y, work.top, work.bottom - height);
+        window.bounds  = {left, top, left + width, top + height};
+    }
+    return window;
+}
+
+void SaveWindow(HWND hwnd)
+{
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(hwnd, &placement)) {
+        return;
+    }
+    // A minimized window counts as what it was before.
+    const bool maximized = IsZoomed(hwnd) || (IsIconic(hwnd) && placement.flags & WPF_RESTORETOMAXIMIZED);
+    // The placement is relative to the work area, the window is created in screen coordinates.
+    RECT bounds = placement.rcNormalPosition;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        OffsetRect(&bounds, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
+    }
+    Prepare();
+    WriteInt(kWindow, L"X", bounds.left);
+    WriteInt(kWindow, L"Y", bounds.top);
+    WriteInt(kWindow, L"Width", bounds.right - bounds.left);
+    WriteInt(kWindow, L"Height", bounds.bottom - bounds.top);
+    WriteInt(kWindow, L"Maximized", maximized);
+}
+
+View LoadView()
+{
+    View view;
+    view.theme           = Theme::ModeFromName(Read(kView, L"Theme"));
+    view.properties      = ReadInt(kView, L"Properties", view.properties, 0, 1) != 0;
+    view.treeWidth       = ReadInt(kView, L"TreeWidth", view.treeWidth, 1, kMaxPaneWidth);
+    view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
+    view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
+    TextOptions& text = view.text;
+    text.wordWrap         = ReadInt(kView, L"WordWrap", text.wordWrap, 0, 1) != 0;
+    text.tabWidth         = ReadInt(kView, L"TabWidth", text.tabWidth, 1, 8);
+    text.showSpaceTab     = ReadInt(kView, L"ShowSpaceTab", text.showSpaceTab, 0, 1) != 0;
+    text.showLineEnds     = ReadInt(kView, L"ShowLineEnds", text.showLineEnds, 0, 1) != 0;
+    text.showIndentGuides = ReadInt(kView, L"ShowIndentGuides", text.showIndentGuides, 0, 1) != 0;
+    return view;
+}
+
+void SaveView(const View& view)
+{
+    Prepare();
+    Write(kView, L"Theme", Theme::ModeName(view.theme));
+    WriteInt(kView, L"Properties", view.properties);
+    WriteInt(kView, L"TreeWidth", view.treeWidth);
+    WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
+    WriteInt(kView, L"Zoom", view.zoom);
+    WriteInt(kView, L"WordWrap", view.text.wordWrap);
+    WriteInt(kView, L"TabWidth", view.text.tabWidth);
+    WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);
+    WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
+    WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
+}
+
+std::vector<std::filesystem::path> LoadRecent()
+{
+    std::vector<std::filesystem::path> files;
+    for (size_t i = 1; i <= kMaxRecent; ++i) {
+        if (std::wstring file = Read(kRecent, (L"File" + std::to_wstring(i)).c_str()); !file.empty()) {
+            files.emplace_back(std::move(file));
+        }
+    }
+    return files;
+}
+
+void AddRecent(const std::vector<std::filesystem::path>& files)
+{
+    std::vector<std::filesystem::path> recent = LoadRecent();
+    for (auto file = files.rbegin(); file != files.rend(); ++file) {
+        Remove(recent, *file);
+        recent.insert(recent.begin(), *file);
+    }
+    recent.resize(std::min(recent.size(), kMaxRecent));
+    WriteRecent(recent);
+}
+
+void RemoveRecent(const std::filesystem::path& file)
+{
+    std::vector<std::filesystem::path> recent = LoadRecent();
+    Remove(recent, file);
+    WriteRecent(recent);
+}
+
+void ClearRecent()
+{
+    WriteRecent({});
+}
+
+} // namespace Settings
