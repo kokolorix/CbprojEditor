@@ -125,8 +125,7 @@ std::wstring CaptionOf(const Component& component)
     return action ? action->Text(L"Caption") : std::wstring();
 }
 
-Layout::Layout(const Model& model, const Pages& pages, const Measure& measure,
-               const std::optional<std::pair<const Component*, RECT>>& moved)
+Layout::Layout(const Model& model, const Pages& pages, const Measure& measure, const std::map<const Component*, RECT>& moved)
     : pages_(&pages), measure_(measure), moved_(moved)
 {
     const Component& root = *model.root;
@@ -139,8 +138,8 @@ Layout::Layout(const Model& model, const Pages& pages, const Measure& measure,
     if (client_.cy <= 0) {
         client_.cy = static_cast<LONG>(root.Integer(L"Height", 240)) - (framed && root.Find(L"Height") ? kFrameHeight : 0);
     }
-    if (moved_ && moved_->first == &root) {
-        client_ = {Width(moved_->second), Height(moved_->second)};
+    if (const auto now = moved_.find(&root); now != moved_.end()) {
+        client_ = {Width(now->second), Height(now->second)};
     }
     client_.cx = std::max(client_.cx, 1L);
     client_.cy = std::max(client_.cy, 1L);
@@ -339,8 +338,9 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
         PlaceToolButtons(parent, client, places);
     } else {
         for (const Component* child : controls) {
-            RECT rect = moved_ && moved_->first == child ? moved_->second : StoredBounds(*child);
-            if (!(moved_ && moved_->first == child)) {
+            const auto now = moved_.find(child);
+            RECT rect = now != moved_.end() ? now->second : StoredBounds(*child);
+            if (now == moved_.end()) {
                 const bool left   = child->Has(L"Anchors", L"akLeft", true);
                 const bool top    = child->Has(L"Anchors", L"akTop", true);
                 const bool right  = child->Has(L"Anchors", L"akRight", false);
@@ -433,8 +433,8 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
         if (ShowsIcon(*child)) {
             const RECT stored = StoredBounds(*child);
             RECT rect{stored.left, stored.top, stored.left + kIconSize, stored.top + kIconSize};
-            if (moved_ && moved_->first == child.get()) {
-                rect = moved_->second;
+            if (const auto now = moved_.find(child.get()); now != moved_.end()) {
+                rect = now->second;
             }
             OffsetRect(&rect, client.left, client.top);
             add(*child, rect, true);

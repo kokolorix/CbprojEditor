@@ -6,10 +6,12 @@
 #include <cmath>
 #include <climits>
 #include <cstdlib>
+#include <map>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "FormEdit.h"
 #include "Project.h"
 #include "Theme.h"
 
@@ -112,13 +114,15 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_RBUTTONDOWN:
         SetFocus(hwnd_);
         if (model_) {
-            owner_->OnViewSelect(*layout_.At(ToForm(point)));
+            if (const form::Component* component = layout_.At(ToForm(point)); !IsSelected(*component)) {
+                owner_->OnViewSelect({component});
+            }
         }
         return 0;
     case WM_CONTEXTMENU: {
         POINT at = point;
         if (at.x == -1 && at.y == -1) { // opened with the keyboard
-            const std::optional<RECT> rect = SelectedRect();
+            const std::optional<RECT> rect = RectOf(First());
             at = rect ? POINT{rect->left, rect->bottom} : POINT{};
             ClientToScreen(hwnd_, &at);
         }
@@ -128,17 +132,15 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_MOUSEMOVE:
-        if (dragging_) {
+        if (dragging_ || container_) {
             OnMouseMove(point);
         }
         return 0;
     case WM_LBUTTONUP:
-        if (dragging_) {
-            Finish(true);
-        }
+        OnButtonUp();
         return 0;
     case WM_CAPTURECHANGED:
-        if (dragging_) {
+        if (dragging_ || container_) {
             Finish(false);
         }
         return 0;
@@ -216,10 +218,10 @@ bool FormView::OnKey(WPARAM key)
         return false;
     }
     if (key == VK_ESCAPE) {
-        if (dragging_ || nudging_) {
+        if (dragging_ || nudging_ || container_) {
             Finish(false);
-        } else if (selected_ && selected_->parent) {
-            owner_->OnViewSelect(*selected_->parent);
+        } else if (First() && First()->parent) {
+            owner_->OnViewSelect({First()->parent});
         }
         return true;
     }
@@ -227,9 +229,13 @@ bool FormView::OnKey(WPARAM key)
         owner_->OnViewEnter();
         return true;
     }
+    if (control && key == 'A') {
+        SelectAll();
+        return true;
+    }
     const int dx = key == VK_LEFT ? -1 : key == VK_RIGHT ? 1 : 0;
     const int dy = key == VK_UP ? -1 : key == VK_DOWN ? 1 : 0;
-    if ((dx == 0 && dy == 0) || dragging_) {
+    if ((dx == 0 && dy == 0) || dragging_ || container_) {
         return false;
     }
     if (control || shift) { // as in C++Builder
@@ -244,11 +250,13 @@ bool FormView::OnKey(WPARAM key)
 
 void FormView::Show(const form::Model& model, bool same)
 {
-    dragging_ = 0;
-    nudging_  = false;
-    moved_.reset();
-    model_    = &model;
-    selected_ = nullptr;
+    dragging_  = 0;
+    nudging_   = false;
+    clicked_   = nullptr;
+    container_ = nullptr;
+    places_.clear();
+    model_ = &model;
+    selected_.clear();
     problem_.clear();
     if (!same) {
         pages_.clear();
@@ -266,12 +274,14 @@ void FormView::ShowProblem(const std::wstring& problem)
 
 void FormView::Clear()
 {
-    dragging_ = 0;
-    nudging_  = false;
-    moved_.reset();
-    model_    = nullptr;
-    selected_ = nullptr;
-    layout_   = {};
+    dragging_  = 0;
+    nudging_   = false;
+    clicked_   = nullptr;
+    container_ = nullptr;
+    places_.clear();
+    model_ = nullptr;
+    selected_.clear();
+    layout_ = {};
     problem_.clear();
     painter_.Reset();
     UpdateScrollBars();
@@ -285,9 +295,11 @@ void FormView::Rebuild()
     }
     const long long pixels = model_->root->Integer(L"PixelsPerInch", USER_DEFAULT_SCREEN_DPI);
     painter_.SetScale(static_cast<double>(dpi_) / static_cast<double>(std::clamp(pixels, 48LL, 960LL)) * zoom_ / 100);
-    std::optional<std::pair<const form::Component*, RECT>> moved;
-    if (moved_ && selected_) {
-        moved.emplace(selected_, *moved_);
+    std::map<const form::Component*, RECT> moved;
+    for (const Place& place : places_) {
+        if (!EqualRect(&place.from, &place.to)) {
+            moved.emplace(place.component, place.to);
+        }
     }
     layout_ = form::Layout(*model_, pages_, [this](const form::Component& component, const std::wstring& text) {
         return painter_.Measure(component, text);
@@ -296,15 +308,16 @@ void FormView::Rebuild()
     Redraw();
 }
 
-void FormView::Select(const form::Component* component)
+void FormView::Select(const form::Components& components)
 {
-    if (component == selected_) {
+    if (components == selected_) {
         return;
     }
     Finish(false); // what was moved is applied before the model of the component exists
-    selected_ = component;
+    const form::Component* before = First();
+    selected_ = components;
     bool turned = false;
-    for (const form::Component* page = component; page && page->parent; page = page->parent) {
+    for (const form::Component* page = First(); page && page->parent; page = page->parent) {
         if (page->parent->Is(L"TCustomTabControl") && layout_.ActivePage(*page->parent) != page && page->Is(L"TTabSheet")) {
             pages_[form::Model::PathOf(*page->parent)] = page->name;
             turned = true;
@@ -313,10 +326,15 @@ void FormView::Select(const form::Component* component)
     if (turned) {
         Rebuild();
     }
-    if (component) {
-        Reveal(*component);
+    if (First() && First() != before) {
+        Reveal(*First());
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+bool FormView::IsSelected(const form::Component& component) const
+{
+    return std::ranges::find(selected_, &component) != selected_.end();
 }
 
 std::optional<RECT> FormView::BoundsOf(const form::Component& component) const
@@ -446,10 +464,10 @@ void FormView::ScrollTo(int x, int y)
 
 void FormView::Reveal(const form::Component& component)
 {
-    if (&component != selected_ || !component.parent) {
+    if (!component.parent) {
         return;
     }
-    const std::optional<RECT> rect = SelectedRect();
+    const std::optional<RECT> rect = RectOf(&component);
     if (!rect) {
         return;
     }
@@ -528,16 +546,16 @@ void FormView::Paint(HDC dc)
     DeleteDC(memory);
 }
 
-std::optional<RECT> FormView::SelectedRect() const
+std::optional<RECT> FormView::RectOf(const form::Component* component) const
 {
-    const form::Box* box = model_ && selected_ ? layout_.Find(selected_) : nullptr;
+    const form::Box* box = model_ && component ? layout_.Find(component) : nullptr;
     if (!box) {
         return std::nullopt;
     }
     RECT rect = painter_.Scaled(box->bounds);
     const POINT origin = Origin();
     OffsetRect(&rect, origin.x, origin.y);
-    if (!selected_->parent) { // around the title as well
+    if (!component->parent) { // around the title as well
         const RECT frame = painter_.FrameSize(*model_, layout_);
         rect = {rect.left - frame.left, rect.top - frame.top, rect.right + frame.right, rect.bottom + frame.bottom};
     }
@@ -556,25 +574,34 @@ constexpr int kAllHandles[]{1 | 2, 2, 2 | 4, 4, 4 | 8, 8, 8 | 1, 1}; // clockwis
 
 void FormView::PaintHandles(HDC dc)
 {
-    const std::optional<RECT> rect = SelectedRect();
-    if (!rect) {
-        return;
-    }
-    const int possible = Possible(*selected_);
-    const COLORREF color = GetFocus() == hwnd_ ? RGB(0x00, 0x67, 0xC0) : RGB(0x70, 0x70, 0x70);
-    RECT frame = *rect;
-    InflateRect(&frame, 1, 1);
-    FrameRect(dc, &frame, Theme::Brush(color));
-    if (const form::Box* box = layout_.Find(selected_); box->icon) {
+    const COLORREF gray = RGB(0x70, 0x70, 0x70);
+    // The first one last, over the others.
+    for (size_t i = selected_.size(); i-- > 0;) {
+        const std::optional<RECT> rect = RectOf(selected_[i]);
+        if (!rect) {
+            continue;
+        }
+        const COLORREF color = GetFocus() == hwnd_ && i == 0 ? RGB(0x00, 0x67, 0xC0) : gray;
+        RECT frame = *rect;
         InflateRect(&frame, 1, 1);
         FrameRect(dc, &frame, Theme::Brush(color));
-        return;
+        if (layout_.Find(selected_[i])->icon) {
+            InflateRect(&frame, 1, 1);
+            FrameRect(dc, &frame, Theme::Brush(color));
+            continue;
+        }
+        const int possible = selected_.size() == 1 ? Possible(*selected_[i]) : 0; // several only move
+        for (const int edges : kAllHandles) {
+            RECT handle = HandleRect(*rect, edges);
+            const bool active = (possible & edges) == edges;
+            FillRect(dc, &handle, Theme::Brush(active ? RGB(0xFF, 0xFF, 0xFF) : RGB(0xC8, 0xC8, 0xC8)));
+            FrameRect(dc, &handle, Theme::Brush(active || (i == 0 && selected_.size() > 1) ? color : RGB(0x90, 0x90, 0x90)));
+        }
     }
-    for (const int edges : kAllHandles) {
-        RECT handle = HandleRect(*rect, edges);
-        const bool active = (possible & edges) == edges;
-        FillRect(dc, &handle, Theme::Brush(active ? RGB(0xFF, 0xFF, 0xFF) : RGB(0xC8, 0xC8, 0xC8)));
-        FrameRect(dc, &handle, Theme::Brush(active ? color : RGB(0x90, 0x90, 0x90)));
+    if (container_ && started_) {
+        const RECT frame{std::min(start_.x, corner_.x), std::min(start_.y, corner_.y), std::max(start_.x, corner_.x) + 1,
+                         std::max(start_.y, corner_.y) + 1};
+        FrameRect(dc, &frame, Theme::Brush(RGB(0x00, 0x67, 0xC0)));
     }
 }
 
@@ -615,12 +642,11 @@ int FormView::Possible(const form::Component& component) const
 
 int FormView::HandleAt(POINT point) const
 {
-    const std::optional<RECT> rect = SelectedRect();
-    const form::Box* box = rect ? layout_.Find(selected_) : nullptr;
-    if (!box || box->icon) {
+    const std::optional<RECT> rect = selected_.size() == 1 ? RectOf(First()) : std::nullopt;
+    if (!rect || layout_.Find(First())->icon) {
         return 0;
     }
-    const int possible = Possible(*selected_);
+    const int possible = Possible(*First());
     for (const int edges : {1 | 2, 2 | 4, 4 | 8, 8 | 1, 2, 4, 8, 1}) { // the corners first
         RECT handle = HandleRect(*rect, edges);
         InflateRect(&handle, Scale(1), Scale(1));
@@ -637,29 +663,75 @@ void FormView::OnButtonDown(POINT point)
         return;
     }
     Finish(nudging_);
-    int edges = HandleAt(point);
-    if (!edges) {
-        const POINT at = ToForm(point);
-        const form::Component* component = layout_.At(at);
-        if (component->Is(L"TCustomTabControl")) {
-            for (const auto& [page, tab] : layout_.Tabs(*component)) {
-                if (PtInRect(&tab, at) && layout_.ActivePage(*component) != page) {
-                    pages_[form::Model::PathOf(*component)] = page->name;
-                    Rebuild();
-                    break;
-                }
+    started_ = false;
+    start_   = point;
+    corner_  = point;
+    if (const int edges = HandleAt(point)) {
+        Start(edges);
+        SetCapture(hwnd_);
+        return;
+    }
+    const POINT at = ToForm(point);
+    const form::Component* component = layout_.At(at);
+    if (component->Is(L"TCustomTabControl")) {
+        for (const auto& [page, tab] : layout_.Tabs(*component)) {
+            if (PtInRect(&tab, at) && layout_.ActivePage(*component) != page) {
+                pages_[form::Model::PathOf(*component)] = page->name;
+                Rebuild();
+                break;
             }
         }
-        owner_->OnViewSelect(*component);
-        edges = selected_ == component && Possible(*component) & kMove ? kMove : 0;
     }
-    if (edges && selected_) {
-        dragging_ = edges;
-        started_  = false;
-        start_    = point;
-        before_   = *BoundsOf(*selected_);
+    if (Down(VK_CONTROL) || !component->parent || !(Possible(*component) & kMove)) { // a frame, unless it is only a click
+        if (!Down(VK_SHIFT)) {
+            owner_->OnViewSelect({component});
+        } else if (component->parent) {
+            Toggle(*component);
+        }
+        container_ = component;
+        SetCapture(hwnd_);
+        return;
+    }
+    if (Down(VK_SHIFT)) {
+        Toggle(*component);
+        return;
+    }
+    if (!IsSelected(*component)) {
+        owner_->OnViewSelect({component});
+    } else if (selected_.size() > 1) {
+        clicked_ = component;
+    }
+    if (IsSelected(*component)) {
+        Start(kMove);
         SetCapture(hwnd_);
     }
+}
+
+/// Adds a component to the selection or takes it out. The form itself is never one of several.
+void FormView::Toggle(const form::Component& component)
+{
+    form::Components components = selected_;
+    std::erase_if(components, [](const form::Component* other) { return !other->parent; });
+    if (std::erase(components, &component) == 0) {
+        components.push_back(&component);
+    }
+    if (components.empty()) {
+        components.push_back(component.parent);
+    }
+    owner_->OnViewSelect(components);
+}
+
+void FormView::Start(int edges)
+{
+    places_.clear();
+    for (const form::Component* component : form::Outermost(*model_, selected_)) {
+        const std::optional<RECT> bounds = BoundsOf(*component);
+        const int possible = bounds ? Possible(*component) : 0;
+        if (edges == kMove ? possible & kMove : possible & ~kMove) {
+            places_.push_back({component, *bounds, *bounds});
+        }
+    }
+    dragging_ = nudging_ ? 0 : edges;
 }
 
 void FormView::OnMouseMove(POINT point)
@@ -671,41 +743,117 @@ void FormView::OnMouseMove(POINT point)
         }
         started_ = true;
     }
+    if (container_) {
+        corner_ = point;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    if (places_.empty()) {
+        return;
+    }
     const int dx = static_cast<int>(std::lround((point.x - start_.x) / painter_.Scale()));
     const int dy = static_cast<int>(std::lround((point.y - start_.y) / painter_.Scale()));
     const bool free = Down(VK_MENU);
     const auto place = [free](LONG from, int way) { return static_cast<LONG>(free ? from + way : Snap(from + way)); };
-    RECT now = before_;
+    std::vector<Place> places = places_;
     if (dragging_ == kMove) {
-        if (dx != 0) { // the other direction stays, even off the grid
-            OffsetRect(&now, place(before_.left, dx) - before_.left, 0);
-        }
-        if (dy != 0) {
-            OffsetRect(&now, 0, place(before_.top, dy) - before_.top);
+        // All go as far as the one under the mouse, so that they keep their distances. A direction in which the
+        // mouse does not move stays, even off the grid.
+        const auto lead = std::ranges::find(places, clicked_ ? clicked_ : First(), &Place::component);
+        const RECT& from = lead != places.end() ? lead->from : places.front().from;
+        const int x = dx != 0 ? place(from.left, dx) - from.left : 0;
+        const int y = dy != 0 ? place(from.top, dy) - from.top : 0;
+        for (Place& other : places) {
+            other.to = other.from;
+            OffsetRect(&other.to, x, y);
         }
     } else {
+        const RECT& before = places.front().from;
+        RECT now = before;
         if (dragging_ & kLeft && dx != 0) {
-            now.left = std::min(place(before_.left, dx), now.right);
+            now.left = std::min(place(before.left, dx), now.right);
         }
         if (dragging_ & kRight && dx != 0) {
-            now.right = std::max(place(before_.right, dx), now.left);
+            now.right = std::max(place(before.right, dx), now.left);
         }
         if (dragging_ & kTop && dy != 0) {
-            now.top = std::min(place(before_.top, dy), now.bottom);
+            now.top = std::min(place(before.top, dy), now.bottom);
         }
         if (dragging_ & kBottom && dy != 0) {
-            now.bottom = std::max(place(before_.bottom, dy), now.top);
+            now.bottom = std::max(place(before.bottom, dy), now.top);
         }
+        places.front().to = now;
     }
-    Preview(now);
+    Preview(places);
 }
 
-void FormView::Preview(const RECT& bounds)
+void FormView::OnButtonUp()
 {
-    if (moved_ && EqualRect(&*moved_, &bounds)) {
+    if (container_) {
+        FinishFrame(true);
+    } else if (dragging_) {
+        const form::Component* clicked = started_ ? nullptr : clicked_;
+        Finish(true);
+        if (clicked) {
+            owner_->OnViewSelect({clicked});
+        }
+    }
+}
+
+void FormView::FinishFrame(bool apply)
+{
+    const form::Component* container = std::exchange(container_, nullptr);
+    if (GetCapture() == hwnd_) {
+        ReleaseCapture();
+    }
+    if (!container || !started_) {
         return;
     }
-    moved_ = bounds;
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (!apply) {
+        return;
+    }
+    const POINT a = ToForm({std::min(start_.x, corner_.x), std::min(start_.y, corner_.y)});
+    const POINT b = ToForm({std::max(start_.x, corner_.x), std::max(start_.y, corner_.y)});
+    const RECT frame{a.x, a.y, b.x + 1, b.y + 1};
+    form::Components found;
+    if (Down(VK_SHIFT)) {
+        found = selected_;
+        std::erase_if(found, [container](const form::Component* other) { return !other->parent || other == container; });
+    }
+    for (const form::Box& box : layout_.Boxes()) {
+        RECT common{};
+        if (box.component->parent == container && IntersectRect(&common, &frame, &box.visible) &&
+            std::ranges::find(found, box.component) == found.end()) {
+            found.push_back(box.component);
+        }
+    }
+    if (!found.empty()) {
+        owner_->OnViewSelect(found);
+    }
+}
+
+/// All in the container of the selection, or in the form.
+void FormView::SelectAll()
+{
+    const form::Component* container = First() && First()->parent ? First()->parent : model_->root.get();
+    form::Components all;
+    for (const form::Box& box : layout_.Boxes()) {
+        if (box.component->parent == container) {
+            all.push_back(box.component);
+        }
+    }
+    if (!all.empty()) {
+        owner_->OnViewSelect(all);
+    }
+}
+
+void FormView::Preview(const std::vector<Place>& places)
+{
+    if (std::ranges::equal(places, places_, [](const Place& a, const Place& b) { return EqualRect(&a.to, &b.to); })) {
+        return;
+    }
+    places_ = places;
     Rebuild();
     UpdateWindow(hwnd_);
     owner_->OnViewStatus();
@@ -714,17 +862,23 @@ void FormView::Preview(const RECT& bounds)
 /// Ends moving, with or without the result.
 void FormView::Finish(bool apply)
 {
+    if (container_) {
+        FinishFrame(false);
+        return;
+    }
     const bool active = dragging_ || nudging_;
     if (std::exchange(dragging_, 0) && GetCapture() == hwnd_) {
         ReleaseCapture();
     }
     nudging_ = false;
-    const std::optional<RECT> now = std::exchange(moved_, std::nullopt);
-    if (!active || !now) {
+    clicked_ = nullptr;
+    std::vector<Place> places = std::exchange(places_, {});
+    std::erase_if(places, [](const Place& place) { return EqualRect(&place.from, &place.to); });
+    if (!active || places.empty()) {
         return;
     }
-    if (apply && selected_ && !EqualRect(&*now, &before_)) {
-        owner_->OnViewPlace(*selected_, before_, *now); // which shows the changed form
+    if (apply) {
+        owner_->OnViewPlace(places); // which shows the changed form
     }
     if (model_) {
         Rebuild();
@@ -734,19 +888,24 @@ void FormView::Finish(bool apply)
 
 void FormView::Nudge(int dx, int dy, bool size, int step)
 {
-    const std::optional<RECT> bounds = selected_ ? BoundsOf(*selected_) : std::nullopt;
-    const int possible = bounds ? Possible(*selected_) : 0;
-    if (!size && !(possible & kMove)) {
+    if (!nudging_ || size != sizing_) {
+        Finish(true);
+        nudging_ = true;
+        sizing_  = size;
+        Start(size ? kRight : kMove);
+    }
+    if (places_.empty()) {
+        nudging_ = false;
         return;
     }
-    if (!nudging_) {
-        before_  = *bounds;
-        nudging_ = true;
-    }
-    RECT now = moved_ ? *moved_ : before_;
-    if (!size) {
-        OffsetRect(&now, dx * step, dy * step);
-    } else { // with an aligned control it is the edge that is free
+    std::vector<Place> places = places_;
+    for (Place& place : places) {
+        RECT& now = place.to;
+        if (!size) {
+            OffsetRect(&now, dx * step, dy * step);
+            continue;
+        }
+        const int possible = Possible(*place.component); // with an aligned control it is the edge that is free
         if (possible & kRight) {
             now.right = std::max(now.right + dx * step, now.left);
         } else if (possible & kLeft) {
@@ -758,14 +917,15 @@ void FormView::Nudge(int dx, int dy, bool size, int step)
             now.top = std::min(now.top - dy * step, now.bottom);
         }
     }
-    Preview(now);
+    Preview(places);
 }
 
 /// The nearest component of the same parent in a direction.
 void FormView::SelectNeighbor(int dx, int dy)
 {
-    const form::Box* from = selected_ ? layout_.Find(selected_) : nullptr;
-    if (!from || !selected_->parent) {
+    const form::Component* first = First();
+    const form::Box* from = first ? layout_.Find(first) : nullptr;
+    if (!from || !first->parent) {
         return;
     }
     const auto middle = [](const RECT& rect) { return POINT{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; };
@@ -773,7 +933,7 @@ void FormView::SelectNeighbor(int dx, int dy)
     const form::Component* best = nullptr;
     long nearest = LONG_MAX;
     for (const form::Box& box : layout_.Boxes()) {
-        if (box.component == selected_ || box.component->parent != selected_->parent) {
+        if (box.component == first || box.component->parent != first->parent) {
             continue;
         }
         const POINT at = middle(box.bounds);
@@ -785,6 +945,6 @@ void FormView::SelectNeighbor(int dx, int dy)
         }
     }
     if (best) {
-        owner_->OnViewSelect(*best);
+        owner_->OnViewSelect({best});
     }
 }

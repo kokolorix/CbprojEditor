@@ -4,6 +4,7 @@
 #include <commctrl.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -88,10 +89,11 @@ private:
     };
 
     static LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
-    void OnViewSelect(const form::Component& component) override;
-    void OnViewPlace(const form::Component& component, const RECT& from, const RECT& to) override;
+    void OnViewSelect(const form::Components& components) override;
+    void OnViewPlace(const std::vector<FormView::Place>& places) override;
     void OnViewEnter() override;
     void OnViewMenu(POINT point) override { ShowMenu(point, false); }
     void OnViewStatus() override { owner_->OnFormStatus(); }
@@ -104,14 +106,25 @@ private:
     void OnGridMessage(const std::wstring& text) override { owner_->OnFormMessage(text); }
 
     void ShowMenu(POINT point, bool property);
-    void Select(form::Selection selection);
+    void Select(form::Selection selection, std::vector<form::Path> others = {});
+    void SelectComponents(const form::Components& components);
+    /// What is selected, the first one in front.
+    form::Components Selected() const;
+    bool Several() const { return !others_.empty(); }
+    /// Ctrl+click or Shift+click in the structure.
+    void ExtendSelection(HTREEITEM item, bool range);
+    const Node* NodeOf(HTREEITEM item) const;
+    LRESULT OnTreeDraw(NMTVCUSTOMDRAW& draw) const;
     void ShowRows();
     void ShowStructure();
     void AppendNodes(const form::Component& component, int depth, std::vector<Node>& nodes) const;
     void AppendItems(const form::Selection& owner, const std::vector<const dfm::Owner*>& layers, int depth,
                      std::vector<Node>& nodes) const;
     void SelectNode();
-    bool Change(const std::vector<form::Assignment>& assignments);
+    /// What the user enters for a row, for each of the selected components with its own row.
+    using MakeAssignments = std::function<std::vector<form::Assignment>(const form::Target& target, const form::Row& row)>;
+    std::vector<form::Change> ForSelected(const form::Row& row, const MakeAssignments& make) const;
+    bool Change(std::vector<form::Change> changes);
     void LayoutPanel();
     RECT SplitterRect() const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
@@ -133,6 +146,7 @@ private:
     std::wstring problem_;
     bool editable_ = false;
     form::Selection selection_;
+    std::vector<form::Path> others_; ///< The other ones of several components.
     std::vector<Node> nodes_;
     std::vector<HTREEITEM> items_; ///< Of the nodes.
     bool updating_ = false;        ///< The tree selects a node by itself.

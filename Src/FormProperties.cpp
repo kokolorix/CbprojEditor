@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <utility>
 
@@ -796,6 +797,45 @@ std::vector<Row> Rows(const Model& model, const Target& target, bool events, con
     return target.component ? Builder(model, target, events, expanded).Build() : std::vector<Row>();
 }
 
+const Row* FindRow(const std::vector<Row>& rows, const Row& like)
+{
+    const auto it = std::ranges::find_if(rows, [&like](const Row& row) {
+        return EqualNoCase(row.path, like.path) && row.element == like.element && row.level == like.level;
+    });
+    return it != rows.end() ? &*it : nullptr;
+}
+
+std::vector<Row> CommonRows(const Model& model, const Components& components, bool events, const std::set<std::wstring>& expanded)
+{
+    std::vector<Row> common;
+    for (size_t i = 0; i < components.size(); ++i) {
+        const std::vector<Row> rows = Rows(model, Resolve(model, {Model::PathOf(*components[i]), {}}), events, expanded);
+        if (i == 0) {
+            common = rows;
+            std::erase_if(common, [](const Row& row) { return row.path == L"Name"; });
+            continue;
+        }
+        std::erase_if(common, [&rows](Row& row) {
+            const Row* other = FindRow(rows, row);
+            if (!other || other->editor != row.editor || other->expandable != row.expandable ||
+                (row.type && other->type ? row.type->name != other->type->name : row.type != other->type)) {
+                return true;
+            }
+            if (other->value != row.value) {
+                row.value.clear();
+                row.color.reset();
+                row.checked = false;
+            }
+            row.own       = row.own || other->own;
+            row.inherited = !row.own && (row.inherited || other->inherited);
+            row.readOnly  = row.readOnly || other->readOnly;
+            std::erase_if(row.choices, [other](const std::wstring& choice) { return !FindName(other->choices, choice); });
+            return false;
+        });
+    }
+    return common;
+}
+
 std::vector<std::wstring> StringsOf(const Target& target, const Row& row)
 {
     std::vector<std::wstring> lines;
@@ -931,11 +971,13 @@ std::vector<Assignment> Reset(const Target& target, const Row& row)
     return result;
 }
 
-std::string Apply(const Model& model, const Selection& selection, const std::vector<Assignment>& assignments)
+namespace {
+
+/// @param text  That of the model, or what other changes have made of it.
+void ApplyOne(const Model& model, std::string& text, const Selection& selection, const std::vector<Assignment>& assignments)
 {
-    std::string text = model.document->file.text;
-    std::unique_ptr<dfm::Object> parsed;
-    const dfm::Object* root = model.document->root.get();
+    std::unique_ptr<dfm::Object> parsed = dfm::Parse(text);
+    const dfm::Object* root = parsed.get();
     const Component* component = model.FindPath(selection.path);
     if (!component) {
         Refuse(L"The component does not exist any more.");
@@ -1029,6 +1071,21 @@ std::string Apply(const Model& model, const Selection& selection, const std::vec
             parsed = dfm::Parse(text); // also a check that it is still a form
             root   = parsed.get();
         }
+    }
+}
+
+} // namespace
+
+std::string Apply(const Model& model, std::vector<Change> changes)
+{
+    // Those without a name are found by their place. So they come first, and the last one of them before the others.
+    std::ranges::stable_sort(changes, std::greater(), [&model](const Change& change) {
+        const Component* component = model.FindPath(change.selection.path);
+        return component && component->name.empty() && component->own ? component->own->span.begin : size_t{0};
+    });
+    std::string text = model.document->file.text;
+    for (const Change& change : changes) {
+        ApplyOne(model, text, change.selection, change.assignments);
     }
     return text;
 }

@@ -4,7 +4,6 @@
 
 #include <functional>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,9 +30,8 @@ public:
     using Measure = std::function<SIZE(const Component& component, const std::wstring& text)>;
 
     Layout() = default;
-    /// @param moved  A component that the mouse is moving, with its bounds in its parent.
-    Layout(const Model& model, const Pages& pages, const Measure& measure,
-           const std::optional<std::pair<const Component*, RECT>>& moved = std::nullopt);
+    /// @param moved  Components that the mouse is moving, with their bounds in their parents.
+    Layout(const Model& model, const Pages& pages, const Measure& measure, const std::map<const Component*, RECT>& moved = {});
 
     /// nullptr if it is not shown, such as a menu item or a control on a page behind.
     const Box* Find(const Component* component) const;
@@ -59,7 +57,7 @@ private:
 
     const Pages* pages_ = nullptr;
     Measure measure_;
-    std::optional<std::pair<const Component*, RECT>> moved_;
+    std::map<const Component*, RECT> moved_;
     std::vector<Box> boxes_;
     std::map<const Component*, size_t> index_;
     SIZE client_{};

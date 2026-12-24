@@ -63,6 +63,7 @@ bool FormDesigner::Create(HWND parent, int viewId, int panelId, Owner& owner)
         return false;
     }
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+    SetWindowSubclass(tree_, TreeProc, 0, reinterpret_cast<DWORD_PTR>(this));
     return grid_.Create(panel_, kGridId, *this) && tabs_.Create(panel_, kTabsId, {L"Properties", L"Events"});
 }
 
@@ -75,6 +76,25 @@ LRESULT CALLBACK FormDesigner::PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     }
     auto* self = reinterpret_cast<FormDesigner*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     return self ? self->HandleMessage(msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/// A tree view has only one selected item. The others are drawn by OnTreeDraw().
+LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self)
+{
+    auto* designer = reinterpret_cast<FormDesigner*>(self);
+    if (msg == WM_LBUTTONDOWN && (wParam & (MK_CONTROL | MK_SHIFT))) {
+        TVHITTESTINFO hit{{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}};
+        TreeView_HitTest(hwnd, &hit);
+        if (hit.hItem && !(hit.flags & TVHT_ONITEMBUTTON)) {
+            SetFocus(hwnd);
+            designer->ExtendSelection(hit.hItem, wParam & MK_SHIFT);
+            return 0;
+        }
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, TreeProc, id);
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
@@ -113,6 +133,19 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 updating_ = false;
             }
             return 0;
+        }
+        if (header->code == NM_CUSTOMDRAW) {
+            return OnTreeDraw(*reinterpret_cast<NMTVCUSTOMDRAW*>(lParam));
+        }
+        if (header->code == NM_CLICK && Several()) { // a click on the first one selects it alone
+            TVHITTESTINFO hit{};
+            GetCursorPos(&hit.pt);
+            ScreenToClient(tree_, &hit.pt);
+            const Node* node = NodeOf(TreeView_HitTest(tree_, &hit));
+            if (node && !(hit.flags & TVHT_ONITEMBUTTON)) {
+                Select(node->selection);
+            }
+            break;
         }
         if (header->code == NM_RETURN) {
             SetFocus(grid_.Handle());
@@ -229,6 +262,14 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     }
     if (!same) {
         selection_ = {};
+        others_.clear();
+    }
+    if (model_) {
+        std::erase_if(others_, [this](const form::Path& path) { return !model_->FindPath(path); });
+        if (!others_.empty() && !model_->FindPath(selection_.path)) {
+            selection_ = {others_.front(), {}};
+            others_.erase(others_.begin());
+        }
     }
     // What does not exist any more gives way to what it was in.
     while (model_ && !form::Resolve(*model_, selection_).component) {
@@ -244,7 +285,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     }
     ShowStructure();
     if (model_) {
-        view_.Select(model_->FindPath(selection_.path));
+        view_.Select(Selected());
     }
     ShowRows();
     SetCursor(previous);
@@ -263,30 +304,58 @@ void FormDesigner::Clear()
     bytes_.clear();
     problem_.clear();
     selection_ = {};
+    others_.clear();
     ShowStructure();
     ShowRows();
 }
 
-void FormDesigner::Select(form::Selection selection)
+void FormDesigner::Select(form::Selection selection, std::vector<form::Path> others)
 {
-    if (!model_ || selection == selection_) {
-        return;
-    }
-    const form::Component* component = model_->FindPath(selection.path);
-    if (!component) {
+    if (!model_ || (selection == selection_ && others == others_) || !model_->FindPath(selection.path)) {
         return;
     }
     selection_ = std::move(selection);
-    view_.Select(component);
+    others_    = std::move(others);
+    view_.Select(Selected());
     SelectNode();
+    InvalidateRect(tree_, nullptr, FALSE);
     ShowRows();
     owner_->OnFormStatus();
+}
+
+void FormDesigner::SelectComponents(const form::Components& components)
+{
+    if (components.empty()) {
+        return;
+    }
+    std::vector<form::Path> others;
+    std::transform(components.begin() + 1, components.end(), std::back_inserter(others),
+                   [](const form::Component* component) { return form::Model::PathOf(*component); });
+    Select({form::Model::PathOf(*components.front()), {}}, std::move(others));
+}
+
+form::Components FormDesigner::Selected() const
+{
+    form::Components components;
+    if (model_) {
+        components.push_back(model_->FindPath(selection_.path));
+        std::ranges::transform(others_, std::back_inserter(components),
+                               [this](const form::Path& path) { return model_->FindPath(path); });
+        std::erase(components, nullptr);
+    }
+    return components;
 }
 
 void FormDesigner::ShowRows()
 {
     if (!model_) {
         grid_.Show({}, {}, false);
+        return;
+    }
+    if (Several()) {
+        const form::Components components = Selected();
+        grid_.Show(std::format(L"{} components", components.size()),
+                   form::CommonRows(*model_, components, tabs_.Active() == 1, expanded_), editable_);
         return;
     }
     const form::Target target = form::Resolve(*model_, selection_);
@@ -414,40 +483,104 @@ void FormDesigner::SelectNode()
     }
 }
 
-// --- What the user does ---
-
-void FormDesigner::OnViewSelect(const form::Component& component)
+const FormDesigner::Node* FormDesigner::NodeOf(HTREEITEM item) const
 {
-    Select({form::Model::PathOf(component), {}});
+    const auto it = item ? std::ranges::find(items_, item) : items_.end();
+    return it != items_.end() ? &nodes_[static_cast<size_t>(it - items_.begin())] : nullptr;
 }
 
-void FormDesigner::OnViewPlace(const form::Component& component, const RECT& from, const RECT& to)
+/// With a range all that is between the first selected one and the item, as far as it is visible.
+void FormDesigner::ExtendSelection(HTREEITEM item, bool range)
 {
-    if (selection_.path != form::Model::PathOf(component)) {
+    const Node* node = NodeOf(item);
+    const auto isComponent = [](const Node& other) {
+        return other.collection.empty() && other.selection.items.empty() && other.depth > 0;
+    };
+    if (!model_ || !node || !isComponent(*node)) {
         return;
     }
-    selection_.items.clear();
-    std::vector<form::Assignment> assignments;
-    // The stored value changes by as much as the shown one, which can differ because of anchors.
-    const auto change = [&](const wchar_t* name, LONG before, LONG after) {
-        if (before != after) {
-            const long long value = component.Integer(name, before) + after - before;
-            assignments.push_back({name, dfm::Text(std::to_string(value))});
+    std::vector<form::Path> paths{selection_.path};
+    paths.insert(paths.end(), others_.begin(), others_.end());
+    std::erase_if(paths, [this](const form::Path& path) { return path == nodes_.front().selection.path; });
+    if (range && !paths.empty()) {
+        paths.resize(1);
+        const auto first = std::ranges::find_if(nodes_, [&](const Node& other) {
+            return isComponent(other) && other.selection.path == paths.front();
+        });
+        auto begin = first - nodes_.begin();
+        auto end   = node - nodes_.data();
+        if (begin > end) {
+            std::swap(begin, end);
         }
-    };
-    if (component.parent) {
-        change(L"Left", from.left, to.left);
-        change(L"Top", from.top, to.top);
-        change(L"Width", from.right - from.left, to.right - to.left);
-        change(L"Height", from.bottom - from.top, to.bottom - to.top);
-    } else {
-        const auto name = [&component](const wchar_t* client, const wchar_t* outer) {
-            return component.Find(client) || (!component.Find(outer) && component.Is(L"TCustomForm")) ? client : outer;
-        };
-        change(name(L"ClientWidth", L"Width"), from.right, to.right);
-        change(name(L"ClientHeight", L"Height"), from.bottom, to.bottom);
+        for (auto i = begin; i <= end; ++i) {
+            const Node& other = nodes_[static_cast<size_t>(i)];
+            RECT place{};
+            if (isComponent(other) && other.selection.path != paths.front() &&
+                TreeView_GetItemRect(tree_, items_[static_cast<size_t>(i)], &place, FALSE)) {
+                paths.push_back(other.selection.path);
+            }
+        }
+    } else if (std::erase(paths, node->selection.path) == 0) {
+        paths.push_back(node->selection.path);
     }
-    Change(assignments);
+    if (paths.empty()) {
+        return;
+    }
+    form::Selection first{paths.front(), {}};
+    paths.erase(paths.begin());
+    Select(std::move(first), std::move(paths));
+}
+
+LRESULT FormDesigner::OnTreeDraw(NMTVCUSTOMDRAW& draw) const
+{
+    if (draw.nmcd.dwDrawStage == CDDS_PREPAINT) {
+        return others_.empty() ? CDRF_DODEFAULT : CDRF_NOTIFYITEMDRAW;
+    }
+    const auto index = static_cast<size_t>(draw.nmcd.lItemlParam);
+    if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT && index < nodes_.size() && nodes_[index].collection.empty() &&
+        nodes_[index].selection.items.empty() && std::ranges::find(others_, nodes_[index].selection.path) != others_.end()) {
+        const Palette& colors = Theme::Colors();
+        draw.clrTextBk = GetFocus() == tree_ ? colors.selection : colors.inactiveSelection;
+        draw.clrText   = colors.text;
+    }
+    return CDRF_DODEFAULT;
+}
+
+// --- What the user does ---
+
+void FormDesigner::OnViewSelect(const form::Components& components)
+{
+    SelectComponents(components);
+}
+
+void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
+{
+    selection_.items.clear();
+    std::vector<form::Change> changes;
+    for (const auto& [component, from, to] : places) {
+        std::vector<form::Assignment> assignments;
+        // The stored value changes by as much as the shown one, which can differ because of anchors.
+        const auto change = [&](const wchar_t* name, LONG before, LONG after) {
+            if (before != after) {
+                const long long value = component->Integer(name, before) + after - before;
+                assignments.push_back({name, dfm::Text(std::to_string(value))});
+            }
+        };
+        if (component->parent) {
+            change(L"Left", from.left, to.left);
+            change(L"Top", from.top, to.top);
+            change(L"Width", from.right - from.left, to.right - to.left);
+            change(L"Height", from.bottom - from.top, to.bottom - to.top);
+        } else {
+            const auto name = [component](const wchar_t* client, const wchar_t* outer) {
+                return component->Find(client) || (!component->Find(outer) && component->Is(L"TCustomForm")) ? client : outer;
+            };
+            change(name(L"ClientWidth", L"Width"), from.right, to.right);
+            change(name(L"ClientHeight", L"Height"), from.bottom, to.bottom);
+        }
+        changes.push_back({{form::Model::PathOf(*component), {}}, std::move(assignments)});
+    }
+    Change(std::move(changes));
 }
 
 void FormDesigner::OnViewEnter()
@@ -463,7 +596,9 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
         return {};
     }
     try {
-        Change(form::Enter(*model_, form::Resolve(*model_, selection_), row, value));
+        Change(ForSelected(row, [&](const form::Target& target, const form::Row& own) {
+            return form::Enter(*model_, target, own, value);
+        }));
     } catch (const xml::Error& error) {
         return error.Message();
     }
@@ -486,7 +621,9 @@ void FormDesigner::OnGridReset(const form::Row& row)
         owner_->OnFormMessage(row.inherited ? L"This value comes from an ancestor." : L"");
         return;
     }
-    Change(form::Reset(form::Resolve(*model_, selection_), row));
+    Change(ForSelected(row, [](const form::Target& target, const form::Row& own) {
+        return own.own ? form::Reset(target, own) : std::vector<form::Assignment>();
+    }));
 }
 
 void FormDesigner::OnGridDialog(const form::Row& row)
@@ -497,21 +634,41 @@ void FormDesigner::OnGridDialog(const form::Row& row)
     const form::Target target = form::Resolve(*model_, selection_);
     const std::vector<std::wstring> before = form::StringsOf(target, row);
     const std::optional<std::vector<std::wstring>> after =
-        EditStrings(GetAncestor(panel_, GA_ROOT), target.component->name + L"." + row.name, before, false);
-    if (after && *after != before) {
-        Change(form::EnterStrings(target, row, *after));
+        EditStrings(GetAncestor(panel_, GA_ROOT), (Several() ? L"" : target.component->name + L".") + row.name, before, false);
+    if (after && (*after != before || Several())) {
+        Change(ForSelected(row, [&after](const form::Target& component, const form::Row& own) {
+            return form::EnterStrings(component, own, *after);
+        }));
     }
 }
 
-/// Changes the text for the selection. Returns false if nothing has changed.
-bool FormDesigner::Change(const std::vector<form::Assignment>& assignments)
+std::vector<form::Change> FormDesigner::ForSelected(const form::Row& row, const MakeAssignments& make) const
 {
-    if (!model_ || !editable_ || assignments.empty()) {
+    if (!Several()) {
+        return {{selection_, make(form::Resolve(*model_, selection_), row)}};
+    }
+    std::vector<form::Change> changes;
+    for (const form::Component* component : Selected()) {
+        form::Selection selection{form::Model::PathOf(*component), {}};
+        const form::Target target = form::Resolve(*model_, selection);
+        const std::vector<form::Row> rows = form::Rows(*model_, target, tabs_.Active() == 1, expanded_);
+        if (const form::Row* own = form::FindRow(rows, row)) {
+            changes.push_back({std::move(selection), make(target, *own)});
+        }
+    }
+    return changes;
+}
+
+/// Changes the text. Returns false if nothing has changed.
+bool FormDesigner::Change(std::vector<form::Change> changes)
+{
+    std::erase_if(changes, [](const form::Change& change) { return change.assignments.empty(); });
+    if (!model_ || !editable_ || changes.empty()) {
         return false;
     }
     std::string after;
     try {
-        after = EncodeTextFile(form::Apply(*model_, selection_, assignments), model_->document->file);
+        after = EncodeTextFile(form::Apply(*model_, std::move(changes)), model_->document->file);
     } catch (const xml::Error& error) {
         MessageBeep(MB_ICONERROR);
         owner_->OnFormMessage(error.Message());
@@ -546,7 +703,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     if (command == kText) {
         owner_->OnShowFormText();
     } else if (command == kParent && component && component->parent) {
-        OnViewSelect(*component->parent);
+        OnViewSelect({component->parent});
     } else if (command == kReset && grid_.Selected()) {
         OnGridReset(form::Row(*grid_.Selected()));
     }
@@ -576,7 +733,7 @@ void FormDesigner::Reveal(size_t offset)
         offset = std::min(model_->document->file.text.find_first_not_of(" \t", offset), model_->document->file.text.size());
     }
     if (const form::Component* component = model_ ? model_->At(offset) : nullptr) {
-        OnViewSelect(*component);
+        OnViewSelect({component});
     }
 }
 
@@ -602,6 +759,9 @@ std::wstring FormDesigner::SelectionText() const
     const form::Component* component = model_ ? model_->FindPath(selection_.path) : nullptr;
     if (!component) {
         return {};
+    }
+    if (Several()) {
+        return std::format(L"{} components", others_.size() + 1);
     }
     std::wstring text = component->name;
     if (const std::optional<RECT> bounds = view_.BoundsOf(*component)) {
