@@ -244,6 +244,27 @@ Member ReadMember(const std::vector<Token>& tokens, size_t first, size_t last)
 }
 
 /// @param masked  See cpp::Masked(). The members refer to it.
+/// Behind a macro that stands for itself, without a semicolon, as in BEGIN_MESSAGE_MAP ... END_MESSAGE_MAP(TForm);
+/// otherwise the same place.
+size_t AfterMacro(const std::vector<Token>& tokens, size_t at)
+{
+    size_t name = at;
+    if (tokens[at].text == "BEGIN_MESSAGE_MAP") {
+        while (name < tokens.size() && tokens[name].text != "END_MESSAGE_MAP") {
+            ++name;
+        }
+    }
+    if (name + 1 >= tokens.size() || tokens[name + 1].text != "(" ||
+        std::ranges::any_of(tokens[name].text, [](char c) { return c >= 'a' && c <= 'z'; })) {
+        return at;
+    }
+    const size_t next = Closing(tokens, name + 1) + 1;
+    if (next >= tokens.size() || (tokens[next].text != "}" && !cpp::IsWord(tokens[next].text.front()))) {
+        return at; // such as a constructor
+    }
+    return next;
+}
+
 Class ReadClass(std::string_view masked, std::string_view className)
 {
     const std::vector<Token> tokens = cpp::Tokens(masked);
@@ -293,6 +314,10 @@ Class ReadClass(std::string_view masked, std::string_view className)
         }
         if (token == ";") {
             ++i;
+            continue;
+        }
+        if (const size_t after = AfterMacro(tokens, i); after != i) {
+            i = after;
             continue;
         }
         // Up to the semicolon, or to the brace of a body.
@@ -678,6 +703,33 @@ std::string AddMethod(const std::string& header, std::string_view className, con
                        line, lineEnd);
 }
 
+/// "\tTBase::Click(Sender);" with the names of the parameters.
+std::string BaseCall(const Handler& handler)
+{
+    if (handler.base.empty()) {
+        return {};
+    }
+    std::string call = (handler.result == "void" ? "\t" : "\treturn ") + handler.base + "::" + handler.name + "(";
+    std::string_view last;
+    bool first = true;
+    const auto add = [&] {
+        if (!last.empty()) {
+            call += (first ? "" : ", ") + std::string(last);
+            first = false;
+        }
+        last = {};
+    };
+    for (const Token& token : cpp::Tokens(handler.parameters)) {
+        if (token.text == ",") {
+            add();
+        } else if (cpp::IsWord(token.text.front())) {
+            last = token.text;
+        }
+    }
+    add();
+    return call + ");";
+}
+
 std::string AddBody(const std::string& source, std::string_view className, const Handler& handler)
 {
     CheckEncoding(source);
@@ -701,7 +753,7 @@ std::string AddBody(const std::string& source, std::string_view className, const
         added += std::string(kSeparator) + lineEnd;
     }
     added += handler.result + " __fastcall " + std::string(className) + "::" + handler.name + "(" + handler.parameters + ")" +
-             lineEnd + "{" + lineEnd + lineEnd + "}" + lineEnd + std::string(kSeparator) + lineEnd;
+             lineEnd + "{" + lineEnd + BaseCall(handler) + lineEnd + "}" + lineEnd + std::string(kSeparator) + lineEnd;
     if (at == source.size()) {
         added += lineEnd;
     }

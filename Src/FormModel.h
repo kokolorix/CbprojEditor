@@ -68,6 +68,7 @@ struct Method {
     std::wstring name;
     std::vector<std::wstring> parameters; ///< Their types in C++, such as "TObject *".
     std::wstring result;
+    std::wstring className; ///< Which has it, the form's own one or an ancestor.
 };
 
 struct Model {

@@ -21,6 +21,7 @@ struct Handler {
     std::string name;
     std::string result;
     std::string parameters;
+    std::string base = {}; ///< The class whose method of this name the new one calls; empty for none.
 };
 
 /// Throws if the class is not there exactly once with a section __published, with the reason.

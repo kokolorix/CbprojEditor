@@ -157,6 +157,7 @@ private:
     void MoveInto(const form::Component& wanted);
     void OpenEvent(const form::Row& row, std::wstring name);
     bool ShowMethod(const Code& code, const std::string& method);
+    void ShowInherited(const form::Method& method);
 
     void Try(const std::function<void()>& command);
     bool Ask(const std::wstring& question) const;

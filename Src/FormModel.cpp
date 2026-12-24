@@ -304,7 +304,10 @@ private:
                 return i == 0 ? L"" : name;
             }
             if (main) {
-                model_.methods.insert(model_.methods.end(), it->methods.begin(), it->methods.end());
+                for (const Method& method : it->methods) {
+                    model_.methods.push_back(method);
+                    model_.methods.back().className = it->name;
+                }
             }
             name = it->base;
         }

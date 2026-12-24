@@ -82,13 +82,12 @@ void AddUses(std::vector<code::FileUses>& files, const std::filesystem::path& pa
     files.back().uses.erase(same.begin(), same.end());
 }
 
-/// The name of a component in a method, with the frames that it is in, as C++Builder forms it. That of the form
-/// is its class.
+/// The name of a component in a method, with the frames that it is in, as C++Builder forms it. All forms have
+/// the same one.
 std::wstring EventOwner(const form::Component& component)
 {
     if (!component.parent) {
-        const std::wstring& name = component.className;
-        return name.size() > 1 && name.front() == L'T' ? name.substr(1) : name;
+        return component.Is(L"TDataModule") ? L"DataModule" : component.Is(L"TCustomFrame") ? L"Frame" : L"Form";
     }
     std::wstring name = component.name;
     for (const form::Component* at = component.parent; at && at->parent; at = at->parent) {
@@ -470,17 +469,54 @@ bool FormDesigner::ShowMethod(const Code& code, const std::string& method)
     return true;
 }
 
+/// Likewise in the unit of an ancestor. Throws xml::Error if that is not possible.
+void FormDesigner::ShowInherited(const form::Method& method)
+{
+    for (const auto& ancestor : model_->ancestors) {
+        if (ancestor->root && EqualNoCase(ancestor->root->className, method.className)) {
+            Code code;
+            code.className = ToUtf8(method.className);
+            code.header    = std::filesystem::path(ancestor->path).replace_extension(L".h");
+            code.source    = std::filesystem::path(ancestor->path).replace_extension(L".cpp");
+            code.hasSource = owner_->OnReadForm(code.source, code.sourceBytes);
+            if (owner_->OnReadForm(code.header, code.headerBytes) && ShowMethod(code, ToUtf8(method.name))) {
+                return;
+            }
+        }
+    }
+    throw xml::Error(L"The unit of " + method.className + L" was not found.");
+}
+
 /// Goes to the method of an event, and makes one if there is none.
 ///
 /// @param name  What the user has typed; empty for the present method or the usual name.
 void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
 {
     const Code code = ReadCode();
+    const auto method = [this](const std::wstring& wanted) {
+        return std::ranges::find_if(model_->methods, [&wanted](const form::Method& m) { return EqualNoCase(m.name, wanted); });
+    };
+    std::string base;
     if (name.empty() && !row.value.empty()) {
-        if (!ShowMethod(code, ToUtf8(row.value))) {
-            throw xml::Error(L"The method \"" + row.value + L"\" is not in this unit. It comes from an ancestor.");
+        if (ShowMethod(code, ToUtf8(row.value))) {
+            return;
         }
-        return;
+        const auto inherited = method(row.value);
+        if (inherited == model_->methods.end()) {
+            throw xml::Error(L"The method \"" + row.value + L"\" is not in the class of the form nor in one of its ancestors.");
+        }
+        const std::wstring question = L"\"" + inherited->name + L"\" is a method of the ancestor " + inherited->className +
+                                      L".\n\nCreate an own one in " + model_->root->className +
+                                      L", which calls it? With No the one of the ancestor is shown.";
+        const int answer = MessageBoxW(GetAncestor(panel_, GA_ROOT), question.c_str(), kTitle, MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer == IDNO) {
+            ShowInherited(*inherited);
+        }
+        if (answer != IDYES) {
+            return;
+        }
+        name = inherited->name;
+        base = ToUtf8(inherited->className);
     }
     if (name.empty()) {
         std::wstring event = row.path;
@@ -495,7 +531,7 @@ void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
     }
     std::string header = code.headerBytes;
     std::string source = code.sourceBytes;
-    const auto known = std::ranges::find_if(model_->methods, [&name](const form::Method& m) { return EqualNoCase(m.name, name); });
+    const auto known = base.empty() ? method(name) : model_->methods.end();
     if (known == model_->methods.end()) {
         const vcl::Signature* signature = row.type ? vcl::FindSignature(row.type->name) : nullptr;
         if (!signature) {
@@ -504,7 +540,7 @@ void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
         if (!code.hasSource) {
             throw xml::Error(L"The source " + code.source.filename().wstring() + L" of the form was not found.");
         }
-        const code::Handler handler{ToUtf8(name), signature->result, signature->parameters};
+        const code::Handler handler{ToUtf8(name), signature->result, signature->parameters, base};
         header = code::AddMethod(header, code.className, handler);
         header = code::AddIncludes(header, code.className, {signature->unit});
         source = code::AddBody(source, code.className, handler);

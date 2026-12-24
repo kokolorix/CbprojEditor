@@ -167,10 +167,12 @@ const std::string& Header(const std::string& root, const std::string& unit)
 /// Windows has for something else.
 std::string Simple(std::string text)
 {
+    text = std::regex_replace(text, std::regex(R"(/\*.*?\*/)"), "");
     text = std::regex_replace(text, std::regex(R"(\bSystem::Word\b)"), "WORD");
     text = std::regex_replace(text, std::regex(R"(\b(?!System::(?:WideChar|LongInt|Byte|NativeInt|NativeUInt|ShortInt|Currency|Variant|TDateTime)\b)(?:[A-Z]\w*::)+(?=\w))"), "");
     text = std::regex_replace(text, std::regex(R"(\s*([*&]+)\s*)"), " $1");
-    return std::regex_replace(text, std::regex(R"(\s+)"), " ");
+    text = std::regex_replace(text, std::regex(R"(\* &)"), "*&");
+    return std::regex_replace(std::regex_replace(text, std::regex(R"(\s+)"), " "), std::regex(R"(^ | $)"), "");
 }
 
 } // namespace
@@ -355,7 +357,23 @@ int wmain(int argc, wchar_t** argv)
             found = true;
             std::string result = Simple(match[1].str());
             result.erase(std::remove(result.begin(), result.end(), ' '), result.end());
-            const std::string parameters = match[2].str() == "void" ? std::string() : Simple(match[2].str());
+            std::string parameters = match[2].str() == "void" ? std::string() : Simple(match[2].str());
+            const std::string rest = match.suffix().str();
+            if (std::regex_search(rest, match, pattern)) { // the other one of #ifndef _WIN64
+                const std::string wide = Simple(match[2].str());
+                std::string common;
+                for (size_t i = 0, k = 0; k < wide.size();) {
+                    if (wide.compare(k, 7, "__int64") == 0 && parameters.compare(i, 7, "__int64") != 0) {
+                        common += "NativeInt";
+                        i += 3; // int
+                        k += 7;
+                    } else {
+                        common += wide[k++];
+                        ++i;
+                    }
+                }
+                parameters = common;
+            }
             fprintf(file, "event %s %s %s (%s)\n", event.first.c_str(), unit.c_str(), result.c_str(), parameters.c_str());
         }
         if (!found) {
