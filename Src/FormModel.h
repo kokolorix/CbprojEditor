@@ -89,6 +89,10 @@ struct Model {
 /// no form.
 Model Load(const std::filesystem::path& path, const std::string& bytes, const FindHeader& find, const ReadBytes& read);
 
+/// Whether the header or one that it includes declares a class.
+bool KnowsClass(const std::filesystem::path& header, const std::wstring& className, const FindHeader& find,
+                const ReadBytes& read);
+
 /// All components below one, itself first.
 void ForEach(const Component& component, const std::function<void(const Component&)>& take);
 

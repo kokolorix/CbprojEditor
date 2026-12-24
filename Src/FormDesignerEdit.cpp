@@ -1,0 +1,563 @@
+// The part of the designer that adds, deletes, renames and moves components and creates event handlers.
+
+#include "FormDesigner.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <set>
+#include <utility>
+
+#include "Clipboard.h"
+#include "Project.h"
+#include "Theme.h"
+
+namespace {
+
+constexpr int kGrid = 8; // in the pixels of the form
+constexpr wchar_t kTitle[] = L"CbprojEditor";
+
+LONG Snap(LONG value)
+{
+    return static_cast<LONG>(std::floor(value / static_cast<double>(kGrid) + 0.5)) * kGrid;
+}
+
+/// A line of source, which can be in UTF-8 or in the code page of the system.
+std::wstring Decode(const std::string& text)
+{
+    for (const auto& [page, flags] : {std::pair<UINT, DWORD>{CP_UTF8, MB_ERR_INVALID_CHARS}, {CP_ACP, 0}}) {
+        const int size = MultiByteToWideChar(page, flags, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        if (size > 0) {
+            std::wstring result(static_cast<size_t>(size), L'\0');
+            MultiByteToWideChar(page, flags, text.data(), static_cast<int>(text.size()), result.data(), size);
+            return result;
+        }
+    }
+    return {};
+}
+
+/// As text for a message, not more than some of them.
+std::wstring Listed(const std::vector<code::FileUses>& files)
+{
+    constexpr size_t kMaxLines  = 14;
+    constexpr size_t kMaxLength = 90;
+    std::wstring text;
+    size_t shown = 0;
+    size_t left  = 0;
+    for (const code::FileUses& file : files) {
+        if (shown >= kMaxLines) {
+            left += file.uses.size();
+            continue;
+        }
+        text += file.path.filename().wstring() + L"\n";
+        for (const code::Use& use : file.uses) {
+            if (shown >= kMaxLines) {
+                ++left;
+                continue;
+            }
+            std::wstring line = Decode(use.text);
+            std::ranges::replace(line, L'\t', L' ');
+            if (line.size() > kMaxLength) {
+                line = line.substr(0, kMaxLength) + L"\u2026";
+            }
+            text += std::format(L"    {}: {}\n", use.line + 1, line);
+            ++shown;
+        }
+    }
+    return text + (left > 0 ? std::format(L"\u2026 and {} more\n", left) : L"");
+}
+
+void AddUses(std::vector<code::FileUses>& files, const std::filesystem::path& path, const std::vector<code::Use>& uses)
+{
+    if (uses.empty()) {
+        return;
+    }
+    if (files.empty() || files.back().path != path) {
+        files.push_back({path, {}});
+    }
+    std::ranges::copy(uses, std::back_inserter(files.back().uses));
+    std::ranges::sort(files.back().uses, {}, &code::Use::line);
+    const auto same = std::ranges::unique(files.back().uses, {}, &code::Use::line);
+    files.back().uses.erase(same.begin(), same.end());
+}
+
+/// The name of a component in a method, with the frames that it is in, as C++Builder forms it. That of the form
+/// is its class.
+std::wstring EventOwner(const form::Component& component)
+{
+    if (!component.parent) {
+        const std::wstring& name = component.className;
+        return name.size() > 1 && name.front() == L'T' ? name.substr(1) : name;
+    }
+    std::wstring name = component.name;
+    for (const form::Component* at = component.parent; at && at->parent; at = at->parent) {
+        const bool frame = std::ranges::any_of(at->layers, [](const dfm::Object* layer) {
+            return layer->kind == dfm::Object::Kind::Inline;
+        });
+        name = frame ? at->name + name : name;
+    }
+    return name;
+}
+
+} // namespace
+
+bool FormDesigner::Ask(const std::wstring& question) const
+{
+    return MessageBoxW(GetAncestor(panel_, GA_ROOT), question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
+/// Runs a command of the user. Why it is not possible gets shown.
+void FormDesigner::Try(const std::function<void()>& command)
+{
+    grid_.FinishEdit();
+    if (!model_) {
+        return;
+    }
+    try {
+        if (!editable_) {
+            throw xml::Error(L"This form cannot be changed.");
+        }
+        command();
+    } catch (const xml::Error& error) {
+        MessageBoxW(GetAncestor(panel_, GA_ROOT), error.Message().c_str(), kTitle, MB_OK | MB_ICONWARNING);
+    }
+}
+
+FormDesigner::Code FormDesigner::ReadCode() const
+{
+    Code code;
+    code.className = ToUtf8(model_->root->className);
+    code.variable  = ToUtf8(model_->root->name);
+    code.header    = std::filesystem::path(path_).replace_extension(L".h");
+    code.source    = std::filesystem::path(path_).replace_extension(L".cpp");
+    if (!owner_->OnReadForm(code.header, code.headerBytes)) {
+        throw xml::Error(L"The header " + code.header.filename().wstring() + L" of the form was not found.");
+    }
+    try {
+        code::Check(code.headerBytes, code.className);
+    } catch (const xml::Error& error) {
+        throw xml::Error(L"The header " + code.header.filename().wstring() + L" cannot be changed. " + error.Message());
+    }
+    code.hasSource = owner_->OnReadForm(code.source, code.sourceBytes);
+    return code;
+}
+
+/// Changes the form together with its header and its source, in one step to undo.
+bool FormDesigner::Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source)
+{
+    std::vector<FormFile> others;
+    if (header != code.headerBytes) {
+        others.push_back({code.header, code.headerBytes, header});
+    }
+    if (code.hasSource && source != code.sourceBytes) {
+        others.push_back({code.source, code.sourceBytes, source});
+    }
+    const std::string after = EncodeTextFile(changed.text, model_->document->file);
+    const form::Selection selection = selection_;
+    const std::vector<form::Path> more = others_;
+    if (!changed.selection.empty()) { // the form comes back changed before OnFormEdit() returns
+        selection_ = {changed.selection.front(), {}};
+        others_.assign(changed.selection.begin() + 1, changed.selection.end());
+    }
+    if ((after == bytes_ && others.empty()) || !owner_->OnFormEdit(path_, std::string(bytes_), after, others)) {
+        selection_ = selection;
+        others_    = more;
+        return false;
+    }
+    return true;
+}
+
+/// The names that a new component cannot have.
+form::Taken FormDesigner::TakenNames(const Code& code, const form::Component* except) const
+{
+    std::set<std::wstring> names;
+    const auto collect = [&names, except](const form::Component& component, const auto& self) -> void {
+        if (&component != except) {
+            names.insert(component.name);
+        }
+        const bool frame = component.parent && std::ranges::any_of(component.layers, [](const dfm::Object* layer) {
+                               return layer->kind == dfm::Object::Kind::Inline;
+                           });
+        for (const auto& child : component.children) {
+            if (!frame) { // which has names of its own
+                self(*child, self);
+            }
+        }
+    };
+    collect(*model_->root, collect);
+    return [names = std::move(names), &code](const std::wstring& name) {
+        return std::ranges::any_of(names, [&name](const std::wstring& other) { return EqualNoCase(other, name); }) ||
+               code::ClassHasWord(code.headerBytes, code.className, ToUtf8(name));
+    };
+}
+
+// --- Adding ---
+
+void FormDesigner::Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place, bool free)
+{
+    const Code code = ReadCode();
+    const form::Component& host = form::HostFor(*model_, wanted, component.className);
+    const RECT area = view_.ClientOf(host).value_or(RECT{0, 0, 100, 100});
+    const SIZE client{area.right - area.left, area.bottom - area.top};
+    RECT bounds{};
+    if (place) {
+        bounds = *place;
+        OffsetRect(&bounds, -area.left, -area.top);
+        if (!free) {
+            bounds = {Snap(bounds.left), Snap(bounds.top), Snap(bounds.right), Snap(bounds.bottom)};
+        }
+    } else { // in the middle, but not over another one that was put there
+        bounds.left = bounds.right  = Snap(std::max(0L, client.cx / 2 - 40));
+        bounds.top  = bounds.bottom = Snap(std::max(0L, client.cy / 2 - 16));
+        while (std::ranges::any_of(host.children, [&bounds](const auto& child) {
+            return child->Integer(L"Left", -1) == bounds.left && child->Integer(L"Top", -1) == bounds.top;
+        })) {
+            OffsetRect(&bounds, kGrid, kGrid);
+        }
+    }
+    const form::Changed changed =
+        form::Create(*model_, component.className, host, bounds, client, TakenNames(code),
+                     [this](const form::Component& parent, const std::wstring& text) { return view_.Measure(parent, text); });
+    std::string header = code::AddFields(code.headerBytes, code.className, changed.added);
+    header = code::AddIncludes(header, code.className, changed.units);
+    Commit(changed, code, header, code.sourceBytes);
+}
+
+void FormDesigner::OnPaletteChoose(const vcl::Creation& component)
+{
+    if (!model_ || !editable_) {
+        palette_.Release();
+        owner_->OnFormMessage(L"This form cannot be changed.");
+        return;
+    }
+    tool_ = &component;
+    view_.SetTool(true);
+    owner_->OnFormMessage(L"Click on the form to add a " + component.className + L", or draw it. Esc cancels.");
+}
+
+void FormDesigner::OnPaletteAdd(const vcl::Creation& component)
+{
+    ReleaseTool();
+    Try([&] { Add(component, *Selected().front(), std::nullopt, false); });
+}
+
+void FormDesigner::OnPaletteLeave()
+{
+    ReleaseTool();
+    SetFocus(view_.Handle());
+}
+
+void FormDesigner::ReleaseTool()
+{
+    if (std::exchange(tool_, nullptr)) {
+        owner_->OnFormMessage(L"");
+    }
+    view_.SetTool(false);
+    palette_.Release();
+}
+
+void FormDesigner::OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep)
+{
+    const vcl::Creation* const tool = tool_;
+    if (!tool) {
+        ReleaseTool();
+        return;
+    }
+    if (!keep) {
+        ReleaseTool();
+    }
+    Try([&] { Add(*tool, wanted, place, free); });
+}
+
+// --- Deleting ---
+
+void FormDesigner::Delete(bool ask)
+{
+    const Code code = ReadCode();
+    const form::Changed changed = form::Delete(*model_, Selected());
+    if (changed.removed.empty() && changed.text == model_->document->file.text) {
+        return;
+    }
+    if (ask) {
+        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        std::vector<code::FileUses> uses;
+        for (const auto& [path, bytes] : {std::pair{&code.source, &code.sourceBytes}, {&code.header, &code.headerBytes}}) {
+            for (const std::string& name : changed.removed) {
+                const code::Uses found = code::FindUses(*bytes, code.className, code.variable, name);
+                AddUses(uses, *path, found.sure);
+            }
+        }
+        std::ranges::move(owner_->OnFindUses(path_, code.className, code.variable, changed.removed), std::back_inserter(uses));
+        SetCursor(previous);
+        const std::wstring what = changed.removed.size() == 1 ? L"\"" + FromUtf8(changed.removed.front()) + L"\""
+                                                              : std::format(L"{} components", changed.removed.size());
+        if (!uses.empty() && !Ask(L"Delete " + what + L"? This is still used in the code, which stays as it is:\n\n" + Listed(uses))) {
+            return;
+        }
+    }
+    Commit(changed, code, code::RemoveFields(code.headerBytes, code.className, changed.removed), code.sourceBytes);
+}
+
+// --- Renaming ---
+
+/// Throws xml::Error if the name is not possible.
+void FormDesigner::Rename(const form::Component& component, const std::wstring& name)
+{
+    if (name == component.name) {
+        return;
+    }
+    if (!form::IsIdentifier(name)) {
+        throw xml::Error(L"\"" + name + L"\" is no name for a component.");
+    }
+    const Code code = ReadCode();
+    if (TakenNames(code, &component)(name)) {
+        throw xml::Error(L"The form already has something else named \"" + name + L"\".");
+    }
+    const form::Changed changed = form::Rename(*model_, component, name);
+    const std::string from = ToUtf8(component.name);
+    const std::string to   = ToUtf8(name);
+    std::string header = code.headerBytes;
+    std::string source = code.sourceBytes;
+    if (!from.empty()) {
+        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        header = code::Rename(header, code.className, code.variable, from, to);
+        source = code::Rename(source, code.className, code.variable, from, to);
+        std::vector<code::FileUses> other;
+        std::vector<code::FileUses> present;
+        for (const auto& [path, bytes] : {std::pair{&code.source, &code.sourceBytes}, {&code.header, &code.headerBytes}}) {
+            AddUses(other, *path, code::FindUses(*bytes, code.className, code.variable, from).unclear);
+            AddUses(present, *path, code::FindWord(*bytes, to));
+        }
+        std::ranges::move(owner_->OnFindUses(path_, code.className, code.variable, {from}), std::back_inserter(other));
+        SetCursor(previous);
+        std::wstring question;
+        if (!other.empty()) {
+            question = L"These places use \"" + component.name + L"\" as well, or something else with this name. They are not "
+                       L"changed:\n\n" + Listed(other) + L"\n";
+        }
+        if (!present.empty()) {
+            question += L"\"" + name + L"\" has another meaning here already:\n\n" + Listed(present) + L"\n";
+        }
+        if (!question.empty() && !Ask(question + L"Rename \"" + component.name + L"\" to \"" + name + L"\"?")) {
+            return;
+        }
+    }
+    Commit(changed, code, header, source);
+}
+
+void FormDesigner::StartRename()
+{
+    if (Several() || !model_) {
+        return;
+    }
+    const form::Component& component = *Selected().front();
+    if (const std::wstring reason = form::WhyFixed(component); !reason.empty()) {
+        owner_->OnFormMessage(component.parent ? reason : L"The form itself cannot be renamed here.");
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    selection_.items.clear();
+    tabs_.SetActive(kPropertiesTab);
+    ShowPage();
+    SetFocus(grid_.Handle());
+    grid_.Edit(L"Name");
+}
+
+// --- Clipboard and other parents ---
+
+void FormDesigner::Copy()
+{
+    if (!CopyToClipboard(panel_, form::Copy(*model_, Selected()))) {
+        throw xml::Error(L"Another program holds the clipboard.");
+    }
+}
+
+std::wstring FormDesigner::ClipboardText() const
+{
+    std::wstring text;
+    if (IsClipboardFormatAvailable(CF_UNICODETEXT) && OpenClipboard(panel_)) {
+        if (const HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
+            if (const auto* data = static_cast<const wchar_t*>(GlobalLock(memory))) {
+                text.assign(data, wcsnlen(data, GlobalSize(memory) / sizeof(wchar_t)));
+                GlobalUnlock(memory);
+            }
+        }
+        CloseClipboard();
+    }
+    return text;
+}
+
+void FormDesigner::Paste()
+{
+    const Code code = ReadCode();
+    const form::Components selected = Selected();
+    const form::Component& wanted = Several() && selected.front()->parent ? *selected.front()->parent : *selected.front();
+    const form::Known known = [&](const std::wstring& className) {
+        bool present = false;
+        form::ForEach(*model_->root, [&](const form::Component& other) { present = present || other.className == className; });
+        return present || form::KnowsClass(
+                              code.header, className,
+                              [this](const std::filesystem::path& from, const std::wstring& include) {
+                                  return owner_->OnFindHeader(from, include);
+                              },
+                              [this](const std::filesystem::path& file, std::string& bytes) {
+                                  return owner_->OnReadForm(file, bytes);
+                              });
+    };
+    const form::Changed changed = form::Paste(*model_, ClipboardText(), wanted, std::nullopt, TakenNames(code), known);
+    std::string header = code::AddFields(code.headerBytes, code.className, changed.added);
+    header = code::AddIncludes(header, code.className, changed.units);
+    Commit(changed, code, header, code.sourceBytes);
+}
+
+void FormDesigner::MoveInto(const form::Component& wanted)
+{
+    const Code code; // the class stays as it is
+    Commit(form::Move(*model_, Selected(), wanted), code, {}, {});
+}
+
+void FormDesigner::OnViewCommand(FormView::Command command)
+{
+    using enum FormView::Command;
+    if (command == Rename) {
+        StartRename();
+        return;
+    }
+    if (command == Copy && model_ && !editable_) { // this is always possible
+        try {
+            this->Copy();
+        } catch (const xml::Error& error) {
+            owner_->OnFormMessage(error.Message());
+        }
+        return;
+    }
+    Try([&] {
+        switch (command) {
+        case Delete: this->Delete(true); break;
+        case Copy: this->Copy(); break;
+        case Paste: this->Paste(); break;
+        case Cut:
+            for (const form::Component* component : Selected()) {
+                if (const std::wstring reason = form::WhyFixed(*component); !reason.empty()) {
+                    throw xml::Error(reason);
+                }
+            }
+            this->Copy();
+            this->Delete(false); // it mostly comes back at once
+            break;
+        default: break;
+        }
+    });
+}
+
+// --- Event handlers ---
+
+/// Finds the method in the unit of the form, first its body. Returns false if it is not there.
+bool FormDesigner::ShowMethod(const Code& code, const std::string& method)
+{
+    std::optional<size_t> place = code.hasSource ? code::FindBody(code.sourceBytes, code.className, method) : std::nullopt;
+    const bool source = place.has_value();
+    if (!place) {
+        place = code::FindDeclaration(code.headerBytes, code.className, method);
+    }
+    if (!place) {
+        return false;
+    }
+    // After the message that has led here, as the focus goes away.
+    jump_ = {source ? code.source : code.header, *place};
+    PostMessageW(panel_, kJumpMessage, 0, 0);
+    return true;
+}
+
+/// Goes to the method of an event, and makes one if there is none.
+///
+/// @param name  What the user has typed; empty for the present method or the usual name.
+void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
+{
+    const Code code = ReadCode();
+    if (name.empty() && !row.value.empty()) {
+        if (!ShowMethod(code, ToUtf8(row.value))) {
+            throw xml::Error(L"The method \"" + row.value + L"\" is not in this unit. It comes from an ancestor.");
+        }
+        return;
+    }
+    if (name.empty()) {
+        std::wstring event = row.path;
+        if (const size_t on = event.rfind(L'.') + 1; event.compare(on, 2, L"On") == 0) { // npos + 1 is 0
+            event.erase(on, 2);
+        }
+        std::erase(event, L'.');
+        name = EventOwner(*Selected().front()) + event;
+    }
+    if (!form::IsIdentifier(name)) {
+        throw xml::Error(L"\"" + name + L"\" is no name for a method.");
+    }
+    std::string header = code.headerBytes;
+    std::string source = code.sourceBytes;
+    const auto known = std::ranges::find_if(model_->methods, [&name](const form::Method& m) { return EqualNoCase(m.name, name); });
+    if (known == model_->methods.end()) {
+        const vcl::Signature* signature = row.type ? vcl::FindSignature(row.type->name) : nullptr;
+        if (!signature) {
+            throw xml::Error(L"The parameters of this event are unknown. Create the method in C++Builder.");
+        }
+        if (!code.hasSource) {
+            throw xml::Error(L"The source " + code.source.filename().wstring() + L" of the form was not found.");
+        }
+        const code::Handler handler{ToUtf8(name), signature->result, signature->parameters};
+        header = code::AddMethod(header, code.className, handler);
+        header = code::AddIncludes(header, code.className, {signature->unit});
+        source = code::AddBody(source, code.className, handler);
+    } else {
+        name = known->name;
+    }
+    form::Changed changed;
+    changed.text = form::Apply(*model_, ForSelected(row, [&](const form::Target& target, const form::Row& own) {
+                                   return known == model_->methods.end()
+                                              ? std::vector<form::Assignment>{{own.path, dfm::Text(ToUtf8(name))}}
+                                              : form::Enter(*model_, target, own, name);
+                               }));
+    if (Commit(changed, code, header, source)) {
+        ShowMethod(ReadCode(), ToUtf8(name));
+    }
+}
+
+void FormDesigner::OnGridOpen(const form::Row& row)
+{
+    if (tabs_.Active() == kEventsTab) {
+        Try([&] { OpenEvent(row, {}); });
+    }
+}
+
+/// The event that C++Builder takes: OnCreate, OnChange or OnClick, otherwise the first one.
+void FormDesigner::OnViewOpen(const form::Component& component)
+{
+    if (Several() || !model_ || selection_.path != form::Model::PathOf(component)) {
+        SelectComponents({&component});
+    }
+    if (!component.type) {
+        owner_->OnFormMessage(L"The events of " + component.className + L" are unknown.");
+        return;
+    }
+    const std::vector<form::Row> rows =
+        form::Rows(*model_, form::Resolve(*model_, selection_), true, {});
+    const form::Row* best = nullptr;
+    int rank = 0;
+    for (const form::Row& row : rows) {
+        if (row.level > 0 || !row.type || row.type->kind != vcl::Type::Kind::Event) {
+            continue;
+        }
+        const int points = EqualNoCase(row.path, L"OnCreate") ? 5
+                           : EqualNoCase(row.path, L"OnChange") ? 4
+                           : EqualNoCase(row.path, L"OnChanged") ? 3
+                           : EqualNoCase(row.path, L"OnClick")   ? 2
+                                                                 : 1;
+        if (points > rank) {
+            best = &row;
+            rank = points;
+        }
+    }
+    if (best) {
+        Try([&] { OpenEvent(*best, {}); });
+    }
+}

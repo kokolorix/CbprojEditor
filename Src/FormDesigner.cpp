@@ -18,6 +18,7 @@ constexpr wchar_t kClassName[] = L"CbprojEditorFormPanel";
 constexpr int kTreeId     = 1;
 constexpr int kGridId     = 2;
 constexpr int kTabsId     = 3;
+constexpr int kPaletteId  = 4;
 constexpr int kSplitter   = 5;   // at 96 DPI
 constexpr size_t kMaxOpen = 400; // rows; a larger structure opens with the form alone
 
@@ -43,7 +44,8 @@ bool FormDesigner::Register(HINSTANCE instance)
     wc.hInstance     = instance;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kClassName;
-    return RegisterClassExW(&wc) != 0 && FormView::Register(instance) && PropertyGrid::Register(instance);
+    return RegisterClassExW(&wc) != 0 && FormView::Register(instance) && PropertyGrid::Register(instance) &&
+           PaletteView::Register(instance);
 }
 
 bool FormDesigner::Create(HWND parent, int viewId, int panelId, Owner& owner)
@@ -64,7 +66,12 @@ bool FormDesigner::Create(HWND parent, int viewId, int panelId, Owner& owner)
     }
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     SetWindowSubclass(tree_, TreeProc, 0, reinterpret_cast<DWORD_PTR>(this));
-    return grid_.Create(panel_, kGridId, *this) && tabs_.Create(panel_, kTabsId, {L"Properties", L"Events"});
+    if (!grid_.Create(panel_, kGridId, *this) || !palette_.Create(panel_, kPaletteId, *this) ||
+        !tabs_.Create(panel_, kTabsId, {L"Properties", L"Events", L"Palette"})) {
+        return false;
+    }
+    ShowPage();
+    return true;
 }
 
 LRESULT CALLBACK FormDesigner::PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -82,6 +89,26 @@ LRESULT CALLBACK FormDesigner::PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
 LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self)
 {
     auto* designer = reinterpret_cast<FormDesigner*>(self);
+    if (msg == WM_GETDLGCODE) { // IsDialogMessageW would take Enter
+        const auto* message = reinterpret_cast<const MSG*>(lParam);
+        return DefSubclassProc(hwnd, msg, wParam, lParam) |
+               (message && message->wParam == VK_RETURN ? DLGC_WANTMESSAGE : 0);
+    }
+    if (msg == WM_KEYDOWN) {
+        using enum FormView::Command;
+        const bool control = GetKeyState(VK_CONTROL) < 0;
+        const std::optional<FormView::Command> command = wParam == VK_DELETE && !control ? std::optional(Delete)
+                                                         : wParam == VK_F2               ? std::optional(Rename)
+                                                         : !control                      ? std::nullopt
+                                                         : wParam == 'X'                 ? std::optional(Cut)
+                                                         : wParam == 'C'                 ? std::optional(Copy)
+                                                         : wParam == 'V'                 ? std::optional(Paste)
+                                                                                         : std::nullopt;
+        if (command && designer->selection_.items.empty()) {
+            designer->OnViewCommand(*command);
+            return 0;
+        }
+    }
     if (msg == WM_LBUTTONDOWN && (wParam & (MK_CONTROL | MK_SHIFT))) {
         TVHITTESTINFO hit{{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}};
         TreeView_HitTest(hwnd, &hit);
@@ -111,8 +138,11 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     }
     case WM_COMMAND:
         if (LOWORD(wParam) == kTabsId) {
-            ShowRows();
+            ShowPage();
         }
+        return 0;
+    case kJumpMessage:
+        owner_->OnShowCode(jump_.first, jump_.second);
         return 0;
     case WM_NOTIFY: {
         const auto* header = reinterpret_cast<const NMHDR*>(lParam);
@@ -126,11 +156,24 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 updating_ = true; // the tree stays where the user is
                 Select(node.selection);
                 if (!node.collection.empty()) {
-                    tabs_.SetActive(0);
-                    ShowRows();
+                    tabs_.SetActive(kPropertiesTab);
+                    ShowPage();
                     grid_.Select(node.collection);
                 }
                 updating_ = false;
+            }
+            return 0;
+        }
+        if (header->code == TVN_BEGINDRAGW) {
+            const Node* node = NodeOf(reinterpret_cast<const NMTREEVIEWW*>(lParam)->itemNew.hItem);
+            if (node && editable_ && node->collection.empty() && node->selection.items.empty() && node->depth > 0) {
+                const bool among = node->selection == selection_ ||
+                                   std::ranges::find(others_, node->selection.path) != others_.end();
+                if (!among) {
+                    Select(node->selection);
+                }
+                dropping_ = true;
+                SetCapture(panel_);
             }
             return 0;
         }
@@ -196,6 +239,16 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_MOUSEMOVE:
+        if (dropping_) {
+            const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            const form::Component* target = DropTarget(point);
+            const auto node = std::ranges::find_if(nodes_, [&](const Node& other) {
+                return target && other.collection.empty() && other.selection == form::Selection{form::Model::PathOf(*target), {}};
+            });
+            TreeView_SelectDropTarget(tree_, node != nodes_.end() ? items_[static_cast<size_t>(node - nodes_.begin())] : nullptr);
+            SetCursor(LoadCursorW(nullptr, target ? IDC_ARROW : IDC_NO));
+            return 0;
+        }
         if (dividing_) {
             RECT client{};
             GetClientRect(panel_, &client);
@@ -205,17 +258,53 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_LBUTTONUP:
-        if (dividing_) {
+        if (dropping_) {
+            const form::Component* target = DropTarget({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            FinishDrop(false);
+            if (target) {
+                Try([&] { MoveInto(*target); });
+            }
+        } else if (dividing_) {
             ReleaseCapture();
         }
         return 0;
     case WM_CAPTURECHANGED:
         dividing_ = false;
+        FinishDrop(true);
         return 0;
     default:
         break;
     }
     return DefWindowProcW(panel_, msg, wParam, lParam);
+}
+
+/// nullptr if the selected components cannot go there.
+const form::Component* FormDesigner::DropTarget(POINT point) const
+{
+    TVHITTESTINFO hit{point};
+    MapWindowPoints(panel_, tree_, &hit.pt, 1);
+    const Node* node = NodeOf(TreeView_HitTest(tree_, &hit));
+    const form::Component* target = node && model_ ? model_->FindPath(node->selection.path) : nullptr;
+    if (!target) {
+        return nullptr;
+    }
+    try {
+        const form::Changed changed = form::Move(*model_, Selected(), *target);
+        return changed.selection.empty() ? nullptr : target;
+    } catch (const xml::Error&) {
+        return nullptr;
+    }
+}
+
+/// @param lost  The mouse belongs to another window already.
+void FormDesigner::FinishDrop(bool lost)
+{
+    if (std::exchange(dropping_, false)) {
+        TreeView_SelectDropTarget(tree_, nullptr);
+        if (!lost) {
+            ReleaseCapture();
+        }
+    }
 }
 
 // --- Content ---
@@ -227,6 +316,9 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
         return;
     }
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    if (!same) {
+        ReleaseTool();
+    }
     path_     = path;
     bytes_    = bytes;
     editable_ = editable;
@@ -298,6 +390,7 @@ void FormDesigner::Clear()
         return;
     }
     grid_.FinishEdit();
+    ReleaseTool();
     view_.Clear();
     model_.reset();
     path_.clear();
@@ -346,8 +439,25 @@ form::Components FormDesigner::Selected() const
     return components;
 }
 
+/// The properties, the events or the palette.
+void FormDesigner::ShowPage()
+{
+    const bool palette = tabs_.Active() == kPaletteTab;
+    if (!palette) {
+        ReleaseTool();
+        ShowRows();
+    } else {
+        grid_.FinishEdit();
+    }
+    ShowWindow(palette_.Handle(), palette ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(grid_.Handle(), palette ? SW_HIDE : SW_SHOWNA);
+}
+
 void FormDesigner::ShowRows()
 {
+    if (tabs_.Active() == kPaletteTab) {
+        return; // they come with the page
+    }
     if (!model_) {
         grid_.Show({}, {}, false);
         return;
@@ -355,7 +465,7 @@ void FormDesigner::ShowRows()
     if (Several()) {
         const form::Components components = Selected();
         grid_.Show(std::format(L"{} components", components.size()),
-                   form::CommonRows(*model_, components, tabs_.Active() == 1, expanded_), editable_);
+                   form::CommonRows(*model_, components, tabs_.Active() == kEventsTab, expanded_), editable_);
         return;
     }
     const form::Target target = form::Resolve(*model_, selection_);
@@ -368,7 +478,15 @@ void FormDesigner::ShowRows()
     }
     // An item of an ancestor can only be changed there.
     const bool editable = editable_ && (!target.shown || target.own);
-    grid_.Show(title, form::Rows(*model_, target, tabs_.Active() == 1, expanded_), editable);
+    std::vector<form::Row> rows = form::Rows(*model_, target, tabs_.Active() == kEventsTab, expanded_);
+    if (selection_.items.empty() && tabs_.Active() == kPropertiesTab && form::Introduced(*target.component)) {
+        const auto name = std::ranges::find(rows, L"Name", &form::Row::path);
+        if (name != rows.end()) {
+            name->readOnly = false;
+            name->editor   = form::Row::Editor::Text;
+        }
+    }
+    grid_.Show(title, std::move(rows), editable);
 }
 
 // --- Structure ---
@@ -585,6 +703,10 @@ void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
 
 void FormDesigner::OnViewEnter()
 {
+    if (tabs_.Active() == kPaletteTab) {
+        tabs_.SetActive(kPropertiesTab);
+        ShowPage();
+    }
     if (IsWindowVisible(grid_.Handle())) {
         SetFocus(grid_.Handle());
     }
@@ -596,6 +718,15 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
         return {};
     }
     try {
+        if (row.path == L"Name" && selection_.items.empty() && tabs_.Active() == kPropertiesTab) {
+            Rename(*Selected().front(), value);
+            return {};
+        }
+        const auto known = [&value](const form::Method& method) { return EqualNoCase(method.name, value); };
+        if (tabs_.Active() == kEventsTab && !value.empty() && editable_ && std::ranges::none_of(model_->methods, known)) {
+            OpenEvent(row, value);
+            return {};
+        }
         Change(ForSelected(row, [&](const form::Target& target, const form::Row& own) {
             return form::Enter(*model_, target, own, value);
         }));
@@ -617,6 +748,9 @@ void FormDesigner::OnGridExpand(const form::Row& row, bool expand)
 
 void FormDesigner::OnGridReset(const form::Row& row)
 {
+    if (row.path == L"Name" && selection_.items.empty() && tabs_.Active() == kPropertiesTab) {
+        return; // a component always has one
+    }
     if (!model_ || !row.own) {
         owner_->OnFormMessage(row.inherited ? L"This value comes from an ancestor." : L"");
         return;
@@ -651,7 +785,7 @@ std::vector<form::Change> FormDesigner::ForSelected(const form::Row& row, const 
     for (const form::Component* component : Selected()) {
         form::Selection selection{form::Model::PathOf(*component), {}};
         const form::Target target = form::Resolve(*model_, selection);
-        const std::vector<form::Row> rows = form::Rows(*model_, target, tabs_.Active() == 1, expanded_);
+        const std::vector<form::Row> rows = form::Rows(*model_, target, tabs_.Active() == kEventsTab, expanded_);
         if (const form::Row* own = form::FindRow(rows, row)) {
             changes.push_back({std::move(selection), make(target, *own)});
         }
@@ -674,7 +808,7 @@ bool FormDesigner::Change(std::vector<form::Change> changes)
         owner_->OnFormMessage(error.Message());
         return false;
     }
-    return after != bytes_ && owner_->OnFormEdit(path_, std::string(bytes_), after);
+    return after != bytes_ && owner_->OnFormEdit(path_, std::string(bytes_), after, {});
 }
 
 /// For the selection or, with the property, for the selected row.
@@ -683,29 +817,70 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     if (!model_) {
         return;
     }
-    enum : UINT { kText = 1, kParent, kEdit, kReset };
-    const form::Component* component = model_->FindPath(selection_.path);
+    enum : UINT { kText = 1, kParent, kReset, kOpen, kCut, kCopy, kPaste, kDelete, kRename, kNewPage };
+    const form::Components selected = Selected();
+    const form::Component* component = selected.empty() ? nullptr : selected.front();
     const form::Row* row = property ? grid_.Selected() : nullptr;
     HMENU menu = CreatePopupMenu();
+    const auto append = [menu](UINT id, bool enabled, const std::wstring& text) {
+        AppendMenuW(menu, MF_STRING | (enabled ? 0u : MF_GRAYED), id, text.c_str());
+    };
+    const auto separate = [menu] { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); };
+    const form::Component* pages = nullptr;
     if (row) {
-        AppendMenuW(menu, MF_STRING | (row->own && editable_ && !row->readOnly ? 0u : MF_GRAYED), kReset,
-                    row->own && component && component->Inherited(row->path) && selection_.items.empty()
-                        ? L"&Reset to Inherited\tDel"
-                        : L"&Reset to Default\tDel");
+        if (tabs_.Active() == kEventsTab) {
+            append(kOpen, editable_ && !(row->value.empty() && Several()), row->value.empty() ? L"Create &Method" : L"Go to &Method");
+        }
+        append(kReset, row->own && editable_ && !row->readOnly && row->path != L"Name",
+               row->own && component && component->Inherited(row->path) && selection_.items.empty() ? L"&Reset to Inherited\tDel"
+                                                                                                   : L"&Reset to Default\tDel");
     } else {
-        AppendMenuW(menu, MF_STRING | (component && component->parent ? 0u : MF_GRAYED), kParent, L"Select &Parent\tEsc");
+        const bool items = !selection_.items.empty();
+        const bool real  = component && component->parent && !items;
+        const bool mine  = real && editable_ && std::ranges::all_of(selected, [](const form::Component* c) { return form::Introduced(*c); });
+        append(kCut, mine, L"Cu&t\tCtrl+X");
+        append(kCopy, real, L"&Copy\tCtrl+C");
+        append(kPaste, component && editable_ && !items && form::CanPaste(ClipboardText()), L"&Paste\tCtrl+V");
+        append(kDelete, mine, L"&Delete\tDel");
+        append(kRename, mine && !Several(), L"Re&name\tF2");
+        separate();
+        for (pages = component; pages && !pages->Is(L"TPageControl");) {
+            pages = pages->Is(L"TTabSheet") ? pages->parent : nullptr;
+        }
+        if (pages) {
+            append(kNewPage, editable_, L"New Pa&ge");
+        }
+        append(kParent, component && component->parent, L"Select P&arent\tEsc");
     }
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (SelectedPosition() ? 0u : MF_GRAYED), kText, L"View as &Text\tAlt+F12");
+    separate();
+    append(kText, SelectedPosition().has_value(), L"View as Te&xt\tAlt+F12");
     const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
                                                           point.y, 0, panel_, nullptr));
     DestroyMenu(menu);
-    if (command == kText) {
-        owner_->OnShowFormText();
-    } else if (command == kParent && component && component->parent) {
-        OnViewSelect({component->parent});
-    } else if (command == kReset && grid_.Selected()) {
-        OnGridReset(form::Row(*grid_.Selected()));
+    switch (command) {
+    case kText: owner_->OnShowFormText(); break;
+    case kParent: OnViewSelect({component->parent}); break;
+    case kCut: OnViewCommand(FormView::Command::Cut); break;
+    case kCopy: OnViewCommand(FormView::Command::Copy); break;
+    case kPaste: OnViewCommand(FormView::Command::Paste); break;
+    case kDelete: OnViewCommand(FormView::Command::Delete); break;
+    case kRename: OnViewCommand(FormView::Command::Rename); break;
+    case kNewPage:
+        if (const vcl::Creation* page = vcl::FindCreation(L"TTabSheet")) {
+            Try([&] { Add(*page, *pages, std::nullopt, false); });
+        }
+        break;
+    case kOpen:
+        if (grid_.Selected()) {
+            OnGridOpen(form::Row(*grid_.Selected()));
+        }
+        break;
+    case kReset:
+        if (grid_.Selected()) {
+            OnGridReset(form::Row(*grid_.Selected()));
+        }
+        break;
+    default: break;
     }
 }
 
@@ -832,6 +1007,7 @@ void FormDesigner::LayoutPanel()
     const int bottom = std::max<int>(splitter.bottom, client.bottom - tabs_.Height());
     MoveWindow(tree_, 0, 0, client.right, splitter.top, TRUE);
     MoveWindow(grid_.Handle(), 0, splitter.bottom, client.right, bottom - splitter.bottom, TRUE);
+    MoveWindow(palette_.Handle(), 0, splitter.bottom, client.right, bottom - splitter.bottom, TRUE);
     MoveWindow(tabs_.Handle(), 0, bottom, client.right, client.bottom - bottom, TRUE);
     InvalidateRect(panel_, nullptr, TRUE);
 }
@@ -843,6 +1019,7 @@ void FormDesigner::SetFont(HFONT font, UINT dpi)
     TreeView_SetItemHeight(tree_, Scale(20));
     view_.SetFont(font, dpi);
     grid_.SetFont(font, dpi);
+    palette_.SetFont(font, dpi);
     tabs_.SetFont(font, dpi);
     LayoutPanel();
 }
@@ -852,5 +1029,6 @@ void FormDesigner::ApplyTheme()
     view_.ApplyTheme();
     Theme::ApplyToControl(tree_);
     grid_.ApplyTheme();
+    palette_.ApplyTheme();
     tabs_.ApplyTheme();
 }

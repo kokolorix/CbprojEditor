@@ -107,9 +107,16 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK:
         SetFocus(hwnd_);
         OnButtonDown(point);
+        return 0;
+    case WM_LBUTTONDBLCLK:
+        if (model_ && !tool_ && !Down(VK_SHIFT) && !Down(VK_CONTROL)) {
+            Finish(false);
+            owner_->OnViewOpen(*layout_.At(ToForm(point)));
+        } else {
+            OnButtonDown(point);
+        }
         return 0;
     case WM_RBUTTONDOWN:
         SetFocus(hwnd_);
@@ -145,6 +152,10 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_SETCURSOR:
+        if (LOWORD(lParam) == HTCLIENT && tool_) {
+            SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+            return TRUE;
+        }
         if (LOWORD(lParam) == HTCLIENT && !dragging_) {
             POINT cursor{};
             GetCursorPos(&cursor);
@@ -217,6 +228,10 @@ bool FormView::OnKey(WPARAM key)
     if (!model_) {
         return false;
     }
+    if (key == VK_ESCAPE && tool_ && !container_) {
+        owner_->OnViewToolCancelled();
+        return true;
+    }
     if (key == VK_ESCAPE) {
         if (dragging_ || nudging_ || container_) {
             Finish(false);
@@ -228,6 +243,20 @@ bool FormView::OnKey(WPARAM key)
     if (key == VK_RETURN || key == VK_F11) {
         owner_->OnViewEnter();
         return true;
+    }
+    if (!dragging_ && !container_) {
+        const std::optional<Command> command = key == VK_DELETE && !control && !shift ? std::optional(Command::Delete)
+                                               : key == VK_F2                         ? Command::Rename
+                                               : !control || shift                    ? std::optional<Command>()
+                                               : key == 'X'                           ? Command::Cut
+                                               : key == 'C'                           ? Command::Copy
+                                               : key == 'V'                           ? Command::Paste
+                                                                                      : std::optional<Command>();
+        if (command) {
+            Finish(nudging_);
+            owner_->OnViewCommand(*command);
+            return true;
+        }
     }
     if (control && key == 'A') {
         SelectAll();
@@ -347,6 +376,18 @@ std::optional<RECT> FormView::BoundsOf(const form::Component& component) const
         return RECT{0, 0, layout_.Client().cx, layout_.Client().cy};
     }
     return layout_.InParent(component);
+}
+
+std::optional<RECT> FormView::ClientOf(const form::Component& component) const
+{
+    const form::Box* box = model_ ? layout_.Find(&component) : nullptr;
+    return box ? std::optional(box->client) : std::nullopt;
+}
+
+void FormView::SetTool(bool active)
+{
+    tool_ = active && editable_ && model_;
+    SetCursor(LoadCursorW(nullptr, tool_ ? IDC_CROSS : IDC_ARROW));
 }
 
 // --- Size and place of the view ---
@@ -666,6 +707,11 @@ void FormView::OnButtonDown(POINT point)
     started_ = false;
     start_   = point;
     corner_  = point;
+    if (tool_) {
+        container_ = layout_.At(ToForm(point));
+        SetCapture(hwnd_);
+        return;
+    }
     if (const int edges = HandleAt(point)) {
         Start(edges);
         SetCapture(hwnd_);
@@ -806,7 +852,7 @@ void FormView::FinishFrame(bool apply)
     if (GetCapture() == hwnd_) {
         ReleaseCapture();
     }
-    if (!container || !started_) {
+    if (!container || (!started_ && !tool_)) {
         return;
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -815,6 +861,11 @@ void FormView::FinishFrame(bool apply)
     }
     const POINT a = ToForm({std::min(start_.x, corner_.x), std::min(start_.y, corner_.y)});
     const POINT b = ToForm({std::max(start_.x, corner_.x), std::max(start_.y, corner_.y)});
+    if (tool_) {
+        const RECT place{a.x, a.y, started_ ? b.x : a.x, started_ ? b.y : a.y};
+        owner_->OnViewCreate(*container, place, Down(VK_MENU), Down(VK_SHIFT));
+        return;
+    }
     const RECT frame{a.x, a.y, b.x + 1, b.y + 1};
     form::Components found;
     if (Down(VK_SHIFT)) {

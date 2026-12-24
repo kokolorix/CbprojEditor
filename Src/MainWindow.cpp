@@ -1599,9 +1599,21 @@ void MainWindow::OnShowFormText()
     SetFocus(file_.Handle());
 }
 
-bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after)
+bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
+                            const std::vector<FormDesigner::FormFile>& others)
 {
-    if (!Edit(file, TextHash(before), [&after](const std::string&) { return after; })) {
+    const auto edits = [this, &others] {
+        std::vector<EditedFiles::Edit> result;
+        for (const FormDesigner::FormFile& other : others) {
+            std::string present = edited_.Open(other.path);
+            if (present != other.before) {
+                throw xml::Error(other.path.filename().wstring() + L" has changed in the meantime.");
+            }
+            result.push_back({other.path, std::move(present), other.after});
+        }
+        return result;
+    };
+    if (!Edit(file, TextHash(before), [&after](const std::string&) { return after; }, edits)) {
         return false;
     }
     if (SamePath(file, file_.Path())) {
@@ -1612,6 +1624,54 @@ bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string
     UpdateTitle();
     ShowFileStatus();
     return true;
+}
+
+std::vector<code::FileUses> MainWindow::OnFindUses(const std::filesystem::path& form, const std::string& className,
+                                                  const std::string& variable, const std::vector<std::string>& members)
+{
+    const auto less = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::set<std::filesystem::path, decltype(less)> files(less);
+    for (const Project& project : tree_.Content().projects) {
+        for (const SourceFile& file : project.files) {
+            files.emplace(file.path);
+            for (const SourceFile& member : file.members) {
+                files.emplace(member.path);
+            }
+        }
+    }
+    for (const wchar_t* extension : {L".dfm", L".h", L".cpp"}) {
+        files.erase(std::filesystem::path(form).replace_extension(extension));
+    }
+    return code::FindInFiles({files.begin(), files.end()},
+                             [this](const std::filesystem::path& file, std::string& bytes) { return OnReadForm(file, bytes); },
+                             className, variable, members);
+}
+
+/// Shows a file of the project at a place, with the caret in it.
+void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
+{
+    std::string bytes;
+    if (!OnReadForm(file, bytes)) {
+        return;
+    }
+    if (view_.filesystem) {
+        explorer_.Select(file);
+        ShowSelection();
+    } else {
+        tree_.SelectFile(file);
+    }
+    if (!SamePath(file, file_.Path())) { // the tree does not show it, such as with a filter
+        ShowFile(file, fileEditable_);
+        ShowDesigner();
+        ShowFileStatus();
+        UpdateFindCommands();
+    }
+    const std::string before = bytes.substr(0, std::min(position, bytes.size()));
+    const size_t line = before.rfind('\n') + 1; // npos + 1 is 0
+    file_.Reveal({static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0});
+    SetFocus(file_.Handle());
 }
 
 /// The header with the ancestor of a form: beside the form, among the files of the projects or where their

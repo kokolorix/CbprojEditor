@@ -637,6 +637,30 @@ Model Load(const fs::path& path, const std::string& bytes, const FindHeader& fin
     return model;
 }
 
+bool KnowsClass(const std::filesystem::path& header, const std::wstring& className, const FindHeader& find,
+                const ReadBytes& read)
+{
+    constexpr size_t kMaxHeaders = 500;
+    std::vector<fs::path> headers{header};
+    for (size_t i = 0; i < headers.size() && headers.size() < kMaxHeaders; ++i) {
+        std::string bytes;
+        if (!read(headers[i], bytes)) {
+            continue;
+        }
+        const Header& content = CachedHeader(headers[i], bytes);
+        if (std::ranges::find(content.classes, className, &Header::Class::name) != content.classes.end()) {
+            return true;
+        }
+        for (const std::wstring& include : content.includes) {
+            const std::optional<fs::path> path = find(headers[i], include);
+            if (path && std::ranges::find(headers, *path) == headers.end()) {
+                headers.push_back(*path);
+            }
+        }
+    }
+    return false;
+}
+
 void ForEach(const Component& component, const std::function<void(const Component&)>& take)
 {
     take(component);

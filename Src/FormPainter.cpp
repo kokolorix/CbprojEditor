@@ -16,6 +16,7 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "ComponentIcon.h"
 #include "Project.h"
 
 #pragma comment(lib, "uxtheme.lib")
@@ -1166,43 +1167,7 @@ void Painter::PaintIcon(HDC dc, const Component& component, const RECT& rect)
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics.TranslateTransform(static_cast<float>(rect.left), static_cast<float>(rect.top));
     graphics.ScaleTransform(s, s);
-    const Gdiplus::Color blue(0x2B, 0x6C, 0xB0);
-    const Gdiplus::Color gray(0x60, 0x60, 0x60);
-    const Gdiplus::Pen line(gray, 1.4F);
-    const Gdiplus::Pen accent(blue, 1.6F);
-    const Gdiplus::SolidBrush fill(blue);
-    const auto is = [&component](const wchar_t* type) { return component.Is(type); };
-    if (is(L"TCommonDialog") || is(L"TCustomFileDialog")) { // a folder
-        const Gdiplus::SolidBrush yellow(Gdiplus::Color(0xE8, 0xB3, 0x39));
-        graphics.FillRectangle(&yellow, 6.F, 8.F, 7.F, 4.F);
-        graphics.FillRectangle(&yellow, 6.F, 10.F, 16.F, 10.F);
-    } else if (is(L"TTimer")) {
-        graphics.DrawEllipse(&accent, 6.F, 6.F, 16.F, 16.F);
-        graphics.DrawLine(&line, 14.F, 14.F, 14.F, 9.F);
-        graphics.DrawLine(&line, 14.F, 14.F, 18.F, 14.F);
-    } else if (is(L"TMenu") || is(L"TCustomActionList")) {
-        graphics.DrawRectangle(&line, 6.F, 6.F, 16.F, 16.F);
-        for (const float y : {10.F, 14.F, 18.F}) {
-            graphics.DrawLine(&accent, 9.F, y, 19.F, y);
-        }
-    } else if (is(L"TCustomImageList")) {
-        graphics.DrawRectangle(&line, 5.F, 5.F, 13.F, 13.F);
-        graphics.FillRectangle(&fill, 10.F, 10.F, 13.F, 13.F);
-    } else if (is(L"TDataSource")) {
-        graphics.DrawRectangle(&line, 6.F, 7.F, 10.F, 14.F);
-        graphics.DrawLine(&accent, 11.F, 14.F, 22.F, 14.F);
-        graphics.DrawLine(&accent, 19.F, 11.F, 22.F, 14.F);
-        graphics.DrawLine(&accent, 19.F, 17.F, 22.F, 14.F);
-    } else if (is(L"TDataSet") || is(L"TCustomConnection")) { // a cylinder
-        graphics.DrawEllipse(&accent, 7.F, 6.F, 14.F, 5.F);
-        graphics.DrawLine(&accent, 7.F, 8.5F, 7.F, 19.5F);
-        graphics.DrawLine(&accent, 21.F, 8.5F, 21.F, 19.5F);
-        graphics.DrawArc(&accent, 7.F, 17.F, 14.F, 5.F, 0.F, 180.F);
-    } else { // a part with a plug
-        graphics.DrawRectangle(&line, 7.F, 9.F, 14.F, 12.F);
-        graphics.FillRectangle(&fill, 10.F, 6.F, 3.F, 3.F);
-        graphics.FillRectangle(&fill, 15.F, 6.F, 3.F, 3.F);
-    }
+    DrawComponentIcon(graphics, component.like, false);
 }
 
 void Painter::PaintBox(HDC dc, const Box& box, const Layout& layout)

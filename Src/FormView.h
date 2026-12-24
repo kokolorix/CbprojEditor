@@ -21,11 +21,25 @@ public:
         RECT to{};
     };
 
+    enum class Command { Delete, Cut, Copy, Paste, Rename };
+
     class Owner {
     public:
         /// The first one is what the others follow, for example in the status bar.
         virtual void OnViewSelect(const form::Components& components) = 0;
         virtual void OnViewPlace(const std::vector<Place>& places) = 0;
+        /// A component of the palette goes here, see SetTool().
+        ///
+        /// @param wanted  What is under the mouse.
+        /// @param place   In the client area of the form, without a size after a click.
+        /// @param free    Off the grid.
+        /// @param keep    There will be another one.
+        virtual void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) = 0;
+        /// Escape instead of that.
+        virtual void OnViewToolCancelled() = 0;
+        virtual void OnViewCommand(Command command) = 0;
+        /// A double click.
+        virtual void OnViewOpen(const form::Component& component) = 0;
         /// Enter: on to the properties.
         virtual void OnViewEnter() = 0;
         /// At a point on the screen.
@@ -53,6 +67,12 @@ public:
     /// Shows the page that the first one is on.
     void Select(const form::Components& components);
     void SetEditable(bool editable) { editable_ = editable; }
+    /// The mouse now shows where a new component goes, until SetTool(false).
+    void SetTool(bool active);
+    /// Where the children of a component are, from the corner of the client area of the form; nothing if it is not
+    /// shown.
+    std::optional<RECT> ClientOf(const form::Component& component) const;
+    SIZE Measure(const form::Component& component, const std::wstring& text) { return painter_.Measure(component, text); }
 
     void SetFont(HFONT font, UINT dpi);
     void ApplyTheme();
@@ -120,6 +140,7 @@ private:
     form::Layout layout_;
     form::Components selected_;
     bool editable_ = true;
+    bool tool_ = false;
     int zoom_ = 100;
     int wheel_ = 0;  ///< What is left of a turn that was too small.
     POINT scroll_{};

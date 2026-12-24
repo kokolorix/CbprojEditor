@@ -20,6 +20,8 @@ public:
         virtual void OnGridExpand(const form::Row& row, bool expand) = 0;
         /// Del.
         virtual void OnGridReset(const form::Row& row) = 0;
+        /// A double click on an event.
+        virtual void OnGridOpen(const form::Row& row) = 0;
         /// Of a list of strings.
         virtual void OnGridDialog(const form::Row& row) = 0;
         virtual void OnGridMenu(POINT point) = 0;
@@ -45,6 +47,8 @@ public:
     /// The selected row, or nullptr.
     const form::Row* Selected() const;
     void Select(const std::wstring& path);
+    /// Selects a row and begins to change its value.
+    void Edit(const std::wstring& path);
     /// Applies what is typed into a value.
     void FinishEdit();
 

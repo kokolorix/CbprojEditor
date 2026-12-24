@@ -656,7 +656,7 @@ std::optional<dfm::MakeValue> ToValue(const Model& model, const Target& target, 
         }
         const auto method = std::ranges::find_if(model.methods, [&value](const Method& m) { return EqualNoCase(m.name, value); });
         if (method == model.methods.end()) {
-            Refuse(L"The class of the form has no method \"" + value + L"\" for events. New ones cannot be made here yet.");
+            Refuse(L"The class of the form has no method \"" + value + L"\" for events.");
         }
         if (!Fits(*method, row.type)) {
             Refuse(L"The parameters of \"" + method->name + L"\" do not fit this event.");

@@ -56,7 +56,11 @@ private:
     void OnLeaveFilter() override;
     void OnExplorerSelection(bool focus) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
-    bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after) override;
+    bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
+                    const std::vector<FormDesigner::FormFile>& others) override;
+    std::vector<code::FileUses> OnFindUses(const std::filesystem::path& form, const std::string& className,
+                                           const std::string& variable, const std::vector<std::string>& members) override;
+    void OnShowCode(const std::filesystem::path& file, size_t position) override;
     std::optional<std::filesystem::path> OnFindHeader(const std::filesystem::path& from,
                                                       const std::wstring& include) override;
     bool OnReadForm(const std::filesystem::path& file, std::string& bytes) override;
