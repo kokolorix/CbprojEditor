@@ -67,7 +67,8 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <AdditionalIncludeDirectories>$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;$(ProjectDir)ThirdParty\scintilla\include;$(ProjectDir)ThirdParty\lexilla\include;$(ProjectDir)ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- $(ProjectDir) for Version.h, generated into the project folder. -->
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;$(ProjectDir)ThirdParty\scintilla\include;$(ProjectDir)ThirdParty\lexilla\include;$(ProjectDir)ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -124,6 +125,7 @@
     <ClCompile Include="Hlp\Xml.cpp" />
     <ClCompile Include="Hlp\XmlEdit.cpp" />
     <ClCompile Include="Hlp\ZipArchive.cpp" />
+    <ClCompile Include="Src\AboutDialog.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
@@ -134,6 +136,7 @@
     <ClCompile Include="Src\FileView.cpp" />
     <ClCompile Include="Src\FilterBar.cpp" />
     <ClCompile Include="Src\FindBar.cpp" />
+    <ClCompile Include="Src\GitHubRelease.cpp" />
     <ClCompile Include="Src\Icons.cpp" />
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
@@ -149,6 +152,7 @@
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
+    <ClCompile Include="Src\Updater.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
   </ItemGroup>
@@ -160,6 +164,7 @@
     <ClInclude Include="Hlp\Xml.h" />
     <ClInclude Include="Hlp\XmlEdit.h" />
     <ClInclude Include="Hlp\ZipArchive.h" />
+    <ClInclude Include="Src\AboutDialog.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
@@ -170,6 +175,7 @@
     <ClInclude Include="Src\FileView.h" />
     <ClInclude Include="Src\FilterBar.h" />
     <ClInclude Include="Src\FindBar.h" />
+    <ClInclude Include="Src\GitHubRelease.h" />
     <ClInclude Include="Src\Icons.h" />
     <ClInclude Include="Src\Loader.h" />
     <ClInclude Include="Src\MainWindow.h" />
@@ -183,6 +189,7 @@
     <ClInclude Include="Src\PropertyPanel.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
+    <ClInclude Include="Src\Updater.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />

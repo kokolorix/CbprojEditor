@@ -21,6 +21,7 @@ using std::min;
 #include "Settings.h"
 #include "TabStrip.h"
 #include "Theme.h"
+#include "Updater.h"
 #include "ZipArchive.h"
 #include "resource.h"
 
@@ -36,6 +37,7 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     Theme::Initialize(view.theme); // the windows and menus take their colors from it
 
     std::thread(Zip::RemoveTempFiles).detach();
+    Updater::RemoveOldFiles();
 
     MainWindow window;
     if (!window.Create(hInstance, view, nCmdShow)) {
@@ -57,6 +59,12 @@ int Run(HINSTANCE hInstance, int nCmdShow)
             !IsDialogMessageW(window.Handle(), &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+    }
+    if (window.RestartWanted()) {
+        if (const std::wstring error = Updater::StartAgain(window.OpenFiles()); !error.empty()) {
+            MessageBoxW(nullptr, (L"The new version is installed, but it cannot be started.\n\n" + error).c_str(),
+                        L"CbprojEditor", MB_OK | MB_ICONERROR);
         }
     }
     return static_cast<int>(msg.wParam);

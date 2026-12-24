@@ -29,6 +29,7 @@ enum class Icon {
     Find,
     Properties,
     CopyJson,
+    Update,
     Count
 };
 

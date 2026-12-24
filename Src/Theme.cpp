@@ -303,6 +303,37 @@ void PaintProgressBar(HWND hwnd, HDC dc)
     FrameRect(dc, &client, Theme::Brush(palette_.shadow));
 }
 
+COLORREF ToolbarBack(UINT state)
+{
+    return state & CDIS_SELECTED  ? palette_.facePressed
+           : state & CDIS_HOT     ? palette_.faceHot
+           : state & CDIS_CHECKED ? palette_.faceChecked
+                                  : palette_.face;
+}
+
+/// Over the one of the toolbar, which is black.
+void PaintDropDownArrow(const NMTBCUSTOMDRAW& draw)
+{
+    const HWND toolbar = draw.nmcd.hdr.hwndFrom;
+    const LRESULT index = SendMessageW(toolbar, TB_COMMANDTOINDEX, draw.nmcd.dwItemSpec, 0);
+    TBBUTTON button{};
+    RECT area{};
+    if (index < 0 || !SendMessageW(toolbar, TB_GETBUTTON, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&button)) ||
+        !(button.fsStyle & BTNS_DROPDOWN) ||
+        !SendMessageW(toolbar, TB_GETITEMDROPDOWNRECT, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&area))) {
+        return;
+    }
+    HDC dc = draw.nmcd.hdc;
+    FillRect(dc, &area, Theme::Brush(ToolbarBack(draw.nmcd.uItemState)));
+    const int half = Scale(toolbar, 3);
+    const int x    = (area.left + area.right) / 2;
+    const int y    = (area.top + area.bottom - half) / 2;
+    for (int row = 0; row <= half; ++row) {
+        const RECT line{x - half + row, y + row, x + half - row + 1, y + row + 1};
+        FillRect(dc, &line, Theme::Brush(palette_.faceText));
+    }
+}
+
 /// Paints a control in dark mode with the function in @p data; in light mode it paints itself.
 LRESULT CALLBACK DarkPaintProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
 {
@@ -539,6 +570,14 @@ void ApplyToControl(HWND hwnd)
     InvalidateRect(hwnd, nullptr, TRUE);
 }
 
+void ApplyToDialog(HWND hwnd)
+{
+    ApplyToWindow(hwnd);
+    for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+        ApplyToControl(child);
+    }
+}
+
 bool DrawToolbar(LPARAM lParam, LRESULT& result)
 {
     if (!dark_) {
@@ -555,15 +594,15 @@ bool DrawToolbar(LPARAM lParam, LRESULT& result)
     }
     case CDDS_ITEMPREPAINT: {
         const UINT state = draw.nmcd.uItemState;
-        const COLORREF back = state & CDIS_SELECTED  ? palette_.facePressed
-                              : state & CDIS_HOT     ? palette_.faceHot
-                              : state & CDIS_CHECKED ? palette_.faceChecked
-                                                     : palette_.face;
-        FillRect(draw.nmcd.hdc, &draw.nmcd.rc, Brush(back));
+        FillRect(draw.nmcd.hdc, &draw.nmcd.rc, Brush(ToolbarBack(state)));
         draw.clrText = state & CDIS_DISABLED ? palette_.grayText : palette_.faceText;
-        result = TBCDRF_NOEDGES | TBCDRF_NOBACKGROUND | TBCDRF_USECDCOLORS | TBCDRF_NOOFFSET;
+        result = TBCDRF_NOEDGES | TBCDRF_NOBACKGROUND | TBCDRF_USECDCOLORS | TBCDRF_NOOFFSET | CDRF_NOTIFYPOSTPAINT;
         return true;
     }
+    case CDDS_ITEMPOSTPAINT:
+        PaintDropDownArrow(draw);
+        result = CDRF_DODEFAULT;
+        return true;
     default:
         return false;
     }
