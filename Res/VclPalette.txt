@@ -172,6 +172,8 @@ page Windows 10
  TWindowsStore
  TTitleBarPanel
  TFormTabsBar
+ TTabView
+ TNavigationView
 page LiveBindings Misc
  TBindingsList
  TBindScope
@@ -445,6 +447,18 @@ page Indy SASL
  TIdSASLSKey
  TIdSASLXOAuth2
  TIdUserPassProvider
+page Ribbon Controls
+ TRibbon
+ TRibbonComboBox
+ TRibbonSpinEdit
+ TScreenTipsManager
+ TScreenTipsPopup
+page Skia
+ TSkAnimatedImage
+ TSkAnimatedPaintBox
+ TSkLabel
+ TSkPaintBox
+ TSkSvg
 class TADOCommand Data.Win.ADODB component
   Parameters = <>
 class TADOConnection Data.Win.ADODB component
@@ -747,6 +761,7 @@ class TCustomActionBarColorMap Vcl.ActnMan component
 class TCustomActionClass Vcl.ActnMan component
 class TCustomActionCombo Vcl.ActnCtrls window
 class TCustomActionControl Vcl.ActnMan graphic
+class TCustomActionControlBar Vcl.Ribbon window
 class TCustomActionDockBar Vcl.ActnCtrls window
 class TCustomActionList Vcl.ActnList component
 class TCustomActionMainMenuBar Vcl.ActnMenus window
@@ -868,6 +883,7 @@ class TCustomMenuButton Vcl.ActnMenus graphic
 class TCustomMenuExpandBtn Vcl.ActnMenus graphic
 class TCustomMenuItem Vcl.ActnMenus graphic
 class TCustomMultiSelectListControl Vcl.Controls window
+class TCustomNavigationView Vcl.NavView window
 class TCustomNotificationCenter System.Notification component
 class TCustomNumberBox Vcl.NumberBox window
 class TCustomObjectBroker Datasnap.Win.MConnect component
@@ -891,8 +907,19 @@ class TCustomRelativePanel Vcl.WinXCtrls window
 class TCustomRemoteServer Datasnap.DBClient component
 class TCustomResolver Datasnap.Provider component
 class TCustomResourceResolver Xml.Internal.AdomCore_4_3 component
+class TCustomRibbon Vcl.Ribbon window
+class TCustomRibbonColorMap Vcl.Ribbon component
+class TCustomRibbonComboBox Vcl.RibbonActnCtrls window
+class TCustomRibbonGalleryBar Vcl.RibbonGalleryBar window
+class TCustomRibbonGalleryPopupBar Vcl.RibbonGalleryBar window
+class TCustomRibbonGroup Vcl.Ribbon window
+class TCustomRibbonPage Vcl.Ribbon window
+class TCustomRibbonQuickAccessPopupToolbar Vcl.Ribbon window
+class TCustomRibbonQuickAccessToolbar Vcl.Ribbon window
 class TCustomRichEdit Vcl.ComCtrls window
 class TCustomSQLDataSet Data.SqlExpr component
+class TCustomScreenTipsManager Vcl.ScreenTips component
+class TCustomScreenTipsPopup Vcl.ScreenTips window
 class TCustomSelectionDesigner WBComp component
 class TCustomServerSocket System.Win.ScktComp component
 class TCustomSharingContract Vcl.ShareContract component
@@ -908,6 +935,7 @@ class TCustomStaticListAction Vcl.ListActns component
 class TCustomStaticText Vcl.StdCtrls window
 class TCustomStatusBar Vcl.ComCtrls window
 class TCustomTabControl Vcl.ComCtrls window
+class TCustomTabView Vcl.TabView window
 class TCustomTaskDialog Vcl.Dialogs component
 class TCustomTaskbar Vcl.Taskbar component
 class TCustomTimePicker Vcl.WinXPickers window
@@ -1357,6 +1385,7 @@ class THeaderControl Vcl.ComCtrls window
   Height = 17
   Sections = <>
 class THelpAction Vcl.StdActns component
+class THelpButton Vcl.Ribbon graphic
 class THelpContents Vcl.StdActns component
 class THelpContextAction Vcl.StdActns component
 class THelpOnHelp Vcl.StdActns component
@@ -2884,6 +2913,15 @@ class TMonthCalendar Vcl.ComCtrls window
 class TMotionSensor System.Sensors.Components component
 class TMtsDataModule Datasnap.Win.MtsRdm component
 class TNavButton Vcl.Buttons graphic
+class TNavigationView Vcl.NavView window
+  Width = 200
+  Height = 300
+  CompactMode = False
+  ParentColor = False
+  ParentDoubleBuffered = False
+  Items = <>
+  ItemHeight = 40
+  NormalWidth = 200
 class TNetHTTPClient System.Net.HttpClientComponent component
 class TNetHTTPRequest System.Net.HttpClientComponent component
 class TNextTab Vcl.ExtActns component
@@ -2904,6 +2942,7 @@ class TOPToSoapDomConvert Soap.OPToSOAPDomConv component
 class TObjectBindSourceAdapter Data.Bind.ObjectScope component
 class TObjectBindSourceAdapter<System.TObject> Data.Bind.ObjectScope component
 class TObjectField Data.DB component
+class TOffice2007Button Vcl.Ribbon graphic
 class TOleContainer Vcl.OleCtnrs window
   Width = 121
   Height = 121
@@ -3014,6 +3053,76 @@ class TRelativePanel Vcl.WinXCtrls container
 class TRemoteDataModule Datasnap.DataBkr component
 class TRemoteServer Datasnap.Win.MidasCon component
 class TReplaceDialog Vcl.Dialogs component
+class TRibbon Vcl.Ribbon window
+  Width = 624
+  Height = 147
+  Caption = '@'
+  StyleName = 'Ribbon - Luna'
+class TRibbonActionPopupMenu Vcl.RibbonActnMenus window
+class TRibbonAddRemoveItem Vcl.RibbonActnCtrls graphic
+class TRibbonApplicationButton Vcl.RibbonActnCtrls graphic
+class TRibbonApplicationMenuBar Vcl.RibbonActnMenus window
+class TRibbonApplicationMenuButton Vcl.RibbonActnCtrls graphic
+class TRibbonApplicationMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonApplicationPopupMenu Vcl.RibbonActnMenus window
+class TRibbonBaseButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonCheckBoxControl Vcl.RibbonActnCtrls graphic
+class TRibbonComboBox Vcl.RibbonActnCtrls window
+class TRibbonComboBoxItem Vcl.RibbonActnCtrls graphic
+class TRibbonComboControl Vcl.RibbonActnCtrls graphic
+class TRibbonCustomControl Vcl.RibbonActnCtrls graphic
+class TRibbonCustomStatusControl Vcl.RibbonActnCtrls graphic
+class TRibbonCustomizeDlg Vcl.Ribbon component
+class TRibbonCustomizeItem Vcl.RibbonActnCtrls graphic
+class TRibbonDropDownButton Vcl.RibbonActnCtrls graphic
+class TRibbonGallery Vcl.RibbonActnCtrls graphic
+class TRibbonGalleryBar Vcl.RibbonGalleryBar window
+class TRibbonGalleryControl Vcl.RibbonActnCtrls graphic
+class TRibbonGalleryControlMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonGalleryItem Vcl.RibbonActnCtrls graphic
+class TRibbonGalleryMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonGalleryPopupBar Vcl.RibbonGalleryBar window
+class TRibbonGallerySplitButton Vcl.RibbonActnCtrls graphic
+class TRibbonGripItem Vcl.RibbonActnCtrls graphic
+class TRibbonGroup Vcl.Ribbon container
+class TRibbonGroupCollapsedControl Vcl.Ribbon graphic
+class TRibbonGroupDockForm Vcl.Ribbon window
+class TRibbonGroupDropDown Vcl.RibbonActnCtrls graphic
+class TRibbonGroupScrollButton Vcl.Ribbon window
+class TRibbonLargeButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonLargeSplitButton Vcl.RibbonActnCtrls graphic
+class TRibbonLunaColorMap Vcl.Ribbon component
+class TRibbonMainMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonMainMenuSeparator Vcl.RibbonActnCtrls graphic
+class TRibbonMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonMenuSeparatorItem Vcl.RibbonActnCtrls graphic
+class TRibbonMenuSmallButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonObsidianColorMap Vcl.Ribbon component
+class TRibbonOptionButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonPage Vcl.Ribbon container
+class TRibbonPopupGalleryBar Vcl.RibbonGalleryBar window
+class TRibbonQATCustomizeMenu Vcl.RibbonActnMenus window
+class TRibbonQATScrollButton Vcl.RibbonActnCtrls graphic
+class TRibbonQuickAccessPopupToolbar Vcl.Ribbon window
+class TRibbonQuickAccessToolbar Vcl.Ribbon window
+class TRibbonRadioButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonRecentButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonRecentDocuments Vcl.RibbonActnMenus graphic
+class TRibbonRichContentItem Vcl.RibbonActnCtrls graphic
+class TRibbonRichContentMainMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonSeparator Vcl.RibbonActnCtrls graphic
+class TRibbonSilverColorMap Vcl.Ribbon component
+class TRibbonSmallButtonControl Vcl.RibbonActnCtrls graphic
+class TRibbonSmallSplitButton Vcl.RibbonActnCtrls graphic
+class TRibbonSpinButton Vcl.RibbonActnCtrls window
+class TRibbonSpinEdit Vcl.RibbonActnCtrls window
+class TRibbonSplitMenuItem Vcl.RibbonActnCtrls graphic
+class TRibbonStyleMainPopupMenu Vcl.RibbonActnMenus window
+class TRibbonStyleMenuButton Vcl.RibbonActnCtrls graphic
+class TRibbonStylePopupMenu Vcl.RibbonActnMenus window
+class TRibbonSystemButton Vcl.Ribbon graphic
+class TRibbonTextControl Vcl.RibbonActnCtrls graphic
+class TRibbonToolScrollButton Vcl.RibbonActnCtrls graphic
 class TRichEdit Vcl.ComCtrls window
   Width = 185
   Height = 89
@@ -3056,6 +3165,34 @@ class TSavePictureDialog Vcl.ExtDlgs component
 class TSaveTextFileDialog Vcl.ExtDlgs component
 class TScannerSensor System.Sensors.Components component
 class TScreen Vcl.Forms component
+class TScreenTipsManager Vcl.ScreenTips component
+  FooterImage.Data = {
+    07544269746D61709E020000424D9E0200000000000036000000280000000E00
+    00000E000000010018000000000068020000C40E0000C40E0000000000000000
+    0000FF0099FF0099FF0099B8B8B8DADADABDAFAAC7ACA2C9AEA3C1B3ADE7E7E7
+    CFCFCFFF0099FF0099FF00990000FF0099FF0099C7C7C7BDA49BA65336B85029
+    BC532AC1572BC55A2CB86039CBB0A4D9D9D9FF0099FF00990000FF0099C7C7C7
+    9D6B5CAE4927B24C28BC6241DCBCAFDDAF9CC2582BC5592CC4592BB37E68D9D9
+    D9FF00990000C7C7C7B9A099A84426AC4727B14B28C18E7CCFCFCFE3E3E3BF55
+    2AC0562BC0562BBE552AC8AEA4CFCFCF0000DCDCDCA4543AA84627AA4626AE49
+    27B25231B5826FC4836BBA522ABB532ABB532ABA5229AA5636E7E7E70000BEB1
+    ADB0502FB65631A84426AB4727AD5B3FA8A8A8AB9188B64F29B75029B64F29B5
+    4E29B34D28BFB1AC0000C2ABA3B35633BD6138B85932A84426AB4727A2A2A2A7
+    A7A7AE5C3FB24C28B24C28B14B28AF4A27C4ABA20000C8B2AAB55B37BD643BC2
+    693CBE6338AF4E2CA66855A8A8A8A9A3A1B3684EAD4827AC4827AB4726C2A9A1
+    0000CFC6C2B96744BC673EC06A3EC26B3EC46C3DBF6538BF907CC7C7C7CFC2BE
+    AA4727AE4B29AC4929BCAFAB0000EBEBEBC89780BB6A42BE6C41C98B6ADCC1B2
+    CF9474DBBAA9E8E8E8EEEEEEC06137BA5932A6553BDBDBDB0000B8B8B8EBE3E0
+    C2805DBB6F45CA8F6FF4F4F4F5F5F5F5F5F5F6F6F6E5C9BCBB5E37B25230C0A7
+    A0C7C7C70000FF0099CECECEDBCAC1C2835FBE7952D8AE96E9D1C4EEDACFD9AA
+    93BF6C47B45936A37465C7C7C7FF00990000FF0099FF0099DCDCDCEBE4E1C9A0
+    87BC7751B96F46BA6C44B96740B06B4DC1AAA2C7C7C7FF0099FF00990000FF00
+    99FF0099FF0099D6D6D6ECECECD3CCC8D1BFB5CEBBB2C9BFBADEDEDEB8B8B8FF
+    0099FF0099FF00990000}
+class TScreenTipsPopup Vcl.ScreenTips window
+  Width = 12
+  Height = 12
+class TScreenTipsWindow Vcl.ScreenTips window
 class TScriptlet MSHTML window
 class TScrollBar Vcl.StdCtrls window
   Width = 121
@@ -3132,6 +3269,28 @@ class TSimpleDataSet SimpleDS component
   Params = <>
 class TSimpleObjectBroker Datasnap.Win.ObjBrkr component
 class TSingleField Data.DB component
+class TSkAnimatedImage Vcl.Skia container
+  Width = 50
+  Height = 50
+class TSkAnimatedPaintBox Vcl.Skia container
+  Width = 50
+  Height = 50
+class TSkCustomAnimatedControl Vcl.Skia window
+class TSkCustomControl Vcl.Skia graphic
+class TSkCustomWinControl Vcl.Skia container
+class TSkLabel Vcl.Skia graphic
+  Width = 73
+  Height = 19
+  Words = <
+    item
+      Caption = '@'
+    end>
+class TSkPaintBox Vcl.Skia graphic
+  Width = 50
+  Height = 50
+class TSkSvg Vcl.Skia graphic
+  Width = 50
+  Height = 50
 class TSmallintField Data.DB component
 class TSoapPascalInvoker Soap.SOAPPasInv component
 class TSocketConnection Datasnap.Win.SConnect component
@@ -3229,6 +3388,12 @@ class TTabSet Vcl.Tabs window
   Font.Name = 'Segoe UI'
   Font.Style = []
 class TTabSheet Vcl.ComCtrls container
+class TTabView Vcl.TabView window
+  Width = 300
+  Height = 30
+  ParentColor = False
+  ParentDoubleBuffered = False
+  Tabs = <>
 class TTabbedNotebook Vcl.TabNotBk window
   Width = 300
   Height = 250
@@ -3313,6 +3478,7 @@ class TValueListEditor Vcl.ValEdit window
   Height = 300
 class TVarBytesField Data.DB component
 class TVariantField Data.DB component
+class TViewControlButton Vcl.ViewCtrlUtil graphic
 class TVirtualImage Vcl.VirtualImage graphic
   Width = 105
   Height = 105
@@ -3625,15 +3791,27 @@ event TControlResizeEvent WebBrowserEx WordBool (TWebBrowser *Sender, const _di_
 event TControlSelectEvent WebBrowserEx WordBool (TWebBrowser *Sender, const _di_IHTMLEventObj EventObj)
 event TCreateAdapterEvent Data.Bind.ObjectScope void (TObject *Sender, TBindSourceAdapter *&ABindSourceAdapter)
 event TCreateContentEvent Web.DBWeb void (TObject *Sender, bool &Continue)
+event TCreateScreenTipEvent Vcl.ScreenTips void (TObject *Manager, TScreenTipItem *Item)
 event TCreateSubItemsEvent Vcl.Touch.GestureCtrls void (TObject *Sender, TListItem *ListItem, TCustomGestureCollectionItem *Gesture)
 event TCreatingListErrorEvent Vcl.JumpList void (TObject *Sender, unsigned WinErrorCode, const UnicodeString ErrorDescription, bool &Handled)
+event TCredentialsStorage.TCredentialAuthEvent System.Net.URLClient void (TObject *const Sender, TAuthTargetType AnAuthTarget, const UnicodeString ARealm, const UnicodeString AURL, UnicodeString &AUserName, UnicodeString &APassword, bool &AbortAuth, TAuthPersistenceType &Persistence)
 event TCustomDrawSectionEvent Vcl.ComCtrls void (TCustomHeaderControl *HeaderControl, THeaderSection *Section, const TRect &Rect, bool Pressed)
 event TCustomHCCreateSectionClassEvent Vcl.ComCtrls void (TCustomHeaderControl *Sender, THeaderSectionClass &SectionClass)
 event TCustomRESTClientNotifyEvent REST.Client void (TCustomRESTClient *Sender)
 event TCustomRESTRequestNotifyEvent REST.Client void (TCustomRESTRequest *Sender)
+event TCustomRESTResponseDataSetAdapter.TJSONValueErrorEvent REST.Response.Adapter void (TObject *Sender, TJSONValueError AUpdateError, const UnicodeString AMessage)
+event TCustomRibbon.TTabChangeEvent Vcl.Ribbon void (TObject *Sender, const int NewIndex, const int OldIndex, bool &AllowChange)
+event TCustomRibbon.TTabVisibleChangedEvent Vcl.Ribbon void (TObject *Sender, const int Index, const bool Visible)
+event TCustomRibbonQuickAccessToolbar.TMoreCommandsEvent Vcl.Ribbon void (TObject *Sender, bool &Handled)
 event TCustomSectionNotifyEvent Vcl.ComCtrls void (TCustomHeaderControl *HeaderControl, THeaderSection *Section)
 event TCustomSectionTrackEvent Vcl.ComCtrls void (TCustomHeaderControl *HeaderControl, THeaderSection *Section, int Width, TSectionTrackState State)
 event TDBGridClickEvent Vcl.DBGrids void (TColumn *Column)
+event TDSCallbackChannelEvent Datasnap.DSCommon void (TObject *Sender)
+event TDSClientChannelManagerEvent Datasnap.DSCommon void (TObject *Sender, const TDSClientChannelEventItem &EventItem)
+event TDSProxyGeneratorCreateStream Datasnap.DSClientMetadata void (TObject *Sender, const TDSProxyFileDescription &AFileDescription, const UnicodeString AFileName, TStream *&AStream)
+event TDSProxyGeneratorCreatedFiles Datasnap.DSClientMetadata void (TObject *Sender, TStrings *FileName)
+event TDSProxyGeneratorCreatingFiles Datasnap.DSClientMetadata void (TObject *Sender, TStrings *FileName, bool &Cancel)
+event TDSRestLoginEvent Datasnap.DSClientRest void (TObject *Sender, TDSRestLoginProperties *LoginProperties, bool &Cancel)
 event TDTParseInputEvent Vcl.ComCtrls void (TObject *Sender, const UnicodeString UserString, System::TDateTime &DateAndTime, bool &AllowChange)
 event TDataChangeEvent Data.DB void (TObject *Sender, TField *Field)
 event TDataRequestEvent Datasnap.Provider OleVariant (TObject *Sender, const OleVariant &Input)
@@ -3673,6 +3851,7 @@ event TDrawPickerCellEvent Vcl.WinXPickers void (TObject *Sender, TPickerCellDra
 event TDrawSectionEvent Vcl.ComCtrls void (THeaderControl *HeaderControl, THeaderSection *Section, const TRect &Rect, bool Pressed)
 event TDrawTabEvent Vcl.ComCtrls void (TCustomTabControl *Control, int TabIndex, const TRect &Rect, bool Active)
 event TDrawViewInfoEvent Vcl.WinXCalendars void (TObject *Sender, TDrawViewInfoParams *DrawParams, TCellItemViewInfo *CalendarViewViewInfo)
+event TDuplicateCreateErrorEvent Vcl.ScreenTips void (TObject *Manager, TBasicAction *Action)
 event TEditDesignerEvent WBComp void (TCustomHTMLEditDesigner *Sender, TDispID EventDispID, const _di_IHTMLEventObj Event, HRESULT &Result)
 event TElementCreatedEvent IEActions void (TWebBrowserInsertTag *Sender, _di_IHTMLElement Element)
 event TElementPropertiesChangedEvent WebBrowserEx void (TCustomWebBrowserCommandUpdater *Sender, _di_IHTMLElement Element, TElementProperties Properties)
@@ -4142,11 +4321,16 @@ event TMovedEvent Vcl.Grids void (TObject *Sender, System::LongInt FromIndex, Sy
 event TNavigateButtonEvent Vcl.Bind.Navigator void (TObject *Sender, TNavigateButton Button)
 event TNavigationCompletedEvent Vcl.Edge void (TCustomEdgeBrowser *Sender, bool IsSuccess, COREWEBVIEW2_WEB_ERROR_STATUS WebErrorStatus)
 event TNavigationStartingEvent Vcl.Edge void (TCustomEdgeBrowser *Sender, TNavigationStartingEventArgs *Args)
+event TNavigationViewItemDrawContentEvent Vcl.NavView void (TObject *Sender, TNavigationViewItem *AItem, TCanvas *ACanvas, const TRect &ADrawRect, bool &ADrawDefault)
+event TNavigationViewItemDrawEvent Vcl.NavView void (TObject *Sender, TNavigationViewItem *AItem, TCanvas *ACanvas)
+event TNavigationViewItemGetSelectionColorsEvent Vcl.NavView void (TObject *Sender, TNavigationViewItem *AItem, TColor &ASelectionColor, TColor &ASelectionLineColor, TColor &ATextColor, System::Byte &ASelectionColorAlpha)
+event TNavigationViewItemInitEvent Vcl.NavView void (TObject *Sender, TNavigationViewItem *AItem)
 event TNeedClientCertificateEvent System.Net.URLClient void (TObject *const Sender, TURLRequest *const ARequest, TCertificateList *const ACertificateList, int &AnIndex)
 event TNewWindowRequestedEvent Vcl.Edge void (TCustomEdgeBrowser *Sender, TNewWindowRequestedEventArgs *Args)
 event TNodeChangeEvent Xml.XMLDoc void (const _di_IXMLNode Node, TNodeChange ChangeType)
 event TNotifyEvent System.Classes void (TObject *Sender)
 event TNumberBoxValidateCharEvent Vcl.NumberBox void (System::WideChar AChar, bool &AValidated)
+event TOAuth2Authenticator.TLoginEvent REST.Authenticator.OAuth void (TOAuth2Authenticator *AAuthenticator, bool &ALogged)
 event TObjectMoveEvent Vcl.OleCtnrs void (TOleContainer *OleContainer, const TRect &Bounds)
 event TOnAfterUserLoginEvent IdFTPServer void (TIdFTPServerContext *ASender)
 event TOnBeforeOpenDataSetEvent REST.Response.Adapter void (TObject *Sender)
@@ -4224,6 +4408,7 @@ event TReceiveDataEvent System.Net.HttpClient void (TObject *const Sender, __int
 event TReceiveDataExEvent System.Net.HttpClient void (TObject *const Sender, __int64 AContentLength, __int64 AReadCount, void *AChunk, unsigned AChunkLength, bool &AAbort)
 event TReceiveErrorEvent IdHL7 void (TObject *ASender, TIdTCPConnection *AConnection, UnicodeString AMsg, Exception *AException, UnicodeString &VReply, bool &VDropConnection)
 event TReceivingDataEvent Soap.SOAPHTTPTrans void (int Read, int Total)
+event TRecentItemClickEvent Vcl.Ribbon void (TObject *Sender, UnicodeString FileName, int Index)
 event TReconcileErrorEvent Datasnap.DBClient void (TCustomClientDataSet *DataSet, EReconcileError *E, TUpdateKind UpdateKind, TReconcileAction &Action)
 event TRecordChangeCompleteEvent Data.Win.ADODB void (TCustomADODataSet *DataSet, const TEventReason Reason, const int RecordCount, const _di_Error Error, TEventStatus &EventStatus)
 event TRecordsetCreate Data.Win.ADODB void (TCustomADODataSet *DataSet, const _di__Recordset Recordset)
@@ -4252,6 +4437,7 @@ event TSBCreatePanelClassEvent Vcl.ComCtrls void (TCustomStatusBar *Sender, TSta
 event TSOAPHttpErrorEvent Soap.SOAPHTTPTrans void (THTTPReqResp *const HTTPReqResp, const _di_IHTTPResponse HTTPResponse, ESOAPHTTPException *const Error, TSOAPHttpErrorAction &Action)
 event TSQLConnectionLoginEvent Data.SqlExpr void (TSQLConnection *Database, TStrings *LoginParams)
 event TSaveActionStateEvent WebBrowserEx void (TCustomWebBrowserCommandUpdater *Sender, TObject *Action, TCommandState State, bool Value)
+event TScreenTipWinClass Vcl.ScreenTips void (TObject *Manager, TScreenTipsWindowClass &ScreenTipWinClass)
 event TScriptDialogOpeningEvent Vcl.Edge void (TCustomEdgeBrowser *Sender, TScriptDialogOpeningEventArgs *Args)
 event TScriptletonscriptletevent MSHTML void (TObject *ASender, const WideString name, const OleVariant &eventData)
 event TScrollEvent Vcl.StdCtrls void (TObject *Sender, TScrollCode ScrollCode, int &ScrollPos)
@@ -4271,6 +4457,9 @@ event TShellWindowsWindowRevoked SHDocVw void (TObject *ASender, int lCookie)
 event TShortCutEvent Vcl.Forms void (TWMKey &Msg, bool &Handled)
 event TShowContextMenuEvent WebBrowserEx void (TObject *Sender, unsigned dwID, PtagPOINT ppt, const _di_IInterface pcmdtReserved, const _di_IDispatch pdispReserved, HRESULT &Result)
 event TShowHintEvent Vcl.Forms void (UnicodeString &HintStr, bool &CanShow, THintInfo &HintInfo)
+event TShowScreenTipEvent Vcl.ScreenTips void (TObject *Manager, TBasicAction *Action, bool &ShowScreenTip)
+event TSkAnimationDrawEvent Vcl.Skia void (TObject *ASender, const _di_ISkCanvas ACanvas, const TRectF &ADest, const double AProgress, const float AOpacity)
+event TSkDrawEvent Vcl.Skia void (TObject *ASender, const _di_ISkCanvas ACanvas, const TRectF &ADest, const float AOpacity)
 event TSocketErrorEvent System.Win.ScktComp void (TObject *Sender, TCustomWinSocket *Socket, TErrorEvent ErrorEvent, int &ErrorCode)
 event TSocketNotifyEvent System.Win.ScktComp void (TObject *Sender, TCustomWinSocket *Socket)
 event TSourceChangedEvent Vcl.Edge void (TCustomEdgeBrowser *Sender, bool IsNewDocument)
@@ -4309,6 +4498,10 @@ event TTabChangeEvent Vcl.Tabs void (TObject *Sender, int NewTab, bool &AllowCha
 event TTabChangingEvent Vcl.ComCtrls void (TObject *Sender, bool &AllowChange)
 event TTabGetImageEvent Vcl.ComCtrls void (TObject *Sender, int TabIndex, int &ImageIndex)
 event TTabSetDrawTabEvent Vcl.Tabs void (TObject *Sender, TCanvas *TabCanvas, const TRect &R, int Index, bool Selected)
+event TTabViewTabCloseEvent Vcl.TabView void (TObject *Sender, TTabViewTab *ATab, bool &ACanClose)
+event TTabViewTabDrawContentEvent Vcl.TabView void (TObject *Sender, TTabViewTab *ATab, TCanvas *ACanvas, const TRect &ADrawRect, bool &ADrawDefault)
+event TTabViewTabDrawEvent Vcl.TabView void (TObject *Sender, TTabViewTab *ATab, TCanvas *ACanvas)
+event TTabViewTabInitEvent Vcl.TabView void (TObject *Sender, TTabViewTab *ATab)
 event TTaskDlgClickEvent Vcl.Dialogs void (TObject *Sender, TModalResult ModalResult, bool &CanClose)
 event TTaskDlgTimerEvent Vcl.Dialogs void (TObject *Sender, unsigned TickCount, bool &Reset)
 event TTetheringBeforeConnectEvent System.Tether.Manager void (TObject *const Sender, const TTetheringProfileInfo &AProfileInfo, bool &AllowConnect)

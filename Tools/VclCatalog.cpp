@@ -16,6 +16,7 @@
 //   event   <type> <types of the parameters...> [=<type of the result>]
 //   items   <collection> <class of its items>
 //   class   <name> <base class or ->
+//   class   TActionClientItem:<command style> TActionClientItem   with the class of its CommandProperties then
 //   <space><place> <property> <type> [<default> | ro]   what the class adds to its base class or changes
 //
 // The place is where C++Builder writes the property, relative to the others.
@@ -178,6 +179,54 @@ void AddItemClasses(PTypeInfo type)
     }
 }
 
+/// The class of the command properties of an item in an action bar for each of its command styles, as
+/// Vcl.ActnMan.pas creates them. With csCustom, the program chooses the class.
+const std::pair<const char*, const char*> kCommandProperties[] = {
+    {"csButton", "TButtonProperties"},     {"csMenu", "TMenuProperties"},         {"csSeparator", "TTextProperties"},
+    {"csText", "TTextProperties"},         {"csGallery", "TGalleryProperties"},   {"csComboBox", "TComboBoxProperties"},
+    {"csCheckBox", "TCheckBoxProperties"}, {"csRadioButton", "TCheckBoxProperties"}, {"csControl", "TControlProperties"}};
+
+/// Of the unit Vcl.ActnMan. No property and no new component leads to these.
+void AddActionBarClasses(System::Rtti::TRttiContext& context)
+{
+    const auto add = [&context](const std::string& name) {
+        const auto type = context.FindType(System::UnicodeString(("Vcl.ActnMan." + name).c_str()));
+        if (!type) {
+            fprintf(stderr, "%s: not found\n", name.c_str());
+            return false;
+        }
+        AddClass(type->Handle);
+        return true;
+    };
+    if (add("TActionClientItem")) {
+        items["TActionClients"] = "TActionClientItem";
+    }
+    for (const auto& style : kCommandProperties) {
+        add(style.second);
+    }
+}
+
+void WriteCommandProperties(FILE* file)
+{
+    const auto item = classes.find("TActionClientItem");
+    if (item == classes.end()) {
+        return;
+    }
+    const std::vector<Published> properties = PropertiesOf(item->second);
+    const auto found = std::find_if(properties.begin(), properties.end(),
+                                    [](const Published& property) { return property.name == "CommandProperties"; });
+    if (found == properties.end()) {
+        fprintf(stderr, "TActionClientItem: no CommandProperties\n");
+        return;
+    }
+    for (const auto& style : kCommandProperties) {
+        if (classes.count(style.second)) {
+            fprintf(file, "class TActionClientItem:%s TActionClientItem\n %d CommandProperties %s\n", style.first,
+                    static_cast<int>(found - properties.begin()), style.second);
+        }
+    }
+}
+
 void WriteType(FILE* file, System::Rtti::TRttiContext& context, const std::string& name, PTypeInfo type)
 {
     const char* const text = name.c_str();
@@ -274,7 +323,8 @@ int wmain(int argc, wchar_t** argv)
           L"dsnapcon", L"DbxCommonDriver", L"dbexpress", L"dbxcds", L"adortl", L"inet", L"inetdb", L"soaprtl",
           L"IndySystem", L"IndyCore", L"IndyProtocols", L"IndyIPCommon", L"IndyIPClient", L"IndyIPServer",
           L"DataSnapCommon", L"DataSnapClient", L"RESTComponents", L"FireDACCommon", L"FireDAC", L"vclFireDAC",
-          L"tethering", L"CloudService", L"bcbsmp", L"vcldsnap"}) {
+          L"tethering", L"CloudService", L"bcbsmp", L"vcldsnap", L"vclribbon", L"vclwinxnav", L"Skia.Package.RTL",
+          L"Skia.Package.VCL"}) {
         try {
             LoadPackage(System::UnicodeString(name) + L"370.bpl"); // the version of C++Builder 13
         } catch (const System::Sysutils::Exception& error) {
@@ -296,6 +346,7 @@ int wmain(int argc, wchar_t** argv)
     for (const auto& component : components) {
         AddItemClasses(component.second);
     }
+    AddActionBarClasses(context);
 
     FILE* const file = _wfopen(argv[1], L"wb");
     if (!file) {
@@ -330,6 +381,7 @@ int wmain(int argc, wchar_t** argv)
     for (const auto& known : classes) {
         WriteClass(file, written, known.second);
     }
+    WriteCommandProperties(file);
     fclose(file);
     TerminateProcess(GetCurrentProcess(), 0); // not all of the components survive their end without a window
     return 0;

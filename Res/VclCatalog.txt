@@ -36,6 +36,10 @@ enum TBrowseForFolderOption 0 bifBrowseForComputer bifBrowseForPrinter bifBrowse
 enum TBrowseForFolderOptionEx 0 bifeHidePinnedPlaces bifeNoDereferenceLinks bifeForceShowHidden bifeAllowMultiselect
 enum TBrushStyle 0 bsSolid bsClear bsHorizontal bsVertical bsFDiagonal bsBDiagonal bsCross bsDiagCross
 enum TButtonLayout 0 blGlyphLeft blGlyphRight blGlyphTop blGlyphBottom
+enum TButtonProperties.TButtonSize 0 bsSmall bsLarge
+enum TButtonProperties.TButtonType 0 btNone btDropDown btSplit btGallery
+enum TButtonProperties.TGroupPosition 0 gpNone gpStart gpMiddle gpEnd gpSingle
+enum TButtonProperties.TTextAssociation 0 taImage taDropdown
 enum TButtonStyle 0 bsAutoDetect bsWin31 bsNew
 enum TCalDayOfWeek 0 dowMonday dowTuesday dowWednesday dowThursday dowFriday dowSaturday dowSunday dowLocaleDefault
 enum TCaptionOptions 0 coNone coSelective coAll
@@ -53,6 +57,7 @@ enum TColumnButtonStyle 0 cbsAuto cbsEllipsis cbsNone
 enum TComboBoxExStyle 0 csExDropDown csExSimple csExDropDownList
 enum TComboBoxExStyleEx 0 csExCaseSensitive csExNoEditImage csExNoEditImageIndent csExNoSizeLimit csExPathWordBreak
 enum TComboBoxStyle 0 csDropDown csSimple csDropDownList csOwnerDrawFixed csOwnerDrawVariable
+enum TCommandStyle 0 csButton csMenu csSeparator csText csGallery csComboBox csCheckBox csRadioButton csControl csCustom
 enum TCommandType 0 cmdUnknown cmdText cmdTable cmdStoredProc cmdFile cmdTableDirect
 enum TCommonAVI 0 aviNone aviFindFolder aviFindFile aviFindComputer aviCopyFiles aviCopyFile aviRecycleFile aviEmptyRecycle aviDeleteFile
 enum TConnectKind 0 ckRunningOrNew ckNewInstance ckRunningInstance ckRemote ckAttachToInterface
@@ -75,6 +80,7 @@ enum TCustomGesturePreview.TLegendPosition 0 lpNone lpTop lpBottom
 enum TCustomGestureRecorder.TDrawingStyle 0 dsNormal dsGradient
 enum TCustomLinkLabel.TLinkAlignment 0 taLeftJustify taRightJustify
 enum TCustomRESTRequest.TAssignedValue 0 rvAccept rvHandleRedirects rvAcceptCharset rvAcceptEncoding rvAllowCookies rvConnectTimeout rvReadTimeout
+enum TCustomRibbonGroup.TGroupAlign 0 gaHorizontal gaVertical
 enum TCustomTouchKeyboard.TDrawingStyle 0 dsNormal dsGradient
 enum TDBCtrlGridBorder 0 gbNone gbRaised
 enum TDBCtrlGridOrientation 0 goVertical goHorizontal
@@ -181,6 +187,8 @@ enum TFontStyle 0 fsBold fsItalic fsUnderline fsStrikeOut
 enum TFormBorderStyle 0 bsNone bsSingle bsSizeable bsDialog bsToolWindow bsSizeToolWin
 enum TFormStyle 0 fsNormal fsMDIChild fsMDIForm fsStayOnTop
 enum TFormTabsBarAcceptMode 0 ftbamAuto ftbamManual
+enum TGalleryProperties.TGalleryType 0 gtDropDown gtGrid gtRibbon
+enum TGalleryResize 0 grNone grVertical grBoth
 enum TGaugeKind 0 gkText gkHorizontalBar gkVerticalBar gkPie gkNeedle
 enum TGeneratorFieldType 0 ftString ftInteger ftSingle ftBoolean ftBitmap ftUInteger ftCurrency ftDateTime ftTStrings ftDate ftTime ftChar
 enum TGeneratorOption 0 optShuffle optRepeat
@@ -204,6 +212,7 @@ enum THeaderStyle 0 hsButtons hsFlat
 enum THelpType 0 htKeyword htContext
 enum THintPosition 0 hpAutoFromTop hpAutoFromCenter hpAutoFromBottom hpBelow hpAbove
 enum TIconArrangement 0 iaTop iaLeft
+enum TIconSize 0 isSmall isMedium isLarge
 enum TIdCardAddressAttribute 0 tatHome tatDomestic tatInternational tatPostal tatParcel tatWork tatPreferred
 enum TIdCustomUserManagerOption 0 umoCaseSensitiveUsername umoCaseSensitivePassword
 enum TIdDICTAuthenticationType 0 datDefault datSASL
@@ -283,6 +292,7 @@ enum TMethodType 0 mtAny mtGet mtPut mtPost mtHead mtDelete mtPatch
 enum TMultiSelectStyles 0 msControlSelect msShiftSelect msVisibleOnly msSiblingOnly
 enum TNavigateBtn 0 nbFirst nbPrior nbNext nbLast nbInsert nbDelete nbEdit nbPost nbCancel nbRefresh nbApplyUpdates nbCancelUpdates
 enum TNavigateButton 0 nbFirst nbPrior nbNext nbLast nbInsert nbDelete nbEdit nbPost nbCancel nbRefresh nbApplyUpdates nbCancelUpdates
+enum TNavigationViewItemSelectionStyle 0 nvissThemed nvissColor nvissModernRect nvissModernRounded
 enum TNavigatorOrientation 0 orHorizontal orVertical
 enum TNotifyFilter 0 nfFileNameChange nfDirNameChange nfAttributeChange nfSizeChange nfWriteChange nfSecurityChange
 enum TNumberBoxCurrencyFormat 0 nbcfPrefix nbcfPostfix nbcfPrefixSpace nbcfPostfixSpace nbcfNone
@@ -317,6 +327,7 @@ enum TProgressBarStyle 0 pbstNormal pbstMarquee
 enum TProviderFlag 0 pfInUpdate pfInWhere pfInKey pfHidden
 enum TProviderOption 0 poFetchBlobsOnDemand poFetchDetailsOnDemand poIncFieldProps poCascadeDeletes poCascadeUpdates poReadOnly poAllowMultiRecordUpdates poDisableInserts poDisableEdits poDisableDeletes poNoReset poAutoRefresh poPropogateChanges poAllowCommandText poRetainServerOrder poUseQuoteChar
 enum TQueryRecordTypes 0 qtA qtNS qtMD qtMF qtName qtSOA qtMB qtMG qtMR qtNull qtWKS qtPTR qtHINFO qtMINFO qtMX qtTXT qtRT qtNSAP qtNSAP_PTR qtSIG qtAAAA qtService qtNAPTR qtCERT qtV6Addr qtDName qtR40 qtOptional qtIXFR qtAXFR qtSTAR
+enum TQuickAccessToolbar.TQATPosition 0 qpTop qpBottom
 enum TRESTRequestMethod 0 rmPOST rmPUT rmGET rmDELETE rmPATCH
 enum TRESTRequestParameterKind 0 pkCOOKIE pkGETorPOST pkURLSEGMENT pkHTTPHEADER pkREQUESTBODY pkFILE pkQUERY
 enum TRESTRequestParameterOption 0 poDoNotEncode poTransient poAutoCreated poFlatArray poPHPArray poListArray poSqids
@@ -326,6 +337,8 @@ enum TResizeStyle 0 rsNone rsLine rsUpdate rsPattern
 enum TRoundedCornerType 0 rcDefault rcOff rcOn rcSmall
 enum TSOAPConvertOption 0 soSendUntyped soSendMultiRefObj soSendMultiRefArray soTryAllSchema soRootRefNodesToBody soDocument soReturnSuccessForFault soUTF8InHeader soDontSendEmptyNodes soCacheMimeResponse soDontClearOutBoundHeaders soCustomFaultAtDetailsNode soLiteralParams soUTF8EncodeXML soXXXXHdr soFormElementUnqualifed soSOAP12 soDontSendVarArrayType
 enum TSQLCommandType 1 ctQuery ctTable ctStoredProc ctServerMethod
+enum TScreenTipOption 0 soShowHeader soShowShortCut
+enum TScreenTipPopupType 0 ptCustom ptHelp ptInfo
 enum TScrollBarKind 0 sbHorizontal sbVertical
 enum TScrollBarStyle 0 ssRegular ssFlat ssHotTrack
 enum TScrollOrientation 0 soLeftRight soUpDown
@@ -346,6 +359,18 @@ enum TShowCmd 0 scHide scMaximize scMinimize scRestore scShow scShowDefault scSh
 enum TShowTags 0 stAll stAlignedSiteTags stScript stStyle stComment stArea stUnknown stMisc
 enum TSizeMode 0 smClip smCenter smScale smStretch smAutoSize
 enum TSizeStyle 0 ssAbsolute ssPercent ssAuto
+enum TSkAnimatedImageWrapMode 0 Fit FitCrop Original OriginalCenter Place Stretch
+enum TSkControlRenderBackend 0 Default Raster HardwareAcceleration
+enum TSkFontComponent.TSkFontSlant 0 Regular Italic Oblique
+enum TSkFontComponent.TSkFontStretch 0 UltraCondensed ExtraCondensed Condensed SemiCondensed Regular SemiExpanded Expanded ExtraExpanded UltraExpanded
+enum TSkFontComponent.TSkFontWeight 0 Thin UltraLight Light SemiLight Regular Medium Semibold Bold UltraBold Black UltraBlack
+enum TSkStyledSetting 0 Family Size Style FontColor Other
+enum TSkSvgWrapMode 0 Default Fit FitCrop Original OriginalCenter Place Stretch Tile
+enum TSkTextDecoration 0 Underline Overline LineThrough
+enum TSkTextDecorationStyle 0 Solid Double Dotted Dashed Wavy
+enum TSkTextHorzAlign 0 Center Leading Trailing Justify
+enum TSkTextTrimming 0 None Character Word
+enum TSkTextVertAlign 0 Center Leading Trailing
 enum TSocksAuthentication 0 saNoAuthentication saUsernamePassword
 enum TSocksVersion 0 svNoSocks svSocks4 svSocks4A svSocks5
 enum TSortType 0 stNone stData stText stBoth
@@ -382,6 +407,7 @@ enum TThumbTabProperty 0 AppThumbAlways AppThumbWhenActive AppPeekAlways AppPeek
 enum TTickMark 0 tmBottomRight tmTopLeft tmBoth
 enum TTickStyle 0 tsNone tsAuto tsManual
 enum TTileSizeType 0 tstAutoSize tstFixedWidth tstFixedHeight tstFixedSize
+enum TTipBorderStyle 0 hbsNormal hbsRounded
 enum TTipMode 0 tipClose tipOpen tipDontCare
 enum TToggleSwitchState 0 tssOff tssOn
 enum TToolButtonStyle 0 tbsButton tbsCheck tbsDropDown tbsSeparator tbsDivider tbsTextButton tbsWholeDropDown
@@ -494,7 +520,10 @@ set TQueryType TQueryRecordTypes
 set TRESTRequestParameterOptions TRESTRequestParameterOption
 set TSOAPConvertOptions TSOAPConvertOption
 set TSOAPInvokeOptions SOAPInvokeOptions
+set TScreenTipOptions TScreenTipOption
 set TShellObjectTypes TShellObjectType
+set TSkStyledSettings TSkStyledSetting
+set TSkTextDecorations TSkTextDecoration
 set TStyleElements TStyleElement
 set TTBGradientDrawingOptions TTBGradientDrawingOption
 set TTableScopes TTableScope
@@ -548,6 +577,7 @@ event TAfterUpdateRecordEvent TObject TDataSet TCustomClientDataSet TUpdateKind
 event TAggUpdateEvent TAggregate
 event TAlignInsertBeforeEvent TWinControl TControl TControl =Boolean
 event TAlignPositionEvent TWinControl TControl Integer Integer Integer Integer TRect TAlignInfo
+int TAlphaColor 0 4294967295
 event TApplicationChosenEvent TObject IDataTransferManager ITargetApplicationChosenEventArgs
 other TArray<System.Byte>
 other TArray<System.Generics.Collections.TPair<System.string,System.string>>
@@ -623,6 +653,7 @@ event TControlResizeEvent TWebBrowser IHTMLEventObj Integer =WordBool
 event TControlSelectEvent TWebBrowser IHTMLEventObj =WordBool
 event TCreateAdapterEvent TObject TBindSourceAdapter
 event TCreateContentEvent TObject Boolean
+event TCreateScreenTipEvent TObject TScreenTipItem
 event TCreateSubItemsEvent TObject TListItem TCustomGestureCollectionItem
 event TCreatingListErrorEvent TObject Cardinal string Boolean
 event TCredentialsStorage.TCredentialAuthEvent TObject TAuthTargetType string string string string Boolean TAuthPersistenceType
@@ -632,6 +663,9 @@ event TCustomHCCreateSectionClassEvent TCustomHeaderControl THeaderSectionClass
 event TCustomRESTClientNotifyEvent TCustomRESTClient
 event TCustomRESTRequestNotifyEvent TCustomRESTRequest
 event TCustomRESTResponseDataSetAdapter.TJSONValueErrorEvent TObject TCustomRESTResponseDataSetAdapter.TJSONValueError string
+event TCustomRibbon.TTabChangeEvent TObject Integer Integer Boolean
+event TCustomRibbon.TTabVisibleChangedEvent TObject Integer Boolean
+event TCustomRibbonQuickAccessToolbar.TMoreCommandsEvent TObject Boolean
 event TCustomSectionNotifyEvent TCustomHeaderControl THeaderSection
 event TCustomSectionTrackEvent TCustomHeaderControl THeaderSection Integer TSectionTrackState
 event TDBGridClickEvent TColumn
@@ -683,6 +717,7 @@ event TDrawPickerCellEvent TObject TPickerCellDrawInfo
 event TDrawSectionEvent THeaderControl THeaderSection TRect Boolean
 event TDrawTabEvent TCustomTabControl Integer TRect Boolean
 event TDrawViewInfoEvent TObject TDrawViewInfoParams TCellItemViewInfo
+event TDuplicateCreateErrorEvent TObject TBasicAction
 event TEditDesignerEvent TCustomHTMLEditDesigner Integer IHTMLEventObj HRESULT
 string TEditMask
 event TElementCreatedEvent TWebBrowserInsertTag IHTMLElement
@@ -1158,6 +1193,7 @@ event TMenuChangeEvent TObject TMenuItem Boolean
 event TMenuDrawItemEvent TObject TCanvas TRect Boolean
 event TMenuMeasureItemEvent TObject TCanvas Integer Integer
 event TMenuPopupEvent TObject TCustomActionControl
+int TMergeRange 0 2147483647
 event TMessageEvent tagMSG Boolean
 int TMinuteIncrement 1 30
 int TModalResult -2147483648 2147483647
@@ -1171,6 +1207,10 @@ event TMovedEvent TObject Integer Integer
 event TNavigateButtonEvent TObject TNavigateButton
 event TNavigationCompletedEvent TCustomEdgeBrowser Boolean TOleEnum
 event TNavigationStartingEvent TCustomEdgeBrowser TNavigationStartingEventArgs
+event TNavigationViewItemDrawContentEvent TObject TNavigationViewItem TCanvas TRect Boolean
+event TNavigationViewItemDrawEvent TObject TNavigationViewItem TCanvas
+event TNavigationViewItemGetSelectionColorsEvent TObject TNavigationViewItem TColor TColor TColor Byte
+event TNavigationViewItemInitEvent TObject TNavigationViewItem
 event TNeedClientCertificateEvent TObject TURLRequest TCertificateList Integer
 event TNewWindowRequestedEvent TCustomEdgeBrowser TNewWindowRequestedEventArgs
 event TNodeChangeEvent IXMLNode TNodeChange
@@ -1257,6 +1297,7 @@ event TReceiveDataEvent TObject Int64 Int64 Boolean
 event TReceiveDataExEvent TObject Int64 Int64 Pointer Cardinal Boolean
 event TReceiveErrorEvent TObject TIdTCPConnection string Exception string Boolean
 event TReceivingDataEvent Integer Integer
+event TRecentItemClickEvent TObject string Integer
 event TReconcileErrorEvent TCustomClientDataSet EReconcileError TUpdateKind TReconcileAction
 event TRecordChangeCompleteEvent TCustomADODataSet TEventReason Integer Error TEventStatus
 event TRecordsetCreate TCustomADODataSet _Recordset
@@ -1289,6 +1330,7 @@ event TSBCreatePanelClassEvent TCustomStatusBar TStatusPanelClass
 event TSOAPHttpErrorEvent THTTPReqResp IHTTPResponse ESOAPHTTPException TSOAPHttpErrorAction
 event TSQLConnectionLoginEvent TSQLConnection TStrings
 event TSaveActionStateEvent TCustomWebBrowserCommandUpdater TObject TCommandState Boolean
+event TScreenTipWinClass TObject TScreenTipsWindowClass
 event TScriptDialogOpeningEvent TCustomEdgeBrowser TScriptDialogOpeningEventArgs
 event TScriptletonscriptletevent TObject WideString OleVariant
 int TScrollBarInc 1 32767
@@ -1310,6 +1352,10 @@ int TShortCut 0 65535
 event TShortCutEvent TWMKey Boolean
 event TShowContextMenuEvent TObject Cardinal PtagPOINT IInterface IDispatch HRESULT
 event TShowHintEvent string Boolean THintInfo
+event TShowScreenTipEvent TObject TBasicAction Boolean
+event TSkAnimationDrawEvent TObject ISkCanvas TRectF Double Single
+event TSkDrawEvent TObject ISkCanvas TRectF Single
+string TSkSvgSource
 event TSocketErrorEvent TObject TCustomWinSocket TErrorEvent Integer
 event TSocketNotifyEvent TObject TCustomWinSocket
 event TSourceChangedEvent TCustomEdgeBrowser Boolean
@@ -1349,6 +1395,10 @@ event TTabChangingEvent TObject Boolean
 event TTabGetImageEvent TObject Integer Integer
 int TTabOrder -1 32767
 event TTabSetDrawTabEvent TObject TCanvas TRect Integer Boolean
+event TTabViewTabCloseEvent TObject TTabViewTab Boolean
+event TTabViewTabDrawContentEvent TObject TTabViewTab TCanvas TRect Boolean
+event TTabViewTabDrawEvent TObject TTabViewTab TCanvas
+event TTabViewTabInitEvent TObject TTabViewTab
 int TTaskDialogIcon -2147483648 2147483647
 event TTaskDlgClickEvent TObject TModalResult Boolean
 event TTaskDlgTimerEvent TObject Cardinal Boolean
@@ -1462,6 +1512,7 @@ string WideString
 int Word 0 65535
 string string
 items TActionBars TActionBarItem
+items TActionClients TActionClientItem
 items TActionCollection TLocalAction
 items TActionListCollection TActionListItem
 items TAggregates TAggregate
@@ -1512,6 +1563,8 @@ items TLinkGridToDataSourceColumns TLinkGridToDataSourceColumn
 items TListColumns TListColumn
 items TListGroups TListGroup
 items TMethods TBindArtifactItem
+items TNavigationViewItems TNavigationViewItem
+items TOptionItems TOptionItem
 items TOutputConverters TBindArtifactItem
 items TParameters TParameter
 items TParams TParam
@@ -1519,12 +1572,16 @@ items TRESTRequestParameterList TRESTRequestParameter
 items TRecipientCollection TRecipientItem
 items TRelativePanelControlCollection TRelativePanelControlItem
 items TResourceCollection TLocalResource
+items TRibbonTabs TRibbonTabItem
 items TRowCollection TRowItem
 items TScopeMappings TScopeMappingItem
+items TScreenTipsCollection TScreenTipItem
 items TServerCollection TServerItem
+items TSkLabel.TWordsCollection TSkLabel.TWordsItem
 items TStackPanelControlCollection TStackPanelControlItem
 items TStaticListItems TListControlItem
 items TStatusPanels TStatusPanel
+items TTabViewTabs TTabViewTab
 items TTaskDialogButtons TTaskDialogRadioButtonItem
 items TThumbBarButtonList TThumbBarButton
 items TTileColumns TTileColumn
@@ -1748,6 +1805,25 @@ class TActionBars TActionClientsCollection
  1 HintShortCuts Boolean 1
  2 SessionCount Integer 0
  3 ShowHints Boolean 1
+class TActionClientItem TActionClient
+ 9 Action TContainedAction
+ 10 Caption string
+ 11 CommandStyle TCommandStyle 0
+ 12 Default Boolean 0
+ 13 HelpContext THelpContext 0
+ 14 ImageIndex TImageIndex -1
+ 15 ImageName TImageName
+ 16 KeyTip string
+ 17 MergeIndex TMergeRange 0
+ 18 NewCol Boolean 0
+ 19 NewRow Boolean 0
+ 20 LastSession Integer 0
+ 21 ShowCaption Boolean 1
+ 22 ShowGlyph Boolean 1
+ 23 ShowShortCut Boolean 1
+ 24 ShortCut TShortCut 0
+ 25 UsageCount Integer 0
+ 26 CommandProperties TCommandProperties
 class TActionClients TActionClientsCollection
  0 AutoHotKeys Boolean 1
  1 Customizable Boolean 1
@@ -2101,6 +2177,14 @@ class TApplicationEvents TCustomApplicationEvents
  16 OnSettingChange TSettingChangeEvent
  17 OnShowHint TShowHintEvent
  18 OnShortCut TShortCutEvent
+class TApplicationMenu TPersistent
+ 0 Caption string
+ 1 CommandType TCommandType 0
+ 2 Icon TIcon
+ 3 IconSize TIconSize 1
+ 4 KeyTip string
+ 5 Menu TRibbonApplicationMenuBar
+ 6 ScreenTip TScreenTipItem
 class TArrayField TObjectField
 class TNumericField TField
  2 Alignment TAlignment 1
@@ -2797,6 +2881,12 @@ class TButtonGroup TCustomControl
  78 OnMouseWheelUp TMouseWheelUpDownEvent
  79 OnStartDock TStartDockEvent
  80 OnStartDrag TStartDragEvent
+class TCommandProperties TPersistent
+class TButtonProperties TCommandProperties
+ 0 ButtonSize TButtonProperties.TButtonSize 0
+ 1 ButtonType TButtonProperties.TButtonType 0
+ 2 GroupPosition TButtonProperties.TGroupPosition 0
+ 3 TextAssociation TButtonProperties.TTextAssociation 0
 class TCustomEdit TWinControl
  15 TabStop Boolean 1
 class TCustomButtonedEdit TCustomEdit
@@ -3483,6 +3573,8 @@ class TCheckBox TCustomCheckBox
  64 OnMouseUp TMouseEvent
  65 OnStartDock TStartDockEvent
  66 OnStartDrag TStartDragEvent
+class TCheckBoxProperties TCommandProperties
+ 0 Width Integer
 class TCheckConstraint TCollectionItem
  0 CustomConstraint string
  1 ErrorMessage string
@@ -4041,6 +4133,12 @@ class TComboBoxEx TCustomComboBoxEx
  72 OnStartDrag TStartDragEvent
  73 Images TCustomImageList
  74 DropDownCount Integer 8
+class TControlProperties TCheckBoxProperties
+ 1 ContainedControl TControl
+ 2 LabelWidth Integer -1
+ 3 Text string
+class TComboBoxProperties TControlProperties
+ 4 AllowResize TGalleryResize 0
 class TListControlItem TCollectionItem
  0 Caption string
  1 ImageIndex TImageIndex -1
@@ -4437,6 +4535,7 @@ class TCustomActionBarColorMap TComponent
 class TCustomActionClass TCustomAction
 class TCustomActionCombo TCustomComboBoxEx
 class TCustomActionControl TGraphicControl
+class TCustomActionControlBar TCustomActionToolBar
 class TCustomActionPopupMenu TCustomActionMenuBar
 class TThemedPopupMenu TCustomActionPopupMenu
 class TCustomActionPopupMenuEx TThemedPopupMenu
@@ -4599,6 +4698,7 @@ class TCustomMemo TCustomEdit
 class TCustomMenuButton TCustomButtonControl
 class TCustomUtilityButton TCustomButtonControl
 class TCustomMenuExpandBtn TCustomUtilityButton
+class TCustomNavigationView TCustomControl
 class TCustomNotificationCenter TComponent
 class TCustomNumberBox TCustomEdit
 class TCustomObjectBroker TComponent
@@ -4621,6 +4721,40 @@ class TCustomRelativePanel TCustomPanel
 class TCustomResolver TComponent
 class TDomBaseComponent TComponent
 class TCustomResourceResolver TDomBaseComponent
+class TCustomRibbon TCustomControl
+class TXPColorMap TCustomActionBarColorMap
+ 2 ShadowColor TColor -16777195
+ 3 Color TColor -16777201
+ 4 DisabledColor TColor 8421504
+ 5 DisabledFontColor TColor -16777199
+ 6 DisabledFontShadow TColor -16777196
+ 7 FontColor TColor -16777208
+ 8 HighlightColor TColor
+ 9 HotColor TColor 536870912
+ 10 HotFontColor TColor 536870912
+ 11 MenuColor TColor -16777211
+ 12 FrameTopLeftInner TColor 16777215
+ 13 FrameTopLeftOuter TColor 8029834
+ 14 FrameBottomRightInner TColor 16777215
+ 15 FrameBottomRightOuter TColor 8029834
+ 16 BtnFrameColor TColor 13003057
+ 17 BtnSelectedColor TColor 16777215
+ 18 BtnSelectedFont TColor -16777208
+ 19 SelectedColor TColor 15717318
+ 20 SelectedFontColor TColor 0
+ 21 UnusedColor TColor
+ 22 OnColorChange TNotifyEvent
+class TCustomRibbonColorMap TXPColorMap
+class TCustomRibbonComboBox TCustomEdit
+class TCustomRibbonGalleryBar TActionToolBar
+ 16 Align TAlign 0
+class TXPStylePopupMenu TCustomActionPopupMenu
+class TRibbonActionPopupMenu TXPStylePopupMenu
+class TCustomRibbonGalleryPopupBar TRibbonActionPopupMenu
+class TCustomRibbonGroup TCustomActionControlBar
+class TCustomRibbonPage TCustomControl
+class TCustomRibbonQuickAccessPopupToolbar TCustomActionPopupMenu
+class TCustomRibbonQuickAccessToolbar TCustomActionToolBar
 class TCustomRichEdit TCustomMemo
 class TCustomSQLDataSet TDataSet
  2 ParseSelectSql TParseSqlEvent
@@ -4641,6 +4775,9 @@ class TCustomSQLDataSet TDataSet
  17 AfterRefresh TDataSetNotifyEvent
  18 OnCalcFields TDataSetNotifyEvent
  19 Active Boolean 0
+class TCustomScreenTipsManager TComponent
+class TCustomScreenTipsPopup TCustomControl
+ 15 ShowHint Boolean 1
 class TCustomSelectionDesigner TCustomHTMLEditDesigner
 class TCustomServerSocket TCustomSocket
 class TCustomSharingContract TComponent
@@ -4658,6 +4795,7 @@ class TCustomStaticListAction TCustomListAction
 class TCustomStaticText TWinControl
 class TCustomStatusBar TWinControl
 class TCustomTabControl TWinControl
+class TCustomTabView TCustomControl
 class TCustomTaskDialog TComponent
 class TTaskbarHandler TComponent
 class TTaskbarBase TTaskbarHandler
@@ -6046,6 +6184,10 @@ class TDirectoryOutline TCustomOutline
  60 OnMouseUp TMouseEvent
  61 OnStartDock TStartDockEvent
  62 OnStartDrag TStartDragEvent
+class TDisplayOffset TPersistent
+ 0 Control TControl
+ 1 X Integer 0
+ 2 Y Integer 5
 class TDisplayServices TCustomDisplayServices
  2 WebBrowser TWebBrowserEx
 class TDockClientInfo TComponent
@@ -8168,6 +8310,10 @@ class TFrame TCustomFrame
  76 OnStartDock TStartDockEvent
  77 OnStartDrag TStartDragEvent
  78 OnUnDock TUnDockEvent
+class TGalleryProperties TButtonProperties
+ 4 GalleryType TGalleryProperties.TGalleryType 1
+ 5 ItemsPerRow Integer 4
+ 6 ShowRichContent Boolean 0
 class TGauge TGraphicControl
  15 Align TAlign 0
  16 Anchors TAnchors 3
@@ -8752,6 +8898,8 @@ class THeaderSection TCollectionItem
  14 Width Integer
 class THeaderSections TCollection
 class THelpAction TAction
+class TOffice2007Button TGraphicControl
+class THelpButton TOffice2007Button
 class THelpContents THelpAction
 class THelpContextAction THelpAction
 class THelpOnHelp THelpAction
@@ -11253,6 +11401,11 @@ class TMenuItem TComponent
  22 OnDrawItem TMenuDrawItemEvent
  23 OnAdvancedDrawItem TAdvancedMenuDrawItemEvent
  24 OnMeasureItem TMenuMeasureItemEvent
+class TMenuProperties TControlProperties
+ 4 Content TStrings
+ 5 Font TFont
+ 6 Height Integer
+ 7 ShowRichContent Boolean 0
 class TMenuResizeActionControl TCustomActionControl
 class TMethods TBindArtifacts
 class TMidasConnection TDCOMConnection
@@ -11337,6 +11490,96 @@ class TMtsDataModule TRemoteDataModule
  6 OnDeactivate TNotifyEvent
  7 Pooled Boolean
 class TNavButton TSpeedButton
+class TNavigationView TCustomNavigationView
+ 15 Align TAlign 0
+ 16 Anchors TAnchors 3
+ 17 BiDiMode TBiDiMode
+ 18 Constraints TSizeConstraints
+ 19 Ctl3D Boolean
+ 20 Color TColor -16777201
+ 21 CompactMode Boolean
+ 22 DragCursor TCursor -12
+ 23 DragKind TDragKind 0
+ 24 DragMode TDragMode 0
+ 25 Enabled Boolean 1
+ 26 Font TFont
+ 27 Images TCustomImageList
+ 28 MouseWheelScroll Boolean 1
+ 29 ParentBiDiMode Boolean 1
+ 30 ParentColor Boolean 1
+ 31 ParentCtl3D Boolean 1
+ 32 ParentDoubleBuffered Boolean 1
+ 33 ParentFont Boolean 1
+ 34 ParentShowHint Boolean 1
+ 35 PopupMenu TPopupMenu
+ 36 ShowHint Boolean
+ 37 Items TNavigationViewItems
+ 38 ItemIndex Integer -1
+ 39 ItemOptions TNavigationViewItemOptions
+ 40 ItemSelectionOptions TNavigationViewItemSelectionOptions
+ 41 ItemHeight Integer
+ 42 ItemsMargins TPadding
+ 43 ItemSpacing Integer 0
+ 44 TabStop Boolean 0
+ 45 TabOrder TTabOrder -1
+ 46 Touch TTouchManager
+ 47 Transparent Boolean 0
+ 48 Visible Boolean 1
+ 49 ForegroundColor TColor -16777198
+ 50 NormalWidth Integer
+ 51 StyleElements TStyleElements 7
+ 52 StyleName string
+ 53 ShowMenuButton Boolean 0
+ 54 OnClick TNotifyEvent
+ 55 OnContextPopup TContextPopupEvent
+ 56 OnChangingItem TNotifyEvent
+ 57 OnChangeItem TNotifyEvent
+ 58 OnDblClick TNotifyEvent
+ 59 OnDragDrop TDragDropEvent
+ 60 OnDragOver TDragOverEvent
+ 61 OnDrawItem TNavigationViewItemDrawEvent
+ 62 OnDrawItemContent TNavigationViewItemDrawContentEvent
+ 63 OnEndDock TEndDragEvent
+ 64 OnEndDrag TEndDragEvent
+ 65 OnEnter TNotifyEvent
+ 66 OnExit TNotifyEvent
+ 67 OnInitItem TNavigationViewItemInitEvent
+ 68 OnGetItemSelectionColors TNavigationViewItemGetSelectionColorsEvent
+ 69 OnGesture TGestureEvent
+ 70 OnKeyDown TKeyEvent
+ 71 OnKeyPress TKeyPressEvent
+ 72 OnKeyUp TKeyEvent
+ 73 OnMenuButtonClick TNotifyEvent
+ 74 OnMouseActivate TMouseActivateEvent
+ 75 OnMouseDown TMouseEvent
+ 76 OnMouseEnter TNotifyEvent
+ 77 OnMouseLeave TNotifyEvent
+ 78 OnMouseMove TMouseMoveEvent
+ 79 OnMouseUp TMouseEvent
+ 80 OnMouseWheelDown TMouseWheelUpDownEvent
+ 81 OnMouseWheelUp TMouseWheelUpDownEvent
+ 82 OnStartDock TStartDockEvent
+ 83 OnStartDrag TStartDragEvent
+class TNavigationViewItem TCollectionItem
+ 0 ImageIndex TImageIndex -1
+ 1 Caption string
+ 2 Tag Integer 0
+ 3 Hint string
+class TNavigationViewItemOptions TPersistent
+ 0 Draggable Boolean 0
+ 1 ShowHints Boolean 0
+ 2 WordWrap Boolean 1
+ 3 ImageMargin Integer -1
+ 4 TextMargin Integer 10
+class TNavigationViewItemSelectionOptions TPersistent
+ 0 HotColor TColor -16777198
+ 1 HotColorAlpha Byte 20
+ 2 SelectedColor TColor -16777203
+ 3 SelectedColorAlpha Byte 100
+ 4 HotFontColor TColor -16777198
+ 5 SelectedFontColor TColor -16777198
+ 6 Style TNavigationViewItemSelectionStyle 0
+class TNavigationViewItems TOwnedCollection
 class TNetHTTPClient TComponent
  2 Asynchronous Boolean 0
  3 SynchronizeEvents Boolean 1
@@ -11729,6 +11972,13 @@ class TOpenTextFileDialog TOpenDialog
  19 Encodings TStrings
  20 EncodingIndex Integer 0
  21 ShowEncodingList Boolean 1
+class TOptionItem TCollectionItem
+ 0 Action TContainedAction
+ 1 Caption string
+ 2 Hint string
+ 3 Tag Integer 0
+ 4 KeyTip string
+class TOptionItems TOwnedCollection
 class TSensor<System.Sensors.TCustomOrientationSensor> TComponent
  2 Active Boolean 0
  3 OnSensorChoosing TOnSensorChoosing
@@ -12250,6 +12500,12 @@ class TPrototypeBindSource TCustomPrototypeBindSource
  7 ScopeMappings TScopeMappings
  8 OnCreateAdapter TCreateAdapterEvent
 class TProvider TDataSetProvider
+class TQuickAccessToolbar TPersistent
+ 0 ActionBar TCustomRibbonQuickAccessToolbar
+ 1 Position TQuickAccessToolbar.TQATPosition 0
+ 2 ShowMinimize Boolean 1
+ 3 ShowMoreCommands Boolean 1
+ 4 ShowPosition Boolean 1
 class TRDSConnection TCustomConnection
  2 ComputerName WideString
  3 Connected Boolean 0
@@ -12586,6 +12842,299 @@ class TReplaceDialog TFindDialog
  9 ReplaceText string
  10 OnReplace TNotifyEvent
 class TResourceCollection TOwnedCollection
+class TRibbon TCustomRibbon
+ 6 Height Integer 117
+ 15 ActionManager TCustomActionManager
+ 16 ScreenTips TCustomScreenTipsManager
+ 17 Align TAlign 1
+ 18 Anchors TAnchors 3
+ 19 ApplicationMenu TApplicationMenu
+ 20 BiDiMode TBiDiMode
+ 21 Caption TCaption
+ 22 DocumentName string
+ 23 Enabled Boolean 1
+ 24 Font TFont
+ 25 HideTabs Boolean 0
+ 26 ParentBiDiMode Boolean 1
+ 27 ParentFont Boolean 1
+ 28 QuickAccessToolbar TQuickAccessToolbar
+ 29 ShowHelpButton Boolean 1
+ 30 Style TRibbonStyleActionBars
+ 31 Tabs TRibbonTabs
+ 32 TabIndex Integer 0
+ 33 UseCustomFrame Boolean 1
+ 34 OnHelpButtonClick TNotifyEvent
+ 35 OnRecentItemClick TRecentItemClickEvent
+ 36 OnTabChange TCustomRibbon.TTabChangeEvent
+ 37 OnTabVisibleChanged TCustomRibbon.TTabVisibleChangedEvent
+class TXPStyleAddRemoveItem TCustomAddRemoveItem
+class TRibbonAddRemoveItem TXPStyleAddRemoveItem
+class TRibbonApplicationButton TCustomMenuButton
+class TRibbonApplicationMenuBar TCustomActionMainMenuBar
+ 3 Left Integer 0
+ 4 Top Integer 0
+ 5 Width Integer 44
+ 6 Height Integer 44
+ 15 ActionManager TCustomActionManager
+ 16 OptionItems TOptionItems
+ 17 RecentItems TOptionItems
+class TRibbonApplicationMenuButton TCustomMenuButton
+class TRibbonMenuItem TCustomMenuItem
+class TRibbonApplicationMenuItem TRibbonMenuItem
+class TRibbonApplicationPopupMenu TCustomActionPopupMenu
+class TRibbonBaseButtonControl TCustomButtonControl
+class TRibbonSmallButtonControl TRibbonBaseButtonControl
+class TRibbonCheckBoxControl TRibbonSmallButtonControl
+class TRibbonComboBox TCustomRibbonComboBox
+ 16 Alignment TAlignment 0
+ 17 AutoSelect Boolean 1
+ 18 CharCase TEditCharCase 0
+ 19 Font TFont
+ 20 HideSelection Boolean 1
+ 21 ImeMode TImeMode 3
+ 22 ImeName TImeName
+ 23 Items TStrings
+ 24 MaxLength Integer 0
+ 25 NumbersOnly Boolean 0
+ 26 ParentFont Boolean 1
+ 27 PasswordChar Char 0
+ 28 PopupMenu TPopupMenu
+ 29 ReadOnly Boolean 0
+ 30 ShowHint Boolean
+ 31 TabOrder TTabOrder -1
+ 32 Text TCaption
+ 33 TextHint string
+ 34 Visible Boolean 1
+ 35 OnChange TNotifyEvent
+ 36 OnClick TNotifyEvent
+ 37 OnContextPopup TContextPopupEvent
+ 38 OnDblClick TNotifyEvent
+ 39 OnDragDrop TDragDropEvent
+ 40 OnDragOver TDragOverEvent
+ 41 OnEndDock TEndDragEvent
+ 42 OnEndDrag TEndDragEvent
+ 43 OnEnter TNotifyEvent
+ 44 OnExit TNotifyEvent
+ 45 OnKeyDown TKeyEvent
+ 46 OnKeyPress TKeyPressEvent
+ 47 OnKeyUp TKeyEvent
+ 48 OnMouseActivate TMouseActivateEvent
+ 49 OnMouseDown TMouseEvent
+ 50 OnMouseEnter TNotifyEvent
+ 51 OnMouseLeave TNotifyEvent
+ 52 OnMouseMove TMouseMoveEvent
+ 53 OnMouseUp TMouseEvent
+ 54 OnStartDock TStartDockEvent
+ 55 OnStartDrag TStartDragEvent
+class TRibbonComboBoxItem TRibbonMenuItem
+class TRibbonComboControl TCustomButtonControl
+class TRibbonCustomControl TCustomActionControl
+class TRibbonCustomStatusControl TRibbonCustomControl
+class TRibbonCustomizeDlg TCustomizeDlg
+class TRibbonCustomizeItem TCustomAddRemoveItem
+class TRibbonDropDownButton TRibbonBaseButtonControl
+class TRibbonGallery TControl
+class TRibbonGalleryBar TCustomRibbonGalleryBar
+ 76 Items TActionClients ro
+ 77 ShowItemCaptions Boolean 0
+ 78 ItemsPerRow Integer 3
+class TRibbonGalleryControl TCustomActionControl
+class TRibbonGalleryControlMenuItem TCustomMenuItem
+class TRibbonGalleryItem TRibbonBaseButtonControl
+class TRibbonGalleryMenuItem TCustomMenuItem
+class TRibbonGalleryPopupBar TCustomRibbonGalleryPopupBar
+class TRibbonSmallSplitButton TRibbonDropDownButton
+class TRibbonGallerySplitButton TRibbonSmallSplitButton
+class TRibbonGripItem TMenuResizeActionControl
+class TRibbonGroup TCustomRibbonGroup
+ 15 ActionManager TCustomActionManager
+ 16 BiDiMode TBiDiMode
+ 17 Caption TCaption
+ 18 DialogAction TContainedAction
+ 19 GroupAlign TCustomRibbonGroup.TGroupAlign 1
+ 20 GroupIndex Integer
+ 21 KeyTip string
+ 22 ParentBiDiMode Boolean 1
+ 23 Rows Integer 3
+class TRibbonGroupCollapsedControl TGraphicControl
+ 15 Caption TCaption
+ 16 Group TCustomRibbonGroup
+ 17 KeyTip string
+class TToolDockForm TCustomDockForm
+class TXToolDockForm TToolDockForm
+class TRibbonGroupDockForm TXToolDockForm
+class TRibbonGroupDropDown TRibbonDropDownButton
+class TRibbonGroupScrollButton TCustomControl
+class TRibbonLargeButtonControl TRibbonBaseButtonControl
+class TRibbonLargeSplitButton TRibbonLargeButtonControl
+class TRibbonLunaColorMap TCustomRibbonColorMap
+ 5 DisabledFontColor TColor 10987431
+ 7 FontColor TColor 7214336
+ 8 HighlightColor TColor 7214336
+ 18 BtnSelectedFont TColor 7214336
+ 23 BevelMinimizedInner TColor 14924699
+ 24 BevelMinimizedOuter TColor 15983317
+ 25 CaptionFontColor TColor 11168318
+ 26 ControlColor TColor 16777215
+ 27 ControlInactiveColor TColor 16511722
+ 28 ControlFrameColor TColor 14664879
+ 29 DocumentFontColor TColor 7958633
+ 30 ActiveTabFontColor TColor 7214336
+ 31 GroupFontColor TColor 7214336
+ 32 InactiveTabFontColor TColor 7214336
+ 33 QuickAccessToolbarMoreColor TColor 16768194
+ 34 QuickAccessToolbarMoreBorderColor TColor 10511415
+ 35 StatusBarFontColor TColor 0
+ 36 StatusBarHotFontColor TColor 16777215
+class TRibbonMainMenuItem TRibbonApplicationMenuItem
+class TRibbonSeparator TCustomActionControl
+class TRibbonMainMenuSeparator TRibbonSeparator
+class TRibbonMenuSeparatorItem TRibbonMenuItem
+class TRibbonMenuSmallButtonControl TRibbonSmallButtonControl
+class TRibbonObsidianColorMap TCustomRibbonColorMap
+ 5 DisabledFontColor TColor 10987431
+ 7 FontColor TColor 4605510
+ 8 HighlightColor TColor 7214336
+ 18 BtnSelectedFont TColor 7214336
+ 23 BevelMinimizedInner TColor 5197647
+ 24 BevelMinimizedOuter TColor 6447714
+ 25 CaptionFontColor TColor 11168318
+ 26 ControlColor TColor -16777211
+ 27 ControlInactiveColor TColor 15263976
+ 28 ControlFrameColor TColor 9013641
+ 29 DocumentFontColor TColor 7958633
+ 30 ActiveTabFontColor TColor 0
+ 31 GroupFontColor TColor 16777215
+ 32 InactiveTabFontColor TColor 16777215
+ 33 QuickAccessToolbarMoreColor TColor 9338998
+ 34 QuickAccessToolbarMoreBorderColor TColor 4406327
+ 35 StatusBarFontColor TColor 16777215
+ 36 StatusBarHotFontColor TColor 0
+class TRibbonOptionButtonControl TRibbonMenuSmallButtonControl
+class TRibbonPage TCustomRibbonPage
+ 15 BiDiMode TBiDiMode
+ 16 Caption TCaption
+ 17 Index Integer
+ 18 KeyTip string
+ 19 ParentBiDiMode Boolean 1
+class TRibbonPopupGalleryBar TRibbonGalleryBar
+class TRibbonQATCustomizeMenu TCustomizeActionToolBar
+class TRibbonQATScrollButton TCustomToolScrollBtn
+class TRibbonQuickAccessPopupToolbar TCustomRibbonQuickAccessPopupToolbar
+class TRibbonQuickAccessToolbar TCustomRibbonQuickAccessToolbar
+ 15 ActionManager TCustomActionManager
+ 16 VertMargin Integer 1
+ 17 OnMoreCommands TCustomRibbonQuickAccessToolbar.TMoreCommandsEvent
+class TRibbonRadioButtonControl TRibbonSmallButtonControl
+class TRibbonRecentButtonControl TRibbonMenuSmallButtonControl
+class TRibbonRecentDocuments TGraphicControl
+ 15 Caption TCaption
+class TRibbonRichContentItem TRibbonMenuItem
+class TRibbonRichContentMainMenuItem TRibbonRichContentItem
+class TRibbonSilverColorMap TCustomRibbonColorMap
+ 5 DisabledFontColor TColor 9276813
+ 7 FontColor TColor 0
+ 8 HighlightColor TColor 7214336
+ 18 BtnSelectedFont TColor 7214336
+ 23 BevelMinimizedInner TColor 8421504
+ 24 BevelMinimizedOuter TColor 15458780
+ 25 CaptionFontColor TColor 11168318
+ 26 ControlColor TColor -16777211
+ 27 ControlInactiveColor TColor 15526632
+ 28 ControlFrameColor TColor 9013641
+ 29 DocumentFontColor TColor 7958633
+ 30 ActiveTabFontColor TColor 6050636
+ 31 GroupFontColor TColor 5854291
+ 32 InactiveTabFontColor TColor 6050636
+ 33 QuickAccessToolbarMoreColor TColor 14998235
+ 34 QuickAccessToolbarMoreBorderColor TColor 10058106
+ 35 StatusBarFontColor TColor 16777215
+ 36 StatusBarHotFontColor TColor 0
+class TRibbonSpinButton TWinControl
+ 15 Align TAlign 0
+ 16 Anchors TAnchors 3
+ 17 Constraints TSizeConstraints
+ 18 Ctl3D Boolean
+ 19 DownGlyph TBitmap
+ 20 DownNumGlyphs TNumGlyphs 1
+ 21 DragCursor TCursor -12
+ 22 DragKind TDragKind 0
+ 23 DragMode TDragMode 0
+ 24 Enabled Boolean 1
+ 25 FocusControl TWinControl
+ 26 ParentCtl3D Boolean 1
+ 27 ParentShowHint Boolean 1
+ 28 PopupMenu TPopupMenu
+ 29 ShowHint Boolean
+ 30 TabOrder TTabOrder -1
+ 31 TabStop Boolean 0
+ 32 UpGlyph TBitmap
+ 33 UpNumGlyphs TNumGlyphs 1
+ 34 Visible Boolean 1
+ 35 OnDownClick TNotifyEvent
+ 36 OnDragDrop TDragDropEvent
+ 37 OnDragOver TDragOverEvent
+ 38 OnEndDock TEndDragEvent
+ 39 OnEndDrag TEndDragEvent
+ 40 OnEnter TNotifyEvent
+ 41 OnExit TNotifyEvent
+ 42 OnStartDock TStartDockEvent
+ 43 OnStartDrag TStartDragEvent
+ 44 OnUpClick TNotifyEvent
+class TRibbonSpinEdit TCustomEdit
+ 16 Anchors TAnchors 3
+ 17 AutoSelect Boolean 1
+ 18 AutoSize Boolean 1
+ 19 Color TColor -16777211
+ 20 Constraints TSizeConstraints
+ 21 Ctl3D Boolean
+ 22 DragCursor TCursor -12
+ 23 DragMode TDragMode 0
+ 24 EditorEnabled Boolean 1
+ 25 Enabled Boolean 1
+ 26 Font TFont
+ 27 Increment Integer 1
+ 28 MaxLength Integer 0
+ 29 MaxValue Integer
+ 30 MinValue Integer
+ 31 ParentColor Boolean 0
+ 32 ParentCtl3D Boolean 1
+ 33 ParentFont Boolean 1
+ 34 ParentShowHint Boolean 1
+ 35 PopupMenu TPopupMenu
+ 36 ReadOnly Boolean 0
+ 37 ShowHint Boolean
+ 38 TabOrder TTabOrder -1
+ 39 Value Integer
+ 40 Visible Boolean 1
+ 41 OnChange TNotifyEvent
+ 42 OnClick TNotifyEvent
+ 43 OnDblClick TNotifyEvent
+ 44 OnDragDrop TDragDropEvent
+ 45 OnDragOver TDragOverEvent
+ 46 OnEndDrag TEndDragEvent
+ 47 OnEnter TNotifyEvent
+ 48 OnExit TNotifyEvent
+ 49 OnKeyDown TKeyEvent
+ 50 OnKeyPress TKeyPressEvent
+ 51 OnKeyUp TKeyEvent
+ 52 OnMouseDown TMouseEvent
+ 53 OnMouseMove TMouseMoveEvent
+ 54 OnMouseUp TMouseEvent
+ 55 OnStartDrag TStartDragEvent
+class TRibbonSplitMenuItem TRibbonApplicationMenuItem
+class TRibbonStyleMainPopupMenu TCustomActionPopupMenu
+class TRibbonStyleMenuButton TCustomMenuButton
+class TRibbonStylePopupMenu TRibbonActionPopupMenu
+class TRibbonSystemButton TOffice2007Button
+class TRibbonTabItem TCollectionItem
+ 0 Caption string
+ 1 KeyTip string
+ 2 Page TCustomRibbonPage
+ 3 Visible Boolean 1
+class TRibbonTabs TOwnedCollection
+class TRibbonTextControl TCustomActionControl
+class TRibbonToolScrollButton TCustomToolScrollBtn
 class TRichEdit TCustomRichEdit
  16 Align TAlign 0
  17 Alignment TAlignment 0
@@ -12774,6 +13323,48 @@ class TScopeMappingItem TCollectionItem
  3 ValNotifyEvent TNotifyEvent
 class TScopeMappings TOwnedCollection
 class TScreen TComponent
+class TScreenTipBorderStyle TPersistent
+ 0 Style TTipBorderStyle 1
+ 1 CornerSize Integer 5
+ 2 Color TColor 7763574
+class TScreenTipItem TCollectionItem
+ 0 Action TContainedAction
+ 1 Description TStrings
+ 2 DisabledHeader string
+ 3 DisabledDescription TStrings
+ 4 Header string
+ 5 Image TPicture
+ 6 Manager TCustomScreenTipsManager ro
+ 7 ShowFooter Boolean 1
+ 8 ShowImage Boolean 0
+class TScreenTipsCollection TCollection
+class TScreenTipsManager TCustomScreenTipsManager
+ 2 BorderStyle TScreenTipBorderStyle
+ 3 DisplayOffset TDisplayOffset
+ 4 Font TFont
+ 5 Footer string
+ 6 FooterImage TPicture
+ 7 GradientEndColor TColor -16777201
+ 8 GradientStartColor TColor 16777215
+ 9 LinkedActionLists TActionListCollection
+ 10 Options TScreenTipOptions 3
+ 11 ScreenTips TScreenTipsCollection
+ 12 OnCreateScreenTip TCreateScreenTipEvent
+ 13 OnDuplicateCreateError TDuplicateCreateErrorEvent
+ 14 OnShowScreenTip TShowScreenTipEvent
+ 15 OnGetScreenTipWinClass TScreenTipWinClass
+ 16 OnScreenTipsLoaded TNotifyEvent
+class TScreenTipsPopup TCustomScreenTipsPopup
+ 16 Align TAlign 0
+ 17 Anchors TAnchors 3
+ 18 Associate TControl
+ 19 Glyph TPicture
+ 20 PopupType TScreenTipPopupType 2
+ 21 ScreenTip TScreenTipItem
+ 22 ScreenTipManager TCustomScreenTipsManager
+ 23 Transparent Boolean 1
+ 24 Visible Boolean 1
+class TScreenTipsWindow THintWindow
 class TScriptlet TOleControl
  15 Anchors TAnchors 3
  16 TabStop Boolean 1
@@ -13385,6 +13976,167 @@ class TSizeConstraints TPersistent
  1 MaxWidth TConstraintSize 0
  2 MinHeight TConstraintSize 0
  3 MinWidth TConstraintSize 0
+class TSkCustomWinControl TCustomControl
+ 15 Align TAlign 0
+ 16 Anchors TAnchors 3
+ 17 Constraints TSizeConstraints
+ 18 DragCursor TCursor -12
+ 19 DragKind TDragKind 0
+ 20 DragMode TDragMode 0
+ 21 Enabled Boolean 1
+ 22 Opacity Byte 255
+ 23 ParentShowHint Boolean 1
+ 24 PopupMenu TPopupMenu
+ 25 ShowHint Boolean
+ 26 Touch TTouchManager
+ 27 Visible Boolean 1
+ 28 OnClick TNotifyEvent
+ 29 OnContextPopup TContextPopupEvent
+ 30 OnDblClick TNotifyEvent
+ 31 OnDragDrop TDragDropEvent
+ 32 OnDragOver TDragOverEvent
+ 33 OnEndDock TEndDragEvent
+ 34 OnEndDrag TEndDragEvent
+ 35 OnGesture TGestureEvent
+ 36 OnMouseActivate TMouseActivateEvent
+ 37 OnMouseDown TMouseEvent
+ 38 OnMouseEnter TNotifyEvent
+ 39 OnMouseLeave TNotifyEvent
+ 40 OnMouseMove TMouseMoveEvent
+ 41 OnMouseUp TMouseEvent
+ 42 OnResize TNotifyEvent
+ 43 OnStartDock TStartDockEvent
+ 44 OnStartDrag TStartDragEvent
+class TSkCustomAnimatedControl TSkCustomWinControl
+class TSkAnimatedImage TSkCustomAnimatedControl
+ 45 Animation TSkAnimatedImage.TAnimation
+ 46 Source TSkAnimatedImage.TSource
+ 47 WrapMode TSkAnimatedImageWrapMode 0
+ 48 OnAnimationDraw TSkAnimationDrawEvent
+ 49 OnAnimationFinish TNotifyEvent
+ 50 OnAnimationProcess TNotifyEvent
+ 51 OnAnimationStart TNotifyEvent
+class TSkPersistent TPersistent
+class TSkCustomAnimation TSkPersistent
+class TSkCustomAnimatedControl.TAnimationBase TSkCustomAnimation
+class TSkAnimatedImage.TAnimation TSkCustomAnimatedControl.TAnimationBase
+ 0 AutoReverse Boolean 0
+ 1 Delay Double
+ 2 Duration Double ro
+ 3 Enabled Boolean 1
+ 4 Inverse Boolean 0
+ 5 Loop Boolean 1
+ 6 Progress Double
+ 7 Speed Double
+ 8 StartFromCurrent Boolean 0
+ 9 StartProgress Double
+ 10 StopProgress Double
+class TSkAnimatedImage.TSource TPersistent
+class TSkAnimatedPaintBox TSkCustomAnimatedControl
+ 45 Animation TSkAnimatedPaintBox.TAnimation
+ 46 BackendRender TSkControlRenderBackend 0
+ 47 BackgroundColor TAlphaColor 0
+ 48 OnAnimationDraw TSkAnimationDrawEvent
+ 49 OnAnimationFinish TNotifyEvent
+ 50 OnAnimationProcess TNotifyEvent
+ 51 OnAnimationStart TNotifyEvent
+class TSkAnimatedPaintBox.TAnimation TSkCustomAnimatedControl.TAnimationBase
+ 0 AutoReverse Boolean 0
+ 1 Delay Double
+ 2 Duration Double
+ 3 Enabled Boolean 1
+ 4 Inverse Boolean 0
+ 5 Loop Boolean 1
+ 6 Progress Double
+ 7 Speed Double
+ 8 StartFromCurrent Boolean 0
+ 9 StartProgress Double
+ 10 StopProgress Double
+class TSkCustomControl TGraphicControl
+ 15 Align TAlign 0
+ 16 Anchors TAnchors 3
+ 17 Constraints TSizeConstraints
+ 18 DragCursor TCursor -12
+ 19 DragKind TDragKind 0
+ 20 DragMode TDragMode 0
+ 21 Enabled Boolean 1
+ 22 Opacity Byte 255
+ 23 ParentShowHint Boolean 1
+ 24 PopupMenu TPopupMenu
+ 25 ShowHint Boolean
+ 26 Touch TTouchManager
+ 27 Visible Boolean 1
+ 28 OnClick TNotifyEvent
+ 29 OnContextPopup TContextPopupEvent
+ 30 OnDblClick TNotifyEvent
+ 31 OnDragDrop TDragDropEvent
+ 32 OnDragOver TDragOverEvent
+ 33 OnEndDock TEndDragEvent
+ 34 OnEndDrag TEndDragEvent
+ 35 OnGesture TGestureEvent
+ 36 OnMouseActivate TMouseActivateEvent
+ 37 OnMouseDown TMouseEvent
+ 38 OnMouseEnter TNotifyEvent
+ 39 OnMouseLeave TNotifyEvent
+ 40 OnMouseMove TMouseMoveEvent
+ 41 OnMouseUp TMouseEvent
+ 42 OnResize TNotifyEvent
+ 43 OnStartDock TStartDockEvent
+ 44 OnStartDrag TStartDragEvent
+class TSkFontComponent TSkPersistent
+ 0 Families string
+ 1 Size Single
+ 2 Slant TSkFontComponent.TSkFontSlant 0
+ 3 Stretch TSkFontComponent.TSkFontStretch 4
+ 4 Weight TSkFontComponent.TSkFontWeight 4
+class TSkLabel TSkCustomControl
+ 45 AutoSize Boolean 1
+ 46 BiDiMode TBiDiMode
+ 47 Caption string
+ 48 ParentBiDiMode Boolean 1
+ 49 TextSettings TSkTextSettings
+ 50 Words TSkLabel.TWordsCollection
+class TSkLabel.TCustomWordsItem TCollectionItem
+class TSkLabel.TWordsCollection TOwnedCollection
+class TSkLabel.TWordsItem TSkLabel.TCustomWordsItem
+ 0 BackgroundColor TAlphaColor 0
+ 1 Caption string
+ 2 Cursor TCursor 0
+ 3 Decorations TSkTextSettings.TDecorations
+ 4 Font TSkFontComponent
+ 5 FontColor TAlphaColor
+ 6 HeightMultiplier Single
+ 7 LetterSpacing Single
+ 8 Name string
+ 9 StyledSettings TSkStyledSettings
+ 10 TagString string
+ 11 OnClick TNotifyEvent
+class TSkPaintBox TSkCustomControl
+ 45 OnDraw TSkDrawEvent
+class TSkSvg TSkCustomControl
+ 45 Svg TSkSvgBrush
+ 46 OnDraw TSkDrawEvent
+class TSkSvgBrush TPersistent
+ 0 GrayScale Boolean
+ 1 OverrideColor TAlphaColor
+ 2 Source TSkSvgSource
+ 3 WrapMode TSkSvgWrapMode
+class TSkTextSettings TSkPersistent
+ 0 Decorations TSkTextSettings.TDecorations
+ 1 Font TSkFontComponent
+ 2 FontColor TAlphaColor -16777216
+ 3 HeightMultiplier Single
+ 4 HorzAlign TSkTextHorzAlign 1
+ 5 LetterSpacing Single
+ 6 MaxLines Cardinal 1
+ 7 Trimming TSkTextTrimming 2
+ 8 VertAlign TSkTextVertAlign 0
+class TSkTextSettings.TDecorations TSkPersistent
+ 0 Color TAlphaColor 0
+ 1 Decorations TSkTextDecorations 0
+ 2 StrokeColor TAlphaColor 0
+ 3 Style TSkTextDecorationStyle 0
+ 4 Thickness Single
 class TSmallintField TIntegerField
 class TSoapPascalInvoker TComponent
  2 BeforeDispatchEvent TBeforeDispatchEvent
@@ -13976,6 +14728,87 @@ class TTabSheet TWinControl
  49 OnResize TNotifyEvent
  50 OnShow TNotifyEvent
  51 OnStartDrag TStartDragEvent
+class TTabView TCustomTabView
+ 15 Align TAlign 0
+ 16 Anchors TAnchors 3
+ 17 BackgroundHitTestTransparent Boolean 0
+ 18 BiDiMode TBiDiMode
+ 19 Constraints TSizeConstraints
+ 20 Ctl3D Boolean
+ 21 Color TColor -16777201
+ 22 DragCursor TCursor -12
+ 23 DragKind TDragKind 0
+ 24 DragMode TDragMode 0
+ 25 Enabled Boolean 1
+ 26 Font TFont
+ 27 Images TCustomImageList
+ 28 MouseWheelScroll Boolean 1
+ 29 ParentBiDiMode Boolean 1
+ 30 ParentColor Boolean 1
+ 31 ParentCtl3D Boolean 1
+ 32 ParentDoubleBuffered Boolean 1
+ 33 ParentFont Boolean 1
+ 34 ParentShowHint Boolean 1
+ 35 PopupMenu TPopupMenu
+ 36 ShowHint Boolean
+ 37 Tabs TTabViewTabs
+ 38 TabIndex Integer -1
+ 39 TabOptions TTabViewTabOptions
+ 40 TabWidth Integer 0
+ 41 TabMinWidth Integer 0
+ 42 TabMaxWidth Integer 0
+ 43 TabStop Boolean 0
+ 44 TabOrder TTabOrder -1
+ 45 Touch TTouchManager
+ 46 Transparent Boolean 0
+ 47 Visible Boolean 1
+ 48 ForegroundColor TColor -16777198
+ 49 ShowAddTabButton Boolean 0
+ 50 ShowTabsMenuButton Boolean 0
+ 51 ShowBottomLine Boolean 1
+ 52 StyleElements TStyleElements 7
+ 53 StyleName string
+ 54 OnClick TNotifyEvent
+ 55 OnContextPopup TContextPopupEvent
+ 56 OnChangingTab TNotifyEvent
+ 57 OnChangeTab TNotifyEvent
+ 58 OnCloseTab TTabViewTabCloseEvent
+ 59 OnDblClick TNotifyEvent
+ 60 OnDragDrop TDragDropEvent
+ 61 OnDragOver TDragOverEvent
+ 62 OnDrawTab TTabViewTabDrawEvent
+ 63 OnDrawTabContent TTabViewTabDrawContentEvent
+ 64 OnEndDock TEndDragEvent
+ 65 OnEndDrag TEndDragEvent
+ 66 OnEnter TNotifyEvent
+ 67 OnExit TNotifyEvent
+ 68 OnInitTab TTabViewTabInitEvent
+ 69 OnGesture TGestureEvent
+ 70 OnKeyDown TKeyEvent
+ 71 OnKeyPress TKeyPressEvent
+ 72 OnKeyUp TKeyEvent
+ 73 OnMouseActivate TMouseActivateEvent
+ 74 OnMouseDown TMouseEvent
+ 75 OnMouseEnter TNotifyEvent
+ 76 OnMouseLeave TNotifyEvent
+ 77 OnMouseMove TMouseMoveEvent
+ 78 OnMouseUp TMouseEvent
+ 79 OnMouseWheelDown TMouseWheelUpDownEvent
+ 80 OnMouseWheelUp TMouseWheelUpDownEvent
+ 81 OnStartDock TStartDockEvent
+ 82 OnStartDrag TStartDragEvent
+class TTabViewTab TCollectionItem
+ 0 ImageIndex TImageIndex -1
+ 1 Caption string
+ 2 Tag Integer 0
+ 3 Hint string
+ 4 Width Integer 0
+class TTabViewTabOptions TPersistent
+ 0 Draggable Boolean 0
+ 1 ShowCloseButton Boolean 0
+ 2 ShowHints Boolean 0
+ 3 WordWrap Boolean 1
+class TTabViewTabs TOwnedCollection
 class TTabbedNotebook TCustomTabControl
  15 ActivePage string
  16 Align TAlign 0
@@ -14108,6 +14941,11 @@ class TTetheringManager TComponent
  18 OnError TTetheringNotifyErrorEvent
  19 OnCommError TTetheringNotifyCommErrorEvent
  20 SynchronizeEvents Boolean 1
+class TTextProperties TCheckBoxProperties
+ 1 Alignment TAlignment 0
+ 2 EllipsisPosition TEllipsisPosition 0
+ 3 Font TFont
+ 4 ParentFont Boolean 1
 class TThemedAddRemoveItem TCustomAddRemoveItem
 class TThemedButtonControl TCustomButtonControl
 class TThemedColorMap TCustomActionBarColorMap
@@ -14409,7 +15247,6 @@ class TToolButton TGraphicControl
  49 OnMouseUp TMouseEvent
  50 OnStartDock TStartDockEvent
  51 OnStartDrag TStartDragEvent
-class TToolDockForm TCustomDockForm
 class TTouchKeyboard TCustomTouchKeyboard
  15 Anchors TAnchors 3
  16 Align TAlign 0
@@ -14746,6 +15583,7 @@ class TValueListEditor TCustomDrawGrid
  93 OnValidate TOnValidateEvent
 class TVarBytesField TBytesField
 class TVariantField TField
+class TViewControlButton TCustomSpeedButton
 class TVirtualImage TCustomVirtualImage
  15 Align TAlign 0
  16 Anchors TAnchors 3
@@ -15401,41 +16239,16 @@ class TXMLTransform TComponent
  5 AfterEachRow TRowEvent
  6 BeforeEachRowSet TRowEvent
  7 AfterEachRowSet TRowEvent
-class TXPColorMap TCustomActionBarColorMap
- 2 ShadowColor TColor -16777195
- 3 Color TColor -16777201
- 4 DisabledColor TColor 8421504
- 5 DisabledFontColor TColor -16777199
- 6 DisabledFontShadow TColor -16777196
- 7 FontColor TColor -16777208
- 8 HighlightColor TColor
- 9 HotColor TColor 536870912
- 10 HotFontColor TColor 536870912
- 11 MenuColor TColor -16777211
- 12 FrameTopLeftInner TColor 16777215
- 13 FrameTopLeftOuter TColor 8029834
- 14 FrameBottomRightInner TColor 16777215
- 15 FrameBottomRightOuter TColor 8029834
- 16 BtnFrameColor TColor 13003057
- 17 BtnSelectedColor TColor 16777215
- 18 BtnSelectedFont TColor -16777208
- 19 SelectedColor TColor 15717318
- 20 SelectedFontColor TColor 0
- 21 UnusedColor TColor
- 22 OnColorChange TNotifyEvent
-class TXPStyleAddRemoveItem TCustomAddRemoveItem
 class TXPStyleButton TCustomButtonControl
 class TXPStyleCustomizePopup TCustomizeActionToolBar
 class TXPStyleDropDownBtn TCustomDropDownButton
 class TXPStyleExpandBtn TCustomMenuExpandBtn
 class TXPStyleMenuButton TCustomMenuButton
 class TXPStyleMenuItem TCustomMenuItem
-class TXPStylePopupMenu TCustomActionPopupMenu
 class TXPStyleToolScrollBtn TCustomToolScrollBtn
 class TXPathExpression TDomBaseComponent
  2 Expression WideString
  3 OnLookupNamespaceURI TDomXPathLookupNamespaceURIEvent
-class TXToolDockForm TToolDockForm
 class TXmlCustomHandler TDomBaseComponent
 class TXmlCustomReader TDomBaseComponent
  2 DOMImpl TDomImplementation
@@ -15506,3 +16319,21 @@ class TseBitmapLink TPersistent
  2 Top Integer
  3 Right Integer
  4 Bottom Integer
+class TActionClientItem:csButton TActionClientItem
+ 26 CommandProperties TButtonProperties
+class TActionClientItem:csMenu TActionClientItem
+ 26 CommandProperties TMenuProperties
+class TActionClientItem:csSeparator TActionClientItem
+ 26 CommandProperties TTextProperties
+class TActionClientItem:csText TActionClientItem
+ 26 CommandProperties TTextProperties
+class TActionClientItem:csGallery TActionClientItem
+ 26 CommandProperties TGalleryProperties
+class TActionClientItem:csComboBox TActionClientItem
+ 26 CommandProperties TComboBoxProperties
+class TActionClientItem:csCheckBox TActionClientItem
+ 26 CommandProperties TCheckBoxProperties
+class TActionClientItem:csRadioButton TActionClientItem
+ 26 CommandProperties TCheckBoxProperties
+class TActionClientItem:csControl TActionClientItem
+ 26 CommandProperties TControlProperties

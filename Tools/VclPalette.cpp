@@ -71,6 +71,18 @@ void __fastcall TakeNonActiveX(TComponentClass const*, const System::NativeInt, 
 
 void __fastcall TakeActions(const System::UnicodeString, TBasicActionClass const*, const System::NativeInt, TComponentClass) {}
 
+/// The names of the pages and some values are resources, which a C++Builder in another language translates. The
+/// packages themselves have the English ones.
+HMODULE LoadUntranslated(const wchar_t* name)
+{
+    const auto module = reinterpret_cast<HMODULE>(LoadPackage(System::UnicodeString(name) + L"370.bpl")); // C++Builder 13
+    for (auto loaded = LibModuleList; loaded; loaded = loaded->Next) {
+        loaded->ResInstance = loaded->Instance;
+    }
+    ResStringCleanupCache();
+    return module;
+}
+
 /// Calls the procedure Register of each unit in a package, as the IDE does.
 void RegisterUnits(HMODULE module)
 {
@@ -191,11 +203,56 @@ int wmain(int argc, wchar_t** argv)
           L"dsnapcon", L"DbxCommonDriver", L"dbexpress", L"dbxcds", L"adortl", L"inet", L"inetdb", L"soaprtl",
           L"IndySystem", L"IndyCore", L"IndyProtocols", L"IndyIPCommon", L"IndyIPClient", L"IndyIPServer",
           L"DataSnapCommon", L"DataSnapClient", L"RESTComponents", L"FireDACCommon", L"FireDAC", L"vclFireDAC",
-          L"tethering", L"CloudService", L"bcbsmp", L"vcldsnap"}) {
+          L"tethering", L"CloudService", L"bcbsmp", L"vcldsnap", L"vclribbon", L"vclwinxnav", L"Skia.Package.RTL",
+          L"Skia.Package.VCL"}) {
         try {
-            LoadPackage(System::UnicodeString(name) + L"370.bpl"); // the version of C++Builder 13
+            LoadUntranslated(name);
         } catch (const System::Sysutils::Exception& error) {
             fprintf(stderr, "%ls\n", error.Message.c_str());
+        }
+    }
+
+    // Only what the catalog knows.
+    std::set<std::string> known;
+    std::set<std::string> events;
+    {
+        std::ifstream catalog(argv[2]);
+        std::string line;
+        while (std::getline(catalog, line)) {
+            std::istringstream fields(line);
+            std::string what, name;
+            fields >> what >> name;
+            if (what == "class") {
+                known.insert(name);
+            } else if (what == "event") {
+                events.insert(name);
+            }
+        }
+    }
+
+    // Before the design-time packages, which bring classes of the IDE with the same names, such as a TMaskEdit.
+    System::Rtti::TRttiContext context = System::Rtti::TRttiContext::Create();
+    std::map<std::string, PTypeInfo> components;
+    std::map<std::string, std::vector<std::string>> eventUnits;
+    const auto types = context.GetTypes();
+    for (int i = 0; i < types.Length; ++i) {
+        const PTypeInfo type = types[i]->Handle;
+        const std::string name = Narrow(types[i]->Name);
+        if (types[i]->TypeKind == tkClass) {
+            TMetaClass* const meta = GetTypeData(type)->ClassType;
+            if (known.count(name) && meta->InheritsFrom(__classid(TComponent))) {
+                PTypeInfo& kept = components[name];
+                // Some names are there twice, such as TOleServer in System.Win.OleServers and in Vcl.OleServer.
+                if (!kept || Narrow(GetTypeData(kept)->ClassType->UnitName()).rfind("System.", 0) != 0) {
+                    kept = type;
+                }
+            }
+        } else if (types[i]->TypeKind == tkMethod && events.count(name) && types[i]->IsPublicType) {
+            const std::string full = Narrow(types[i]->QualifiedName);
+            const std::string unit = full.substr(0, full.size() - name.size() - 1); // the name may have a class in it
+            if (unit.rfind("FMX.", 0) != 0) {
+                eventUnits[name].push_back(unit);
+            }
         }
     }
 
@@ -204,9 +261,10 @@ int wmain(int argc, wchar_t** argv)
           L"dclbindcompvcl", L"dclact", L"dclsmp", L"dclbcbsmp", L"dcltouch", L"dcledge", L"dclie", L"dclshare",
           L"dclado", L"dclmid", L"dclmcn", L"dcldsnapxml", L"dclnet", L"dclnetdb", L"dclsoap", L"dclsoapmidas",
           L"dclsoapserver", L"dclsockets", L"dclRESTComponents", L"dclRESTBackendComponents", L"dcltethering",
-          L"dclCloudService", L"dclFireDAC", L"dclVclFireDAC", L"dclIPIndyImpl", L"dclIndyCore", L"dclIndyProtocols"}) {
+          L"dclCloudService", L"dclFireDAC", L"dclVclFireDAC", L"dclIPIndyImpl", L"dclIndyCore", L"dclIndyProtocols",
+          L"dclribbon", L"dclwinxnav", L"Skia.Package.VCL.Designtime"}) {
         try {
-            RegisterUnits(reinterpret_cast<HMODULE>(LoadPackage(System::UnicodeString(name) + L"370.bpl")));
+            RegisterUnits(LoadUntranslated(name));
         } catch (const System::Sysutils::Exception& error) {
             fprintf(stderr, "%ls: %ls\n", name, error.Message.c_str());
         }
@@ -228,24 +286,6 @@ int wmain(int argc, wchar_t** argv)
     };
     append("Additional", {"TActionManager", "TActionMainMenuBar", "TActionToolBar", "TXPColorMap", "TStandardColorMap",
                           "TTwilightColorMap", "TCustomizeDlg"});
-
-    // Only what the catalog knows.
-    std::set<std::string> known;
-    std::set<std::string> events;
-    {
-        std::ifstream catalog(argv[2]);
-        std::string line;
-        while (std::getline(catalog, line)) {
-            std::istringstream fields(line);
-            std::string what, name;
-            fields >> what >> name;
-            if (what == "class") {
-                known.insert(name);
-            } else if (what == "event") {
-                events.insert(name);
-            }
-        }
-    }
 
     FILE* const file = _wfopen(argv[3], L"wb");
     if (!file) {
@@ -271,26 +311,6 @@ int wmain(int argc, wchar_t** argv)
         }
     }
 
-    System::Rtti::TRttiContext context = System::Rtti::TRttiContext::Create();
-    std::map<std::string, PTypeInfo> components;
-    std::map<std::string, std::vector<std::string>> eventUnits;
-    const auto types = context.GetTypes();
-    for (int i = 0; i < types.Length; ++i) {
-        const PTypeInfo type = types[i]->Handle;
-        const std::string name = Narrow(types[i]->Name);
-        if (types[i]->TypeKind == tkClass) {
-            TMetaClass* const meta = GetTypeData(type)->ClassType;
-            if (known.count(name) && meta->InheritsFrom(__classid(TComponent))) {
-                components[name] = type;
-            }
-        } else if (types[i]->TypeKind == tkMethod && events.count(name) && types[i]->IsPublicType) {
-            const std::string full = Narrow(types[i]->QualifiedName);
-            const std::string unit = full.substr(0, full.rfind('.'));
-            if (unit.rfind("FMX.", 0) != 0) {
-                eventUnits[name].push_back(unit);
-            }
-        }
-    }
     for (const auto& entry : components) {
         const std::string& name = entry.first;
         TMetaClass* const meta = GetTypeData(entry.second)->ClassType;
@@ -300,7 +320,9 @@ int wmain(int argc, wchar_t** argv)
                                                                          : "window";
         std::vector<std::string> lines;
         const bool custom = name.rfind("TCustom", 0) == 0; // which may be abstract
-        if (!custom && !meta->InheritsFrom(__classid(TCustomForm)) && !meta->InheritsFrom(__classid(TDataModule))) {
+        // It fails halfway, and then the controls after it are not visible.
+        const bool harmful = name == "TRibbonStyleMainPopupMenu";
+        if (!custom && !harmful && !meta->InheritsFrom(__classid(TCustomForm)) && !meta->InheritsFrom(__classid(TDataModule))) {
             try {
                 // Not freed: some of them do not survive that outside of a real form.
                 TForm* const form = new TForm(static_cast<TComponent*>(nullptr), 0);
@@ -347,7 +369,8 @@ int wmain(int argc, wchar_t** argv)
 
     const std::string folder = Narrow(root);
     for (const auto& event : eventUnits) {
-        const std::regex pattern(R"(typedef ([^;\n]*?) ?__fastcall \(__closure \*)" + event.first + R"(\)\(([^;\n]*)\);)");
+        const std::regex pattern(R"(typedef ([^;\n]*?) ?__fastcall \(__closure \*)" +
+                                 event.first.substr(event.first.rfind('.') + 1) + R"(\)\(([^;\n]*)\);)");
         bool found = false;
         for (const std::string& unit : event.second) { // units of the IDE have no header
             std::smatch match;
