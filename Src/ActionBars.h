@@ -26,6 +26,7 @@ struct ActionItem {
     long long image = -1;
     Kind kind = Kind::Button;
     std::wstring caption; ///< Without the signs for the keys; empty if it is not shown.
+    std::wstring label;   ///< The caption with those signs.
     bool large = false;
     bool drop = false;    ///< With an arrow for a menu.
     bool split = false;   ///< Likewise, as a button of its own.

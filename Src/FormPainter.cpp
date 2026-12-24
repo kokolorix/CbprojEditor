@@ -1027,7 +1027,9 @@ void Painter::PaintControl(HDC dc, const Component& component, const RECT& rect,
             all += line + L"\n";
         }
         Text(dc, component, all, inner, DT_NOPREFIX | DT_EXPANDTABS | (component.Boolean(L"WordWrap", true) ? DT_WORDBREAK : 0));
-    } else if (is(L"TSpinEdit") || component.like->name == L"TSpinEdit" || is(L"TRibbonSpinEdit")) {
+    } else if (is(L"TRibbonSpinEdit")) {
+        PaintRibbonSpin(dc, component, rect);
+    } else if (is(L"TSpinEdit") || component.like->name == L"TSpinEdit") {
         field(std::to_wstring(component.Integer(L"Value", 0)));
         const int width = Scaled(16);
         const int middle = (rect.top + rect.bottom) / 2;
@@ -1311,6 +1313,51 @@ RECT Painter::FrameSize(const Model& model, const Layout& layout) const
     return {1, (title ? Scaled(kTitleHeight) : 1) + (layout.Menu() ? Scaled(kMenuHeight) : 0), 1, 1};
 }
 
+/// The picture of an icon file that suits the size best; the caller destroys it. nullptr if there is none.
+HICON LoadIconOf(const dfm::Property* property, int size)
+{
+    if (!property) {
+        return nullptr;
+    }
+    std::string bytes = property->value.binary; // CreateIconFromResourceEx takes no constant data
+    const auto at = [&bytes](size_t offset, int count) {
+        size_t value = 0;
+        for (int i = count - 1; i >= 0; --i) {
+            value = value << 8 | static_cast<unsigned char>(bytes[offset + i]);
+        }
+        return value;
+    };
+    constexpr size_t kHeader = 6;
+    constexpr size_t kEntry  = 16;
+    if (bytes.size() < kHeader || at(0, 2) != 0 || at(2, 2) != 1) {
+        return nullptr;
+    }
+    size_t best  = 0; // its entry; 0 stands for none
+    int bestSize = 0;
+    size_t bestDepth = 0;
+    for (size_t i = 0, entry = kHeader; i < at(4, 2) && entry + kEntry <= bytes.size(); ++i, entry += kEntry) {
+        const int width      = bytes[entry] ? static_cast<unsigned char>(bytes[entry]) : 256;
+        const size_t depth   = at(entry + 6, 2);
+        const size_t length  = at(entry + 8, 4);
+        const size_t offset  = at(entry + 12, 4);
+        if (length == 0 || offset > bytes.size() || length > bytes.size() - offset) {
+            continue;
+        }
+        // The smallest one that is large enough, else the largest; then the one with the most colors.
+        const bool better = !best || (width == bestSize ? depth > bestDepth
+                                      : bestSize < size ? width > bestSize
+                                                        : width >= size && width < bestSize);
+        if (better) {
+            best      = entry;
+            bestSize  = width;
+            bestDepth = depth;
+        }
+    }
+    return best ? CreateIconFromResourceEx(reinterpret_cast<BYTE*>(bytes.data() + at(best + 12, 4)),
+                                           static_cast<DWORD>(at(best + 8, 4)), TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR)
+                : nullptr;
+}
+
 void Painter::PaintFrame(HDC dc, const Model& model, const Layout& layout)
 {
     const Component& root = *model.root;
@@ -1335,7 +1382,13 @@ void Painter::PaintFrame(HDC dc, const Model& model, const Layout& layout)
             const bool dialog = Same(style, L"bsDialog");
             const RECT title{whole.left + 1, top + 1, whole.right - 1, top + Scaled(kTitleHeight)};
             int left = title.left + Scaled(8);
-            if (!tool && !dialog) { // a neutral icon
+            const int extent = Scaled(16);
+            const HICON own  = tool || dialog ? nullptr : LoadIconOf(root.Find(L"Icon.Data"), extent);
+            if (own) {
+                DrawIconEx(dc, left, title.top + (Height(title) - extent) / 2, own, extent, extent, 0, nullptr, DI_NORMAL);
+                DestroyIcon(own);
+                left += extent + Scaled(5);
+            } else if (!tool && !dialog) { // a neutral icon
                 const int icon = Scaled(14);
                 const RECT box{left, title.top + (Height(title) - icon) / 2, left + icon, title.top + (Height(title) + icon) / 2};
                 Fill(dc, box, RGB(0x2B, 0x6C, 0xB0));

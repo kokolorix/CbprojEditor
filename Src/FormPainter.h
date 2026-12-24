@@ -93,6 +93,8 @@ private:
     void PaintStatusBar(HDC dc, const Component& component, const RECT& rect);
     // In RibbonPainter.cpp
     void ColorText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color);
+    void LabelText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color);
+    void PaintRibbonSpin(HDC dc, const Component& component, const RECT& rect);
     void Arrow(HDC dc, int x, int y, COLORREF color);
     void PaintRibbon(HDC dc, const Component& component, const RECT& rect, const Layout& layout);
     void PaintRibbonPage(HDC dc, const Component& component, const RECT& rect);

@@ -103,10 +103,16 @@ void RoundFrame(HDC dc, const RECT& rect, int corner, COLORREF color)
 
 void Painter::ColorText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color)
 {
+    LabelText(dc, component, text, rect, format | DT_NOPREFIX, color);
+}
+
+/// Like ColorText, but a & underlines the character after it.
+void Painter::LabelText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color)
+{
     const HGDIOBJ previous = SelectObject(dc, Handle(FontOf(component)));
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT);
-    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, format | DT_NOPREFIX);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, format);
     SelectObject(dc, previous);
 }
 
@@ -223,6 +229,28 @@ void Painter::PaintQuickAccess(HDC dc, const Component& component, const RECT& r
 }
 
 /// What an action manager puts on a bar.
+/// Flat, unlike other fields: a gray frame and two arrows without buttons.
+void Painter::PaintRibbonSpin(HDC dc, const Component& component, const RECT& rect)
+{
+    const RibbonColors& colors = ColorsOf(component);
+    Fill(dc, rect, RGB(0xFF, 0xFF, 0xFF));
+    RoundFrame(dc, rect, Scaled(2), RGB(0x8D, 0x8D, 0x8D));
+    const bool enabled = component.Boolean(L"Enabled", true);
+    const COLORREF arrow = !enabled ? kDisabledText : &colors == &kLuna ? RGB(0x56, 0x7D, 0xB1) : RGB(0x60, 0x60, 0x60);
+    const int x      = rect.right - Scaled(10);
+    const int middle = (rect.top + rect.bottom) / 2;
+    const int rows   = Scaled(3);
+    for (int i = 0; i < rows; ++i) { // each row is wider than the one before
+        const int up   = middle - Scaled(6) + i;
+        const int down = middle + Scaled(4) + rows - 1 - i;
+        Fill(dc, {x - i, up, x + i + 1, up + 1}, arrow);
+        Fill(dc, {x - i, down, x + i + 1, down + 1}, arrow);
+    }
+    ColorText(dc, component, std::to_wstring(component.Integer(L"Value", 0)),
+              {rect.left + Scaled(3), rect.top, rect.right - Scaled(16), rect.bottom}, DT_SINGLELINE | DT_VCENTER,
+              enabled ? colors.text : kDisabledText);
+}
+
 void Painter::PaintAction(HDC dc, const ActionBox& action)
 {
     const ActionItem& item = action.item;
@@ -267,8 +295,10 @@ void Painter::PaintAction(HDC dc, const ActionBox& action)
         return;
     }
     if (item.kind == ActionItem::Kind::Control || item.kind == ActionItem::Kind::Combo) {
-        ColorText(dc, bar, item.caption, {rect.left + Scaled(5), rect.top, rect.right, rect.bottom}, kLine, text);
-        if (item.kind == ActionItem::Kind::Combo) {
+        if (item.kind == ActionItem::Kind::Control) { // the only items on a ribbon whose key is underlined
+            LabelText(dc, bar, item.label, {rect.left + Scaled(3), rect.top + Scaled(4), rect.right, rect.bottom}, kLine, text);
+        } else {
+            ColorText(dc, bar, item.caption, {rect.left + Scaled(5), rect.top, rect.right, rect.bottom}, kLine, text);
             const int label = item.labelWidth >= 0 ? item.labelWidth : static_cast<int>(Measure(bar, item.caption).cx) + 11;
             const RECT field{std::min<LONG>(rect.right, rect.left + Scaled(label)), rect.top, rect.right, rect.bottom};
             if (field.right > field.left) {

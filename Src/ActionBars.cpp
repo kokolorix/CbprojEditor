@@ -132,6 +132,7 @@ ActionItem Read(const Component& bar, const Source& source, size_t index)
     }
     if (item.kind != ActionItem::Kind::Separator) {
         item.caption = WithoutKeys(caption);
+        item.label   = caption;
     }
 
     const std::wstring options = NameIn(*source.item, L"Items.CaptionOptions");
