@@ -84,6 +84,7 @@ struct Project {
     std::vector<SourceFile> files;       ///< By name, as in C++Builder.
     std::vector<VirtualFolder> folders;  ///< Those of the files, in the order of the project file.
     std::vector<SourceFile> references;  ///< The .bpi and .lib files it is linked with, by name.
+    std::vector<std::wstring> includeFolders; ///< Where the compiler looks for headers, of the active configuration.
     std::vector<PropertySection> sections;
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
     std::vector<OptionSet> baseOptionSets;

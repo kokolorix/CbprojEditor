@@ -4,6 +4,7 @@
 #define IDI_APP 1
 
 #define IDR_MAIN 100
+#define IDR_VCL_CATALOG 110 // see Tools/VclCatalog.cpp
 
 #ifndef IDC_STATIC
 #define IDC_STATIC (-1)
@@ -50,6 +51,10 @@
 #define IDC_FOLDER_NAME     1051
 #define IDC_FOLDER_NOTE     1052
 
+#define IDD_STRINGS         108
+#define IDC_STRINGS_TEXT    1061
+#define IDC_STRINGS_NOTE    1062
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -87,6 +92,7 @@
 #define IDM_VIEW_MINIMAP      40015
 #define IDM_VIEW_PROJECTS     40016 // consecutive for CheckMenuRadioItem
 #define IDM_VIEW_FILESYSTEM   40017
+#define IDM_VIEW_DESIGNER     40018
 
 // View > Show Symbols
 #define IDM_SHOW_SPACE_TAB     40041

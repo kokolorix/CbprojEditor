@@ -19,9 +19,10 @@ namespace {
 constexpr UINT_PTR kCopiedTimer = 1;
 constexpr UINT kCopiedTime      = 1200; // ms that the button says so
 
-enum Group { kMenuGroup, kTreeGroup, kPropertiesGroup, kFindGroup, kTextGroup, kExplorerGroup };
+enum Group { kMenuGroup, kTreeGroup, kPropertiesGroup, kFindGroup, kTextGroup, kFormGroup, kExplorerGroup };
 constexpr const wchar_t* kGroups[]{L"Window and menus", L"Projects",  L"Properties",
-                                   L"Search bar",       L"File view", L"Filesystem"};
+                                   L"Search bar",       L"File view", L"Form designer",
+                                   L"Filesystem"};
 
 struct Shortcut {
     Group group;
@@ -54,6 +55,14 @@ constexpr Shortcut kShortcuts[]{
     {kTextGroup, L"Alt+Drag", L"Rectangular selection"},
     {kTextGroup, L"Ctrl+Click", L"Add a selection"},
     {kTextGroup, L"Ctrl+Tab", L"Leave the text"},
+    {kFormGroup, L"Arrows", L"Select a neighbour"},
+    {kFormGroup, L"Esc", L"Select the parent"},
+    {kFormGroup, L"Enter, F11", L"Go to the properties"},
+    {kFormGroup, L"Ctrl+Arrow", L"Move by 1 pixel"},
+    {kFormGroup, L"Ctrl+Shift+Arrow", L"Move by 8 pixels"},
+    {kFormGroup, L"Shift+Arrow", L"Resize by 1 pixel"},
+    {kFormGroup, L"Alt+Drag", L"Move or resize without the grid"},
+    {kFormGroup, L"Del", L"Reset the property"},
     {kExplorerGroup, L"Double-click", L"Open the project"},
     {kExplorerGroup, L"Ctrl+Click, Shift+Click", L"Select several items"},
     {kExplorerGroup, L"Ctrl+C", L"Copy the files"},

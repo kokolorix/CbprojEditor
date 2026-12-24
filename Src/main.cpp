@@ -17,6 +17,7 @@ using std::min;
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
+#include "FormDesigner.h"
 #include "MainWindow.h"
 #include "Settings.h"
 #include "TabStrip.h"
@@ -87,7 +88,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
 
     const bool registered = FileView::Register(hInstance) && FilterBar::Register(hInstance) &&
-                            ExplorerView::Register(hInstance) && TabStrip::Register(hInstance);
+                            ExplorerView::Register(hInstance) && TabStrip::Register(hInstance) &&
+                            FormDesigner::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 

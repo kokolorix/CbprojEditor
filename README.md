@@ -57,7 +57,8 @@ of a group show the number of its projects and the time it took to read them.
 The middle shows the file of the selected node, be it a project, a group, an
 option set, a source file, a form or a header; it is empty for a node without a
 file, such as a configuration or a temporary group. The text can be edited, see
-*Editing*; it has syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
+*Editing*; it has syntax colors, line numbers and folding. A form has a designer as well,
+see *Form designer*. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
 Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
 is selected with the number of characters and lines, then the language, the
 encoding and the line ends, and the zoom. A click on the zoom opens a menu, a
@@ -151,6 +152,43 @@ forth, also after saving. In the text they concern only its file, elsewhere the
 last change of all. Before changes would get lost, CbprojEditor asks. It
 also asks before it overwrites a file that another program has changed in the
 meantime.
+
+## Form designer
+A form file (`.dfm`) opens in the designer. The tabs below the middle switch between
+*Design* and *Text*, as does View → Form Designer (Alt+F12); the selected
+component and the line of the text go along. Both work on the same text, with
+the same undo and saving. While the text has an error, the designer names it
+with its line, and nothing gets lost. A form in the binary format is not shown;
+C++Builder saves it as text.
+
+The middle draws the form from its file, without C++Builder: the usual controls
+of the VCL with alignment, margins, fonts and colors, the content of the forms
+it is derived from, and components that are not visible as an icon with their
+name. A class that CbprojEditor does not know is a frame with its name. The
+forms above are looked up through the headers of the project.
+
+- **Select:** a click selects a component, the arrow keys go to its neighbours,
+  Escape to its parent. A click on the tab of a page control shows the page. The
+  tree on the right has all components, with the items of collections such as
+  the columns of a grid.
+- **Move and resize:** the mouse moves and resizes on a grid of 8 pixels, with
+  Alt freely. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
+  Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
+  stays as it is.
+- **Properties and events:** the list below the tree has all of them, also those
+  that the form does not set. Bold values are in this file, colored ones come
+  from a form above. A click or F2 edits a value, with a list, a check box, the
+  color dialog or a dialog for several lines where that fits. Del resets a
+  property to its default or to the inherited value. An event can be connected to
+  a method that the header of the form already has, or be cleared.
+
+A change replaces only the lines concerned and writes them as C++Builder does; a
+value that equals the default is removed. Components cannot be added, deleted,
+renamed or moved to another parent yet, and only one can be selected at a time.
+
+The properties and their defaults come from `Res/VclCatalog.txt`, which
+`Tools/VclCatalog.cpp` writes from the run-time type information of the packages
+that ship with C++Builder.
 
 ## Display
 

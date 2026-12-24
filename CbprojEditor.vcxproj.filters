@@ -54,6 +54,12 @@
     <ClCompile Include="Src\ContentSearch.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\Dfm.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\DfmEdit.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\DfmLexer.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -73,6 +79,24 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FindBar.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormDesigner.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormLayout.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormModel.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormPainter.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormProperties.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\GitHubRelease.cpp">
@@ -114,6 +138,12 @@
     <ClCompile Include="Src\PropertyDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\PropertyGrid.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\StringsDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Unit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -139,6 +169,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\TreeText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vcl.cpp">
       <Filter>Src</Filter>
     </ClCompile>
   </ItemGroup>
@@ -199,6 +232,12 @@
     <ClInclude Include="Src\ContentSearch.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\Dfm.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\DfmEdit.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\DfmLexer.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -218,6 +257,24 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FindBar.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormDesigner.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormLayout.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormModel.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormPainter.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormProperties.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormView.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\GitHubRelease.h">
@@ -259,6 +316,12 @@
     <ClInclude Include="Src\PropertyDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\PropertyGrid.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StringsDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Unit.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -281,6 +344,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TreeText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Vcl.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Res\resource.h">
