@@ -58,6 +58,22 @@ std::string SuggestClass(const Unit& unit, const std::wstring& name);
 /// and the include guard, file names in comments. Text in quotes stays.
 std::vector<File> Clone(const Unit& unit, const Names& names);
 
+/// What can be created in a project.
+enum class Kind { Form, Frame, DataModule, Unit, Cpp, C, Header, Thread };
+
+/// Whether the names of a new file need a class.
+bool HasClass(Kind kind);
+/// Whether it has a form, whose name is that of the class without the "T".
+bool HasForm(Kind kind);
+
+/// The text of new files as C++Builder makes them, the source or the only header first.
+///
+/// @param path        Without extension.
+/// @param className   Empty if the kind has none.
+/// @param classGroup  For a data module: which framework it is for, such as "Vcl.Controls.TControl".
+std::vector<File> Create(Kind kind, const std::filesystem::path& path, const std::string& className,
+                         const std::string& classGroup);
+
 /// Adds the USEFORM line of a form to the main source of its project, unless it is there already.
 ///
 /// @param directory  What the paths in the main source are relative to.

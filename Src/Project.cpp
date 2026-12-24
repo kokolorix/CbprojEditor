@@ -118,6 +118,23 @@ std::vector<SourceFile> BuildFiles(const fs::path& directory, std::vector<Item> 
     return files;
 }
 
+std::vector<VirtualFolder> ReadFolders(const xml::Node& parent)
+{
+    std::vector<VirtualFolder> folders;
+    for (const xml::Node& node : parent.children) {
+        if (node.name != L"VFOLDER" || node.Attribute(L"ID").empty()) {
+            continue;
+        }
+        VirtualFolder folder;
+        folder.id       = node.Attribute(L"ID");
+        folder.name     = node.Attribute(L"name");
+        folder.children = ReadFolders(node);
+        folder.sections = {{L"Virtual folder", {{L"Name", folder.name}, {L"ID", folder.id}}}};
+        folders.push_back(std::move(folder));
+    }
+    return folders;
+}
+
 struct ConfigurationItem {
     std::wstring name;
     std::wstring key;
@@ -605,6 +622,19 @@ bool EqualNoCase(std::wstring_view a, std::wstring_view b)
                                 static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
 }
 
+const VirtualFolder* FindFolder(const std::vector<VirtualFolder>& folders, std::wstring_view id)
+{
+    for (const VirtualFolder& folder : folders) {
+        if (EqualNoCase(folder.id, id)) {
+            return &folder;
+        }
+        if (const VirtualFolder* below = FindFolder(folder.children, id)) {
+            return below;
+        }
+    }
+    return nullptr;
+}
+
 std::wstring PlatformDisplayName(const std::wstring& platform)
 {
     static const std::map<std::wstring_view, const wchar_t*> names{
@@ -714,6 +744,10 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
                     item.file.items = {node.extent.begin};
                 }
                 item.file.mainSource = include == L"$(MainSource)" || EqualNoCase(include, mainSource);
+                item.file.folder = node.ChildText(L"VirtualFolder");
+                if (item.file.path.find(L"$(") == std::wstring::npos) {
+                    item.file.directory = fs::path(include).parent_path().lexically_normal().wstring();
+                }
                 item.header = node.ChildText(L"DependentOn");
                 item.formType = node.ChildText(L"FormType");
                 if (const std::wstring order(node.ChildText(L"BuildOrder")); !order.empty()) {
@@ -777,6 +811,15 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
                 }
                 project.platformSections.push_back(std::move(enabled));
             }
+            const xml::Node* personality = borland->Child(L"CPlusPlusBuilder.Personality");
+            if (const xml::Node* folders = personality ? personality->Child(L"VFOLDERS") : nullptr) {
+                project.folders = ReadFolders(*folders);
+            }
+        }
+    }
+    for (SourceFile& source : project.files) {
+        if (!FindFolder(project.folders, source.folder)) { // some name a folder that is gone
+            source.folder.clear();
         }
     }
     for (TargetPlatform& platform : project.platforms) {

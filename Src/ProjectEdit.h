@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Unit.h"
+
 /// Changes to the text of a .cbproj, .groupproj or .optset. Each function returns the new text, in which only
 /// the lines concerned differ, so that the versions of a file can be compared. All of them throw
 /// xml::Error if the change is not possible.
@@ -26,8 +28,27 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
 
 /// Adds files, except those that are there already. A source file comes with its header and its form,
 /// so that these are not added a second time. The other files keep their BuildOrder.
+///
+/// @param folder  The ID of the virtual folder they go to; empty for none.
+/// @param read    For files that are not on the disk yet.
 std::string AddFiles(std::string_view text, const std::filesystem::path& project,
-                     const std::vector<std::filesystem::path>& files);
+                     const std::vector<std::filesystem::path>& files, const std::wstring& folder = {},
+                     const unit::Reader& read = {});
+
+/// Adds a virtual folder, by name among those next to it.
+///
+/// @param parent  The ID of the folder it goes to; empty for the top.
+std::string AddFolder(std::string_view text, const std::wstring& parent, const std::wstring& id,
+                      const std::wstring& name);
+
+/// Gives a virtual folder another name. It stays where it is in the file.
+std::string RenameFolder(std::string_view text, const std::wstring& id, const std::wstring& name);
+
+/// Removes a virtual folder with those in it. Their files go to the folder above it.
+std::string RemoveFolder(std::string_view text, const std::wstring& id);
+
+/// Moves the files at the positions to a virtual folder, or out of theirs if the ID is empty.
+std::string MoveToFolder(std::string_view text, const std::vector<size_t>& positions, const std::wstring& id);
 
 /// Adds a copy of the elements of a unit, at the positions, for a unit of another name: with all their
 /// settings, but with a BuildOrder of its own. The files are in the same folder.

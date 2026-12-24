@@ -21,6 +21,7 @@
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "TabStrip.h"
+#include "Unit.h"
 
 /// The application window: menu, toolbar, on the left the project tree or the explorer, then the file
 /// and the properties, and the status bar.
@@ -120,6 +121,12 @@ private:
     void UpdateSummary();
     void UpdateEditCommands();
     void AddFiles();
+    void AddNew(std::optional<unit::Kind> kind);
+    void AddFolder();
+    void RenameFolder();
+    void MoveToFolder(const std::wstring& id);
+    void FillMoveMenu(HMENU menu);
+    bool CanMoveSelected() const;
     std::filesystem::path MainSource(const Project& project) const;
     std::vector<EditedFiles::Edit> EditMainSource(const std::filesystem::path& file,
                                                   const std::function<std::string(const std::string&)>& change) const;
@@ -169,6 +176,8 @@ private:
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
     SettingsPage settingsPage_;
+    HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.
+    std::vector<std::wstring> moveTargets_; ///< The IDs of the folders in it, read when it opens.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
     bool restart_ = false;

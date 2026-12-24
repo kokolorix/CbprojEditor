@@ -39,7 +39,24 @@ BEGIN
     POPUP "&Project"
     BEGIN
         MENUITEM "Add &Files...",             IDM_PROJECT_ADD_FILES
+        POPUP "Add &New"
+        BEGIN
+            MENUITEM "VCL &Form...",      IDM_NEW_FORM
+            MENUITEM "VCL F&rame...",     IDM_NEW_FRAME
+            MENUITEM "&Data Module...",   IDM_NEW_DATA_MODULE
+            MENUITEM SEPARATOR
+            MENUITEM "&Unit...",          IDM_NEW_UNIT
+            MENUITEM SEPARATOR
+            MENUITEM "&Other...",         IDM_NEW_OTHER
+            MENUITEM SEPARATOR
+            MENUITEM "&Virtual Folder...", IDM_NEW_FOLDER
+        END
         MENUITEM "&Clone Unit...",            IDM_PROJECT_CLONE
+        POPUP "&Move to Folder"
+        BEGIN
+            MENUITEM "(&none)",           IDM_MOVE_OUT // the folders are added when it opens
+        END
+        MENUITEM "Rena&me Folder...",         IDM_FOLDER_RENAME
         MENUITEM "&Remove\tDel",              IDM_PROJECT_REMOVE // the text names what it removes
         MENUITEM SEPARATOR
         MENUITEM "&Add Property...",          IDM_PROPERTY_ADD
@@ -123,6 +140,47 @@ BEGIN
     LTEXT         "", IDC_CLONE_NOTE, 56, 48, 256, 48, SS_NOPREFIX
     DEFPUSHBUTTON "OK", IDOK, 206, 102, 50, 14
     PUSHBUTTON    "Cancel", IDCANCEL, 262, 102, 50, 14
+END
+
+IDD_NEW_FILE DIALOGEX 0, 0, 320, 104
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT         "&File name:", IDC_STATIC, 8, 11, 44, 8
+    EDITTEXT      IDC_NEW_NAME, 56, 8, 256, 13, ES_AUTOHSCROLL
+    LTEXT         "&Class:", IDC_STATIC, 8, 31, 44, 8
+    EDITTEXT      IDC_NEW_CLASS, 56, 28, 256, 13, ES_AUTOHSCROLL
+    LTEXT         "", IDC_NEW_NOTE, 56, 48, 256, 28, SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 206, 82, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 262, 82, 50, 14
+END
+
+IDD_NEW_ITEMS DIALOGEX 0, 0, 320, 304
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New Items"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LISTBOX       IDC_NEW_LIST, 8, 8, 304, 192, LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT         "&File name:", IDC_STATIC, 8, 211, 44, 8
+    EDITTEXT      IDC_NEW_NAME, 56, 208, 256, 13, ES_AUTOHSCROLL
+    LTEXT         "&Class:", IDC_STATIC, 8, 231, 44, 8
+    EDITTEXT      IDC_NEW_CLASS, 56, 228, 256, 13, ES_AUTOHSCROLL
+    LTEXT         "", IDC_NEW_NOTE, 56, 248, 256, 28, SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 206, 282, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 262, 282, 50, 14
+END
+
+IDD_FOLDER DIALOGEX 0, 0, 260, 66
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Virtual Folder"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT         "&Name:", IDC_STATIC, 8, 11, 32, 8
+    EDITTEXT      IDC_FOLDER_NAME, 44, 8, 208, 13, ES_AUTOHSCROLL
+    LTEXT         "", IDC_FOLDER_NOTE, 44, 26, 208, 10, SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 146, 44, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 202, 44, 50, 14
 END
 
 IDD_PROPERTY DIALOGEX 0, 0, 320, 116

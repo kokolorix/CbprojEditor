@@ -315,6 +315,54 @@ xml::Change InsertItem(std::string_view text, const xml::Node& items, const xml:
     return firstConfiguration ? xml::InsertBefore(text, *firstConfiguration, item) : xml::Append(text, items, item);
 }
 
+// --- Virtual folders ---
+
+const xml::Node* FindPersonality(const xml::Node& root)
+{
+    const xml::Node* extensions = root.Child(L"ProjectExtensions");
+    const xml::Node* borland = extensions ? extensions->Child(L"BorlandProject") : nullptr;
+    return borland ? borland->Child(L"CPlusPlusBuilder.Personality") : nullptr;
+}
+
+const xml::Node* FindFolderIn(const xml::Node& parent, std::wstring_view id)
+{
+    for (const xml::Node& node : parent.children) {
+        if (node.name == L"VFOLDER" && EqualNoCase(node.Attribute(L"ID"), id)) {
+            return &node;
+        }
+        if (const xml::Node* below = FindFolderIn(node, id)) {
+            return below;
+        }
+    }
+    return nullptr;
+}
+
+const xml::Node& FolderNode(const xml::Node& root, std::wstring_view id)
+{
+    const xml::Node* personality = FindPersonality(root);
+    const xml::Node* folders = personality ? personality->Child(L"VFOLDERS") : nullptr;
+    const xml::Node* folder = folders ? FindFolderIn(*folders, id) : nullptr;
+    if (!folder) {
+        throw xml::Error(L"The virtual folder was not found.");
+    }
+    return *folder;
+}
+
+/// Puts an item into a folder, or into none if the ID is empty.
+void SetFolder(std::vector<xml::Change>& changes, std::string_view text, const xml::Node& item, const std::wstring& id)
+{
+    const xml::Node* present = item.Child(L"VirtualFolder");
+    if (present) {
+        changes.push_back(!id.empty()                  ? xml::SetText(text, *present, id)
+                          : item.children.size() == 1 ? xml::SetText(text, item, {}) // back to <None Include="..."/>
+                                                      : xml::Remove(text, *present));
+    } else if (!id.empty()) { // C++Builder has it first
+        const xml::NewElement folder{L"VirtualFolder", {}, id};
+        changes.push_back(item.children.empty() ? xml::Append(text, item, folder)
+                                                : xml::InsertBefore(text, item.children.front(), folder));
+    }
+}
+
 // --- Groups ---
 
 std::vector<std::wstring> Split(std::wstring_view list)
@@ -505,8 +553,24 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
     return ApplyChecked(text, std::move(changes));
 }
 
-std::string AddFiles(std::string_view text, const fs::path& project, const std::vector<fs::path>& files)
+std::string AddFiles(std::string_view text, const fs::path& project, const std::vector<fs::path>& files,
+                     const std::wstring& folder, const unit::Reader& read)
 {
+    std::error_code error;
+    const auto exists = [&](const fs::path& file) {
+        std::string bytes;
+        return (read && read(file, bytes)) || fs::exists(file, error);
+    };
+    const auto content = [&read](const fs::path& file) { // empty if it cannot be read, the item just says less then
+        std::string bytes;
+        if (!read || !read(file, bytes)) {
+            ReadFileBytes(file, bytes);
+        }
+        return bytes;
+    };
+    if (!folder.empty()) {
+        FolderNode(ParseForEditing(text), folder); // throws if it is gone
+    }
     const fs::path directory = project.parent_path();
     std::string result(text);
 
@@ -514,12 +578,11 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
     const auto wants = [&wanted](const fs::path& file) {
         return std::ranges::any_of(wanted, [&file](const fs::path& other) { return SamePath(other, file); });
     };
-    std::error_code error;
     for (size_t i = 0; i < wanted.size(); ++i) {
         // A form belongs to its unit, so the unit is what gets added.
         const std::wstring type = ItemType(wanted[i]);
         fs::path source = wanted[i];
-        if (type == L"FormResources" && fs::exists(source.replace_extension(L".cpp"), error) && !wants(source)) {
+        if (type == L"FormResources" && exists(source.replace_extension(L".cpp")) && !wants(source)) {
             wanted.push_back(source);
         }
     }
@@ -572,24 +635,23 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
         const std::wstring include = type == L"PackageImport" ? file.filename().wstring()
                                                               : RelativePath(file, directory);
         xml::NewElement item{type, {{L"Include", include}}};
+        if (!folder.empty() && type != L"FormResources" && type != L"PackageImport") {
+            item.children.push_back({L"VirtualFolder", {}, folder});
+        }
         const auto sibling = [](fs::path of, const wchar_t* extension) { return of.replace_extension(extension); };
         std::vector<xml::NewElement> forms;
         if (type == L"CppCompile" || type == L"DelphiCompile") {
             for (const wchar_t* extension : {L".dfm", L".fmx"}) {
                 const fs::path formFile = sibling(file, extension);
-                if (!fs::exists(formFile, error)) {
+                if (!exists(formFile)) {
                     continue;
                 }
-                std::string bytes;
-                std::string header;
-                ReadFileBytes(formFile, bytes); // without them the item just says less
-                ReadFileBytes(sibling(file, L".h"), header);
-                const unit::Form form = unit::ReadForm(bytes);
+                const unit::Form form = unit::ReadForm(content(formFile));
                 if (!form.name.empty()) {
                     item.children.push_back({L"Form", {}, FromUtf8(form.name)});
                 }
                 item.children.push_back({L"FormType", {}, extension + 1});
-                if (const std::string base = unit::DesignClass(header, form.className); !base.empty()) {
+                if (const std::string base = unit::DesignClass(content(sibling(file, L".h")), form.className); !base.empty()) {
                     item.children.push_back({L"DesignClass", {}, FromUtf8(base)});
                 }
                 const bool listed = std::ranges::any_of(items->children, [&](const xml::Node& node) {
@@ -601,7 +663,7 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
                 }
                 break;
             }
-            if (type == L"CppCompile" && fs::exists(sibling(file, L".h"), error)) {
+            if (type == L"CppCompile" && exists(sibling(file, L".h"))) {
                 item.children.push_back({L"DependentOn", {}, sibling(include, L".h").wstring()});
             }
         } else if (type == L"ResourceCompile") {
@@ -618,6 +680,77 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
         result = ApplyChecked(result, std::move(changes));
     }
     return result;
+}
+
+std::string AddFolder(std::string_view text, const std::wstring& parent, const std::wstring& id,
+                      const std::wstring& name)
+{
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node* personality = FindPersonality(root);
+    if (!personality) {
+        throw xml::Error(L"The project has no section for C++Builder, which holds the virtual folders.");
+    }
+    const xml::NewElement folder{L"VFOLDER", {{L"ID", id}, {L"name", name}}};
+    const xml::Node* above = parent.empty() ? personality->Child(L"VFOLDERS") : &FolderNode(root, parent);
+    if (!above) {
+        const xml::NewElement folders{L"VFOLDERS", {}, {}, {folder}};
+        const xml::Node* packages = personality->Child(L"Excluded_Packages");
+        return ApplyChecked(text, {packages ? xml::InsertAfter(text, *packages, folders)
+                                            : xml::Append(text, *personality, folders)});
+    }
+    for (const xml::Node& other : above->children) {
+        if (LessNoCase(name, std::wstring(other.Attribute(L"name")))) {
+            return ApplyChecked(text, {xml::InsertBefore(text, other, folder)});
+        }
+    }
+    return ApplyChecked(text, {xml::Append(text, *above, folder)});
+}
+
+std::string RenameFolder(std::string_view text, const std::wstring& id, const std::wstring& name)
+{
+    const xml::Node root = ParseForEditing(text);
+    return ApplyChecked(text, {xml::SetAttribute(text, FolderNode(root, id), L"name", name)});
+}
+
+std::string RemoveFolder(std::string_view text, const std::wstring& id)
+{
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node& folder = FolderNode(root, id);
+    const xml::Node& folders = *FindPersonality(root)->Child(L"VFOLDERS");
+    std::wstring above;
+    const xml::Node* parent = nullptr;
+    for (const xml::Node* node = &folders; node != &folder;) {
+        parent = node;
+        above = node->Attribute(L"ID"); // none for the top
+        node = &*std::ranges::find_if(node->children, [&folder](const xml::Node& child) {
+            return child.extent.begin <= folder.extent.begin && folder.extent.end <= child.extent.end;
+        });
+    }
+    std::vector<xml::Change> changes{parent->children.size() == 1 ? xml::SetText(text, *parent, {}) // <VFOLDERS/>
+                                                                  : xml::Remove(text, folder)};
+    for (const xml::Node& items : root.children) {
+        for (const xml::Node& item : items.children) {
+            const std::wstring_view own = item.ChildText(L"VirtualFolder");
+            if (items.name == L"ItemGroup" && !own.empty() &&
+                (EqualNoCase(own, id) || FindFolderIn(folder, own))) {
+                SetFolder(changes, text, item, above);
+            }
+        }
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+std::string MoveToFolder(std::string_view text, const std::vector<size_t>& positions, const std::wstring& id)
+{
+    const xml::Node root = ParseForEditing(text);
+    if (!id.empty()) {
+        FolderNode(root, id); // throws if it is gone
+    }
+    std::vector<xml::Change> changes;
+    for (const size_t position : std::set<size_t>(positions.begin(), positions.end())) {
+        SetFolder(changes, text, NodeAt(root, position), id);
+    }
+    return ApplyChecked(text, std::move(changes));
 }
 
 std::string CloneUnit(std::string_view text, const std::vector<size_t>& positions, const std::wstring& unit,

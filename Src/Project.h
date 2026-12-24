@@ -36,8 +36,18 @@ struct SourceFile {
     std::vector<SourceFile> members; ///< A unit's files: source, form and header.
     std::vector<PropertySection> sections;
     std::vector<size_t> items;       ///< Positions of its elements in the project file; none if it has no own.
+    std::wstring folder;             ///< The ID of its virtual folder; empty if it is in none.
+    std::wstring directory;          ///< As the project names it, such as "..\Common"; empty for that of the project.
     bool mainSource = false;         ///< The project cannot do without it.
     bool modified = false;           ///< Differs from the file on the disk.
+};
+
+/// A folder that exists only in the project, to group its files.
+struct VirtualFolder {
+    std::wstring id; ///< A GUID in braces, by which the files name it.
+    std::wstring name;
+    std::vector<VirtualFolder> children;
+    std::vector<PropertySection> sections;
 };
 
 /// An .optset file, whose options a configuration imports before it sets its own.
@@ -72,6 +82,7 @@ struct Project {
     std::vector<BuildConfiguration> configurations; ///< Without "Base", which every one derives from.
     std::vector<TargetPlatform> platforms; ///< The enabled ones.
     std::vector<SourceFile> files;       ///< By name, as in C++Builder.
+    std::vector<VirtualFolder> folders;  ///< Those of the files, in the order of the project file.
     std::vector<SourceFile> references;  ///< The .bpi and .lib files it is linked with, by name.
     std::vector<PropertySection> sections;
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
@@ -143,6 +154,9 @@ void DescribeGroup(ProjectGroup& group);
 
 /// The number of projects that could not be read.
 size_t FailedProjects(const ProjectGroup& group);
+
+/// The folder with the ID, also below others, or nullptr.
+const VirtualFolder* FindFolder(const std::vector<VirtualFolder>& folders, std::wstring_view id);
 
 /// The name C++Builder shows for a platform: "Win64x" is "Windows 64-bit (Modern)".
 std::wstring PlatformDisplayName(const std::wstring& platform);

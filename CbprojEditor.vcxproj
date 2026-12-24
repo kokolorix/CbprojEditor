@@ -145,6 +145,9 @@
     <ClCompile Include="Src\ProjectEdit.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\CloneDialog.cpp" />
+    <ClCompile Include="Src\DialogText.cpp" />
+    <ClCompile Include="Src\FolderDialog.cpp" />
+    <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\Unit.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
@@ -184,6 +187,9 @@
     <ClInclude Include="Src\ProjectEdit.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\CloneDialog.h" />
+    <ClInclude Include="Src\DialogText.h" />
+    <ClInclude Include="Src\FolderDialog.h" />
+    <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\Unit.h" />
     <ClInclude Include="Src\PropertyPanel.h" />

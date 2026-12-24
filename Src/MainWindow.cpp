@@ -14,6 +14,8 @@
 
 #include "AboutDialog.h"
 #include "CloneDialog.h"
+#include "FolderDialog.h"
+#include "NewFileDialog.h"
 #include "ProjectEdit.h"
 #include "PropertyDialog.h"
 #include "TextFile.h"
@@ -94,9 +96,80 @@ std::vector<size_t> ItemsOf(const SourceFile& source)
     return items;
 }
 
+/// The names that a new unit of the project cannot have.
+struct TakenNames {
+    std::set<std::wstring> units; ///< In lower case, as two of the same name share their object file.
+    std::set<std::wstring> forms;
+    std::set<std::wstring> files; ///< Their paths in lower case, also those that are not on the disk.
+};
+
+std::wstring Lower(std::wstring text)
+{
+    CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+    return text;
+}
+
+TakenNames NamesIn(const Project& project)
+{
+    TakenNames names;
+    for (const SourceFile& file : project.files) {
+        names.units.insert(Lower(std::filesystem::path(file.path).stem().wstring()));
+        names.files.insert(Lower(file.path));
+        for (const SourceFile& member : file.members) {
+            names.files.insert(Lower(member.path));
+        }
+        for (const PropertySection& section : file.sections) {
+            for (const Property& property : section.properties) {
+                if (property.name == L"Form") {
+                    names.forms.insert(property.value);
+                }
+            }
+        }
+    }
+    return names;
+}
+
+/// Tells the dialog why a virtual folder cannot have a name, or that it can. It does not refer to the project.
+///
+/// @param above    The folder it is in; nullptr for the top.
+/// @param present  Its ID if it is there already.
+std::function<std::wstring(const std::wstring&)> FolderCheck(const Project& project, const VirtualFolder* above,
+                                                             const std::wstring& present)
+{
+    std::vector<std::wstring> names;
+    for (const VirtualFolder& other : above ? above->children : project.folders) {
+        if (!EqualNoCase(other.id, present)) {
+            names.push_back(other.name);
+        }
+    }
+    return [names = std::move(names)](const std::wstring& wanted) -> std::wstring {
+        const bool taken = std::ranges::any_of(names, [&](const std::wstring& name) { return EqualNoCase(name, wanted); });
+        return taken ? L"There is a folder of this name already." : L"";
+    };
+}
+
+/// The folder that holds the one with the ID; nullptr if it is at the top.
+const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, const std::wstring& id)
+{
+    for (const VirtualFolder& folder : folders) {
+        for (const VirtualFolder& child : folder.children) {
+            if (EqualNoCase(child.id, id)) {
+                return &folder;
+            }
+        }
+        if (const VirtualFolder* above = FolderAbove(folder.children, id)) {
+            return above;
+        }
+    }
+    return nullptr;
+}
+
 /// The parts of the status bar.
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
+constexpr int kProjectMenu     = 2;   // in the menu bar
+constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
+constexpr int kMovePosition    = 3;
 constexpr UINT kRecentLength   = 80;  // characters; longer paths lose their middle
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
@@ -235,6 +308,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         dpi_ = GetDpiForWindow(hwnd_);
         recentMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 0), kRecentPosition);
+        moveMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), kProjectMenu), kMovePosition);
         ApplyDpi();
         ApplyTheme();
         file_.SetZoom(view_.zoom);
@@ -344,6 +418,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_KEYDOWN) {
             if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_DELETE) {
                 OnCommand(IDM_PROJECT_REMOVE);
+            } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_F2) {
+                OnCommand(IDM_FOLDER_RENAME);
             }
             return 0;
         }
@@ -396,6 +472,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_INITMENUPOPUP:
         if (reinterpret_cast<HMENU>(wParam) == recentMenu_) {
             FillRecentMenu();
+            return 0;
+        }
+        if (reinterpret_cast<HMENU>(wParam) == moveMenu_) {
+            FillMoveMenu(moveMenu_);
             return 0;
         }
         UpdateEditCommands(); // for the shortcuts as well, which come through here
@@ -814,6 +894,10 @@ void MainWindow::OnCommand(int id)
         Open({recent_[static_cast<size_t>(id - IDM_RECENT_FIRST)]});
         return;
     }
+    if (id >= IDM_MOVE_FIRST && static_cast<size_t>(id - IDM_MOVE_FIRST) < moveTargets_.size()) {
+        MoveToFolder(std::wstring(moveTargets_[static_cast<size_t>(id - IDM_MOVE_FIRST)]));
+        return;
+    }
     if (id >= IDM_TAB_SIZE_1 && id <= IDM_TAB_SIZE_8) {
         view_.text.tabWidth = id - IDM_TAB_SIZE_1 + 1;
         ApplyTextOptions();
@@ -885,6 +969,30 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
+        break;
+    case IDM_NEW_FORM:
+        AddNew(unit::Kind::Form);
+        break;
+    case IDM_NEW_FRAME:
+        AddNew(unit::Kind::Frame);
+        break;
+    case IDM_NEW_DATA_MODULE:
+        AddNew(unit::Kind::DataModule);
+        break;
+    case IDM_NEW_UNIT:
+        AddNew(unit::Kind::Unit);
+        break;
+    case IDM_NEW_OTHER:
+        AddNew(std::nullopt);
+        break;
+    case IDM_NEW_FOLDER:
+        AddFolder();
+        break;
+    case IDM_FOLDER_RENAME:
+        RenameFolder();
+        break;
+    case IDM_MOVE_OUT:
+        MoveToFolder({});
         break;
     case IDM_PROJECT_CLONE:
         CloneUnit();
@@ -1017,7 +1125,21 @@ void MainWindow::ShowTreeMenu(POINT point)
     FinishEditing();
     UpdateEditCommands();
     HMENU menu = CreatePopupMenu();
-    AppendCommands(menu, {IDM_PROJECT_ADD_FILES, IDM_PROJECT_CLONE, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
+    const auto appendMenu = [&](int position) { // the submenu of the menu bar with its text and state
+        const HMENU project = GetSubMenu(GetMenu(hwnd_), kProjectMenu);
+        wchar_t text[200]{};
+        GetMenuStringW(project, static_cast<UINT>(position), text, ARRAYSIZE(text), MF_BYPOSITION);
+        const UINT state = GetMenuState(project, static_cast<UINT>(position), MF_BYPOSITION) & (MF_GRAYED | MF_DISABLED);
+        const HMENU below = CreatePopupMenu();
+        AppendMenuW(menu, MF_POPUP | (state & 0xFF), reinterpret_cast<UINT_PTR>(below), text);
+        return below;
+    };
+    AppendCommands(menu, {IDM_PROJECT_ADD_FILES});
+    AppendCommands(appendMenu(kNewPosition), {IDM_NEW_FORM, IDM_NEW_FRAME, IDM_NEW_DATA_MODULE, 0, IDM_NEW_UNIT, 0,
+                                              IDM_NEW_OTHER, 0, IDM_NEW_FOLDER});
+    AppendCommands(menu, {IDM_PROJECT_CLONE});
+    FillMoveMenu(appendMenu(kMovePosition));
+    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
@@ -1920,13 +2042,17 @@ void MainWindow::UpdateEditCommands()
     const bool levels = std::ranges::any_of(sections, [](const PropertySection& section) { return section.level.has_value(); });
 
     std::wstring remove = L"&Remove";
-    if (source && project) {
+    const bool folder = !view_.filesystem && tree_.FolderNodeSelected();
+    if (folder) {
+        remove += L" the Folder \"" + MenuText(tree_.SelectedFolder()->name) + L"\"";
+    } else if (source && project) {
         remove += L" \"" + MenuText(source->name) + L"\" from the Project";
     } else if (tree_.ProjectNodeSelected() && project) {
         remove += L" \"" + MenuText(project->path.filename().wstring()) + L"\" from the Group";
     }
     ModifyMenuW(menu, IDM_PROJECT_REMOVE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_REMOVE, (remove + L"\tDel").c_str());
 
+    const bool writable = project && project->error.empty();
     const HWND focus = GetFocus();
     wchar_t name[16]{};
     GetClassNameW(focus, name, ARRAYSIZE(name));
@@ -1935,13 +2061,23 @@ void MainWindow::UpdateEditCommands()
     for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
-                                      {IDM_PROJECT_ADD_FILES, project && project->error.empty()},
+                                      {IDM_PROJECT_ADD_FILES, writable},
+                                      {IDM_NEW_FORM, writable},
+                                      {IDM_NEW_FRAME, writable},
+                                      {IDM_NEW_DATA_MODULE, writable},
+                                      {IDM_NEW_UNIT, writable},
+                                      {IDM_NEW_OTHER, writable},
+                                      {IDM_NEW_FOLDER, writable},
+                                      {IDM_FOLDER_RENAME, folder},
                                       {IDM_PROJECT_CLONE, CanCloneSelected()},
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
                                       {IDM_PROPERTY_ADD, project && levels},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
+    const HMENU projectMenu = GetSubMenu(menu, kProjectMenu);
+    EnableMenuItem(projectMenu, kNewPosition, MF_BYPOSITION | (writable ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(projectMenu, kMovePosition, MF_BYPOSITION | (CanMoveSelected() ? MF_ENABLED : MF_GRAYED));
 }
 
 void MainWindow::AddFiles()
@@ -1951,6 +2087,7 @@ void MainWindow::AddFiles()
         return;
     }
     const std::filesystem::path path = project->path;
+    const std::wstring folder = tree_.SelectedFolder() ? tree_.SelectedFolder()->id : std::wstring();
     const std::wstring title = L"Add Files to " + path.filename().wstring();
     const std::vector<std::filesystem::path> files =
         AskForFiles(hwnd_, title.c_str(),
@@ -1970,7 +2107,7 @@ void MainWindow::AddFiles()
             })) {
             throw xml::Error(L"Only a package lists .bpi files. An application has them in LinkPackageImports.");
         }
-        return ProjectEdit::AddFiles(text, path, files);
+        return ProjectEdit::AddFiles(text, path, files, folder);
     }, [&, main = MainSource(*project)] {
         return EditMainSource(main, [&](const std::string& text) {
             std::string result = text;
@@ -2000,6 +2137,234 @@ void MainWindow::AddFiles()
         ShowEdited(path);
         SetStatus(L"Added to " + path.filename().wstring() + L": " + files.front().filename().wstring() +
                   (files.size() > 1 ? std::format(L" and {} more", files.size() - 1) : L""));
+    }
+}
+
+/// Creates a unit or a single file and adds it to the project, in the virtual folder that is selected.
+void MainWindow::AddNew(std::optional<unit::Kind> kind)
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    if (!project || !project->error.empty()) {
+        return;
+    }
+    const std::filesystem::path path = project->path;
+    const std::filesystem::path directory = path.parent_path();
+    const std::wstring folder = tree_.SelectedFolder() ? tree_.SelectedFolder()->id : std::wstring();
+    const TakenNames taken = NamesIn(*project);
+    // Next to the selected file, as the project names that folder.
+    const std::filesystem::path target = tree_.SelectedDirectory();
+    std::filesystem::path relative = target.lexically_relative(directory);
+    relative = target.empty() || relative == L"." ? std::filesystem::path() : relative.empty() ? target : relative;
+
+    const auto locate = [&directory](const std::wstring& name) { return (directory / name).lexically_normal(); };
+    // A file that would be overwritten, or a form that would become part of the unit.
+    const auto present = [&](unit::Kind wanted, const std::filesystem::path& unit) -> std::wstring {
+        const std::vector<const wchar_t*> extensions =
+            wanted == unit::Kind::Header ? std::vector{L".h"}
+            : wanted == unit::Kind::C    ? std::vector{L".c"}
+            : wanted == unit::Kind::Cpp  ? std::vector{L".cpp", L".dfm", L".fmx"}
+                                         : std::vector{L".cpp", L".h", L".dfm", L".fmx"};
+        for (const wchar_t* extension : extensions) {
+            std::filesystem::path file = unit;
+            file += extension;
+            std::error_code error;
+            if (edited_.Text(file) || std::filesystem::exists(file, error) || taken.files.contains(Lower(file.wstring()))) {
+                return file.filename().wstring();
+            }
+        }
+        return {};
+    };
+    const auto suggest = [&](unit::Kind wanted) {
+        NewFile file{wanted, {}, {}};
+        const bool single = wanted == unit::Kind::C || wanted == unit::Kind::Cpp || wanted == unit::Kind::Header;
+        for (int i = 1; file.name.empty(); ++i) {
+            const std::wstring name = (single ? L"File" : L"Unit") + std::to_wstring(i);
+            if (!taken.units.contains(Lower(name)) && present(wanted, locate((relative / name).wstring())).empty()) {
+                file.name = (relative / name).wstring();
+            }
+        }
+        const wchar_t* base = wanted == unit::Kind::Form         ? L"Form"
+                              : wanted == unit::Kind::Frame      ? L"Frame"
+                              : wanted == unit::Kind::DataModule ? L"DataModule"
+                                                                 : L"Thread";
+        for (int i = 1; unit::HasClass(wanted) && file.className.empty(); ++i) {
+            const std::wstring name = base + std::to_wstring(i);
+            if (!taken.forms.contains(name)) {
+                file.className = "T" + ToUtf8(name);
+            }
+        }
+        return file;
+    };
+    const auto check = [&](const NewFile& file) -> std::wstring {
+        const std::filesystem::path unit = locate(file.name);
+        std::error_code error;
+        if (file.kind != unit::Kind::Header && taken.units.contains(Lower(unit.filename().wstring()))) {
+            return L"The project already has a unit of this name.";
+        }
+        if (!std::filesystem::is_directory(unit.parent_path(), error)) {
+            return L"The folder " + unit.parent_path().wstring() + L" does not exist.";
+        }
+        if (const std::wstring other = present(file.kind, unit); !other.empty()) {
+            return other + L" already exists.";
+        }
+        if (unit::HasForm(file.kind) && taken.forms.contains(FromUtf8(file.className.substr(1)))) {
+            return L"The project already has a form of this name.";
+        }
+        return {};
+    };
+    const std::optional<NewFile> wanted = AskForNewFile(hwnd_, kind, path.filename().wstring(), suggest, check);
+    project = tree_.SelectedProject(); // the content may be another one after the dialog
+    if (!wanted || !project || !SamePath(project->path, path)) {
+        return;
+    }
+
+    std::string classGroup = "System.Classes.TPersistent";
+    for (const PropertySection& section : project->sections) {
+        for (const Property& property : section.properties) {
+            if (property.name == L"FrameworkType" && property.value != L"None") {
+                classGroup = property.value == L"FMX" ? "Fmx.Controls.TControl" : "Vcl.Controls.TControl";
+            }
+        }
+    }
+    const std::filesystem::path main = MainSource(*project);
+    std::vector<unit::File> files;
+    std::filesystem::path source;
+    const bool changed = Edit(path, project->hash, [&](const std::string& text) {
+        files  = unit::Create(wanted->kind, locate(wanted->name), wanted->className, classGroup);
+        source = files.front().path;
+        return ProjectEdit::AddFiles(text, path, {source}, folder,
+                                     [&files](const std::filesystem::path& file, std::string& bytes) {
+            const auto it = std::ranges::find_if(files, [&file](const unit::File& other) { return SamePath(other.path, file); });
+            if (it != files.end()) {
+                bytes = it->bytes;
+            }
+            return it != files.end();
+        });
+    }, [&] {
+        std::vector<EditedFiles::Edit> edits;
+        for (const unit::File& file : files) {
+            edits.push_back({file.path, std::nullopt, file.bytes});
+        }
+        if (unit::HasForm(wanted->kind)) {
+            if (main.empty()) {
+                throw xml::Error(L"The main source of the project, which needs a USEFORM for the form, was not found.");
+            }
+            std::ranges::move(EditMainSource(main, [&](const std::string& text) {
+                return unit::AddUseForm(text, directory, source, wanted->className.substr(1),
+                                        unit::DesignClass(files[1].bytes, wanted->className));
+            }), std::back_inserter(edits));
+        }
+        return edits;
+    });
+    if (changed) {
+        ShowEdited(path);
+        tree_.SelectFile(source);
+        SetStatus(L"Added " + source.filename().wstring() + L" to " + path.filename().wstring() +
+                  L". Save (Ctrl+S) creates the files.");
+    }
+}
+
+/// Adds a virtual folder below the selected one, otherwise at the top.
+void MainWindow::AddFolder()
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    if (!project || !project->error.empty()) {
+        return;
+    }
+    const std::filesystem::path path = project->path;
+    const VirtualFolder* above = tree_.SelectedFolder();
+    const std::wstring parent = above ? above->id : std::wstring();
+    const std::wstring title = L"New Virtual Folder in " + (above ? above->name : path.filename().wstring());
+    const std::optional<std::wstring> name = AskForFolder(hwnd_, title, {}, FolderCheck(*project, above, {}));
+    project = tree_.SelectedProject(); // the content may be another one after the dialog
+    if (!name || !project || !SamePath(project->path, path)) {
+        return;
+    }
+    GUID guid{};
+    wchar_t id[40]{};
+    if (FAILED(CoCreateGuid(&guid)) || StringFromGUID2(guid, id, ARRAYSIZE(id)) == 0) {
+        return;
+    }
+    if (Edit(path, project->hash,
+             [&](const std::string& text) { return ProjectEdit::AddFolder(text, parent, id, *name); })) {
+        ShowEdited(path);
+        tree_.SelectFolder(id);
+        SetStatus(L"Added the folder " + *name + L" to " + path.filename().wstring());
+    }
+}
+
+void MainWindow::RenameFolder()
+{
+    if (view_.filesystem || !tree_.FolderNodeSelected()) {
+        return;
+    }
+    const Project* project = tree_.SelectedProject();
+    const std::filesystem::path path = project->path;
+    const std::wstring id = tree_.SelectedFolder()->id;
+    const std::optional<std::wstring> name =
+        AskForFolder(hwnd_, L"Rename Virtual Folder", std::wstring(tree_.SelectedFolder()->name),
+                     FolderCheck(*project, FolderAbove(project->folders, id), id));
+    project = tree_.SelectedProject(); // the content may be another one after the dialog
+    if (!name || !project || !SamePath(project->path, path)) {
+        return;
+    }
+    if (Edit(path, project->hash, [&](const std::string& text) { return ProjectEdit::RenameFolder(text, id, *name); })) {
+        ShowEdited(path);
+        tree_.SelectFolder(id);
+    }
+}
+
+bool MainWindow::CanMoveSelected() const
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    const SourceFile* source = tree_.SelectedSource();
+    return project && source && !source->items.empty() && !project->folders.empty() &&
+           std::ranges::any_of(project->files, [source](const SourceFile& file) { return &file == source; });
+}
+
+/// The folders of the project, those within others indented, with a mark at the one of the selected file.
+void MainWindow::FillMoveMenu(HMENU menu)
+{
+    while (GetMenuItemCount(menu) > 0) {
+        DeleteMenu(menu, 0, MF_BYPOSITION);
+    }
+    moveTargets_.clear();
+    const bool possible = CanMoveSelected();
+    const std::wstring present = possible ? tree_.SelectedSource()->folder : std::wstring();
+    AppendMenuW(menu, MF_STRING | (possible ? 0u : MF_GRAYED) | (possible && present.empty() ? MF_CHECKED : 0u),
+                IDM_MOVE_OUT, L"(&none)");
+    if (!possible) {
+        return;
+    }
+    const auto append = [&](const auto& self, const std::vector<VirtualFolder>& folders, size_t depth) -> void {
+        for (const VirtualFolder& folder : folders) {
+            const UINT id = IDM_MOVE_FIRST + static_cast<UINT>(moveTargets_.size());
+            if (id > IDM_MOVE_LAST) {
+                return;
+            }
+            moveTargets_.push_back(folder.id);
+            AppendMenuW(menu, MF_STRING | (EqualNoCase(folder.id, present) ? MF_CHECKED : 0u), id,
+                        (std::wstring(depth * 4, L' ') + MenuText(folder.name)).c_str());
+            self(self, folder.children, depth + 1);
+        }
+    };
+    append(append, tree_.SelectedProject()->folders, 0);
+}
+
+/// The selected file, with an empty ID out of all folders. On the disk it stays where it is.
+void MainWindow::MoveToFolder(const std::wstring& id)
+{
+    if (!CanMoveSelected()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    const SourceFile& source = *tree_.SelectedSource();
+    const std::filesystem::path file = source.path;
+    const std::vector<size_t> items = source.items; // C++Builder does not put the form in as well
+    if (Edit(path, tree_.SelectedProject()->hash,
+             [&](const std::string& text) { return ProjectEdit::MoveToFolder(text, items, id); })) {
+        ShowEdited(path);
+        tree_.SelectFile(file);
     }
 }
 
@@ -2075,24 +2440,9 @@ void MainWindow::CloneUnit()
         return;
     }
 
-    std::set<std::wstring> units; // in lower case, as two of the same name share their object file
-    std::set<std::wstring> forms;
-    const auto lower = [](std::wstring text) {
-        CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
-        return text;
-    };
-    for (const SourceFile& file : tree_.SelectedProject()->files) {
-        units.insert(lower(std::filesystem::path(file.path).stem().wstring()));
-        for (const PropertySection& section : file.sections) {
-            for (const Property& property : section.properties) {
-                if (property.name == L"Form") {
-                    forms.insert(property.value);
-                }
-            }
-        }
-    }
+    const TakenNames taken = NamesIn(*tree_.SelectedProject());
     const std::optional<unit::Names> names = AskForClone(hwnd_, original, [&](const unit::Names& wanted) -> std::wstring {
-        if (units.contains(lower(wanted.unit))) {
+        if (taken.units.contains(Lower(wanted.unit))) {
             return L"The project already has a unit of this name.";
         }
         for (const unit::File& file : original.files) {
@@ -2102,7 +2452,7 @@ void MainWindow::CloneUnit()
                 return copy.filename().wstring() + L" already exists in this folder.";
             }
         }
-        if (!original.form.empty() && forms.contains(FromUtf8(wanted.Form()))) {
+        if (!original.form.empty() && taken.forms.contains(FromUtf8(wanted.Form()))) {
             return L"The project already has a form of this name.";
         }
         return {};
@@ -2140,7 +2490,7 @@ void MainWindow::CloneUnit()
     });
     if (changed) {
         ShowEdited(path);
-        tree_.SelectNeighbor(copy);
+        tree_.SelectFile(copy);
         SetStatus(L"Cloned " + source.filename().wstring() + L" as " + copy.filename().wstring() +
                   L". Save (Ctrl+S) creates the files.");
     }
@@ -2177,19 +2527,33 @@ bool MainWindow::CanRemoveSelected() const
     if (view_.filesystem || !tree_.SelectedProject()) {
         return false;
     }
+    if (tree_.FolderNodeSelected()) {
+        return true;
+    }
     if (const SourceFile* source = tree_.SelectedSource()) {
         return !source->items.empty() && !source->mainSource;
     }
     return tree_.ProjectNodeSelected() && tree_.Content().kind != ProjectGroup::Kind::Single;
 }
 
-/// The selected file from its project, or the selected project from the group. No file is deleted.
+/// The selected file or virtual folder from its project, or the selected project from the group. No file is
+/// deleted.
 void MainWindow::RemoveSelected()
 {
     if (!CanRemoveSelected()) {
         return;
     }
     const std::filesystem::path path = tree_.SelectedProject()->path;
+    if (tree_.FolderNodeSelected()) {
+        const std::wstring id = tree_.SelectedFolder()->id;
+        const std::wstring name = tree_.SelectedFolder()->name;
+        if (Edit(path, tree_.SelectedProject()->hash,
+                 [&id](const std::string& text) { return ProjectEdit::RemoveFolder(text, id); })) {
+            ShowEdited(path);
+            SetStatus(L"The folder " + name + L" is removed (Ctrl+Z undoes it). Its files are still in the project.");
+        }
+        return;
+    }
     if (const SourceFile* source = tree_.SelectedSource()) {
         const std::vector<size_t> items = ItemsOf(*source);
         const std::wstring name = source->name;

@@ -357,12 +357,18 @@ std::string Upper(std::string text)
     return text;
 }
 
+/// A file name as a part of an identifier.
+std::string AsWord(std::string name)
+{
+    std::ranges::replace_if(name, [](char c) { return !IsWord(c) || static_cast<unsigned char>(c) >= 0x80; }, '_');
+    return name;
+}
+
 /// With another file name the guard has to be another one, too, or one of the headers would be skipped
 /// where both are included.
 std::string NewGuard(const std::string& guard, const Stem& stem)
 {
-    std::string to = stem.to;
-    std::ranges::replace_if(to, [](char c) { return !IsWord(c) || static_cast<unsigned char>(c) >= 0x80; }, '_');
+    const std::string to = AsWord(stem.to);
     const size_t at = FindNoCase(guard, stem.from);
     if (at == std::string::npos) {
         return (IsDigit(to.front()) ? "_" : "") + to + "H";
@@ -457,6 +463,206 @@ std::string RenameTextForm(const std::string& text, const unit::Unit& unit, cons
             result += line;
         }
         at = end;
+    }
+    return result;
+}
+
+// --- New files ---
+
+// "$-" is a separator line, "$U" the unit, "$G" its include guard, "$C" the class, "$F" the form, "$B" the
+// class it derives from and "$P" the class group.
+
+constexpr char kFormHeader[] = R"($-
+
+#ifndef $G
+#define $G
+$-
+#include <System.Classes.hpp>
+#include <Vcl.Controls.hpp>
+#include <Vcl.StdCtrls.hpp>
+#include <Vcl.Forms.hpp>
+$-
+class $C : public $B
+{
+__published:	// IDE-managed Components
+private:	// User declarations
+public:		// User declarations
+	__fastcall $C(TComponent* Owner);
+};
+$-
+extern PACKAGE $C *$F;
+$-
+#endif
+)";
+
+constexpr char kFormSource[] = R"($-
+
+#include <vcl.h>
+#pragma hdrstop
+
+#include "$U.h"
+$-
+#pragma package(smart_init)
+#pragma resource "*.dfm"
+$C *$F;
+$-
+__fastcall $C::$C(TComponent* Owner)
+	: $B(Owner)
+{
+}
+$-
+)";
+
+constexpr char kForm[] = R"(object $F: $C
+  Left = 0
+  Top = 0
+  Caption = '$F'
+  ClientHeight = 441
+  ClientWidth = 624
+  Color = clBtnFace
+  Font.Charset = DEFAULT_CHARSET
+  Font.Color = clWindowText
+  Font.Height = -12
+  Font.Name = 'Segoe UI'
+  Font.Style = []
+  TextHeight = 15
+end
+)";
+
+constexpr char kFrame[] = R"(object $F: $C
+  Left = 0
+  Top = 0
+  Width = 640
+  Height = 480
+  TabOrder = 0
+end
+)";
+
+constexpr char kDataModuleHeader[] = R"($-
+
+#ifndef $G
+#define $G
+$-
+#include <System.Classes.hpp>
+$-
+class $C : public $B
+{
+__published:	// IDE-managed Components
+private:	// User declarations
+public:		// User declarations
+	__fastcall $C(TComponent* Owner);
+};
+$-
+extern PACKAGE $C *$F;
+$-
+#endif
+)";
+
+constexpr char kDataModuleSource[] = R"($-
+
+#pragma hdrstop
+
+#include "$U.h"
+$-
+#pragma package(smart_init)
+#pragma classgroup "$P"
+#pragma resource "*.dfm"
+$C *$F;
+$-
+__fastcall $C::$C(TComponent* Owner)
+	: $B(Owner)
+{
+}
+$-
+)";
+
+constexpr char kDataModule[] = R"(object $F: $C
+  Height = 480
+  Width = 640
+end
+)";
+
+constexpr char kHeader[] = R"($-
+
+#ifndef $G
+#define $G
+$-
+#endif
+)";
+
+constexpr char kUnitSource[] = R"($-
+
+#pragma hdrstop
+
+#include "$U.h"
+$-
+#pragma package(smart_init)
+)";
+
+constexpr char kCppSource[] = R"($-
+
+#pragma hdrstop
+$-
+#pragma package(smart_init)
+)";
+
+constexpr char kCSource[] = R"($-
+
+)";
+
+constexpr char kThreadHeader[] = R"($-
+
+#ifndef $G
+#define $G
+$-
+#include <System.Classes.hpp>
+$-
+class $C : public TThread
+{
+private:
+protected:
+	void __fastcall Execute();
+public:
+	__fastcall $C(bool CreateSuspended);
+};
+$-
+#endif
+)";
+
+constexpr char kThreadSource[] = R"($-
+
+#include <System.hpp>
+#pragma hdrstop
+
+#include "$U.h"
+#pragma package(smart_init)
+$-
+// Properties and methods of VCL objects may only be used in a method that is called by Synchronize():
+//
+//     Synchronize(&UpdateCaption);
+$-
+__fastcall $C::$C(bool CreateSuspended)
+	: TThread(CreateSuspended)
+{
+}
+$-
+void __fastcall $C::Execute()
+{
+	// The code of the thread goes here.
+}
+$-
+)";
+
+/// Puts in the values and the line ends of Windows.
+std::string Fill(std::string_view pattern, const std::map<char, std::string>& values)
+{
+    std::string result;
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] == '$') {
+            result += values.at(pattern[++i]);
+        } else {
+            result += pattern[i] == '\n' ? "\r\n" : std::string(1, pattern[i]);
+        }
     }
     return result;
 }
@@ -689,6 +895,71 @@ std::vector<File> Clone(const Unit& unit, const Names& names)
         result.push_back(std::move(copy));
     }
     return result;
+}
+
+bool HasClass(Kind kind)
+{
+    return HasForm(kind) || kind == Kind::Thread;
+}
+
+bool HasForm(Kind kind)
+{
+    return kind == Kind::Form || kind == Kind::Frame || kind == Kind::DataModule;
+}
+
+std::vector<File> Create(Kind kind, const fs::path& path, const std::string& className, const std::string& classGroup)
+{
+    const std::string name = Encode(path.filename().wstring(), GetACP()); // C++Builder reads the source as ANSI
+    std::string guard = AsWord(name) + "H";
+    if (IsDigit(guard.front())) {
+        guard.insert(0, "_");
+    }
+    const std::map<char, std::string> values{
+        {'-', "//" + std::string(75, '-')},
+        {'U', name},
+        {'G', guard},
+        {'C', className},
+        {'F', HasForm(kind) ? className.substr(1) : std::string()},
+        {'B', kind == Kind::Frame ? "TFrame" : kind == Kind::DataModule ? "TDataModule" : "TForm"},
+        {'P', classGroup},
+    };
+    std::vector<File> files;
+    const auto add = [&](const wchar_t* extension, std::string_view pattern) {
+        fs::path file = path;
+        file += extension; // the name may have a dot
+        files.push_back({file, Fill(pattern, values)});
+    };
+    switch (kind) {
+    case Kind::Form:
+    case Kind::Frame:
+        add(L".cpp", kFormSource);
+        add(L".h", kFormHeader);
+        add(L".dfm", kind == Kind::Form ? kForm : kFrame);
+        break;
+    case Kind::DataModule:
+        add(L".cpp", kDataModuleSource);
+        add(L".h", kDataModuleHeader);
+        add(L".dfm", kDataModule);
+        break;
+    case Kind::Unit:
+        add(L".cpp", kUnitSource);
+        add(L".h", kHeader);
+        break;
+    case Kind::Cpp:
+        add(L".cpp", kCppSource);
+        break;
+    case Kind::C:
+        add(L".c", kCSource);
+        break;
+    case Kind::Header:
+        add(L".h", kHeader);
+        break;
+    case Kind::Thread:
+        add(L".cpp", kThreadSource);
+        add(L".h", kThreadHeader);
+        break;
+    }
+    return files;
 }
 
 std::string AddUseForm(const std::string& text, const fs::path& directory, const fs::path& source,

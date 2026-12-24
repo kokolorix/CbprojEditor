@@ -128,6 +128,94 @@ ProjectTree::Node ProjectTree::MakeFiles(const wchar_t* text, const std::vector<
     return node;
 }
 
+ProjectTree::Node ProjectTree::MakeFolder(const VirtualFolder& folder, const std::vector<SourceFile>& files)
+{
+    Node node = MakeNode(folder.name, Icon::Folder, {}, &folder.sections);
+    node.identity = folder.id;
+    node.searched = true;
+    node.folder   = &folder;
+    AddFolders(node, folder.children, files);
+    for (const SourceFile& file : files) {
+        if (EqualNoCase(file.folder, folder.id)) {
+            node.children.push_back(MakeFile(file));
+        }
+    }
+    return node;
+}
+
+/// By name, whatever the order in the file is.
+void ProjectTree::AddFolders(Node& node, const std::vector<VirtualFolder>& folders, const std::vector<SourceFile>& files)
+{
+    const size_t first = node.children.size();
+    for (const VirtualFolder& folder : folders) {
+        node.children.push_back(MakeFolder(folder, files));
+    }
+    std::stable_sort(node.children.begin() + static_cast<ptrdiff_t>(first), node.children.end(),
+                     [](const Node& a, const Node& b) { return _wcsicmp(a.text.c_str(), b.text.c_str()) < 0; });
+}
+
+/// As C++Builder shows them: the virtual folders, then the directories of the files that are in none, then
+/// the files in the directory of the project.
+ProjectTree::Node ProjectTree::MakeContained(const Project& project)
+{
+    Node contains = MakeNode(L"Contains", Icon::Folder, {}, nullptr);
+    AddFolders(contains, project.folders, project.files);
+
+    Node directories;
+    std::vector<Node> files;
+    for (const SourceFile& file : project.files) {
+        if (!file.folder.empty()) {
+            continue;
+        }
+        if (file.directory.empty()) {
+            files.push_back(MakeFile(file));
+            continue;
+        }
+        // The way up, or the drive, is one node: "..\..".
+        const std::filesystem::path directory(file.directory);
+        std::vector<std::filesystem::path> steps;
+        if (directory.has_root_path()) {
+            steps.push_back(directory.root_path());
+        }
+        for (const std::filesystem::path& part : directory.relative_path()) {
+            if (part == L".." && !steps.empty()) {
+                steps.back() /= part;
+            } else {
+                steps.push_back(part);
+            }
+        }
+        Node* node = &directories;
+        std::filesystem::path path = project.path.parent_path();
+        for (const std::filesystem::path& step : steps) {
+            path = (path / step).lexically_normal();
+            auto it = std::ranges::find_if(node->children, [&step](const Node& child) {
+                return !child.directory.empty() && EqualNoCase(child.text, step.native());
+            });
+            if (it == node->children.end()) {
+                Node child = MakeNode(step.wstring(), Icon::Folder, path.wstring(), nullptr);
+                child.identity  = L"\\" + step.wstring();
+                child.searched  = true;
+                child.directory = path.wstring();
+                node->children.push_back(std::move(child));
+                it = node->children.end() - 1;
+            }
+            node = &*it;
+        }
+        node->children.push_back(MakeFile(file));
+    }
+    const auto sort = [](const auto& self, Node& node) -> void {
+        const auto end = std::stable_partition(node.children.begin(), node.children.end(),
+                                               [](const Node& child) { return !child.directory.empty(); });
+        std::sort(node.children.begin(), end,
+                  [](const Node& a, const Node& b) { return _wcsicmp(a.text.c_str(), b.text.c_str()) < 0; });
+        std::for_each(node.children.begin(), end, [&self](Node& child) { self(self, child); });
+    };
+    sort(sort, directories);
+    std::ranges::move(directories.children, std::back_inserter(contains.children));
+    std::ranges::move(files, std::back_inserter(contains.children));
+    return contains;
+}
+
 /// Without what is below, see MakeContent().
 ProjectTree::Node ProjectTree::MakeProject(const Project& project, bool active)
 {
@@ -164,7 +252,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
     std::vector<Node> nodes;
     nodes.push_back(std::move(configurations));
     nodes.push_back(std::move(platforms));
-    nodes.push_back(MakeFiles(L"Contains", project.files));
+    nodes.push_back(MakeContained(project));
     nodes.push_back(MakeFiles(L"Requires", project.references));
     nodes.back().references = true;
     return nodes;
@@ -624,25 +712,80 @@ const OptionSet* ProjectTree::SelectedOptionSet() const
     return node ? node->optionSet : nullptr;
 }
 
-void ProjectTree::SelectNeighbor(const std::filesystem::path& file)
+const VirtualFolder* ProjectTree::SelectedFolder() const
 {
-    HTREEITEM unit = nullptr; // with a header or a form selected, the node above it
     for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
-        if (Info(item)->source) {
-            unit = item;
+        if (const VirtualFolder* folder = Info(item)->folder) {
+            return folder;
         }
     }
-    if (!unit) {
+    return nullptr;
+}
+
+bool ProjectTree::FolderNodeSelected() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info && info->folder;
+}
+
+std::filesystem::path ProjectTree::SelectedDirectory() const
+{
+    for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
+        const Node& node = *Info(item);
+        if (!node.directory.empty()) {
+            return node.directory;
+        }
+        if (node.source && !Info(TreeView_GetParent(tree_, item))->references &&
+            node.source->path.find(L"$(") == std::wstring::npos) {
+            return std::filesystem::path(node.source->path).parent_path();
+        }
+        if (node.project) {
+            return node.project->path.parent_path();
+        }
+    }
+    return {};
+}
+
+/// The first node below that is wanted, or nullptr.
+HTREEITEM ProjectTree::FindBelow(HTREEITEM parent, const std::function<bool(const Node&)>& wanted) const
+{
+    for (HTREEITEM item = TreeView_GetChild(tree_, parent); item; item = TreeView_GetNextSibling(tree_, item)) {
+        if (wanted(*Info(item))) {
+            return item;
+        }
+        if (const HTREEITEM below = FindBelow(item, wanted)) {
+            return below;
+        }
+    }
+    return nullptr;
+}
+
+void ProjectTree::SelectInProject(const std::function<bool(const Node&)>& wanted)
+{
+    HTREEITEM project = TreeView_GetSelection(tree_);
+    while (project && !Info(project)->project) {
+        project = TreeView_GetParent(tree_, project);
+    }
+    if (!project) {
         return;
     }
-    for (HTREEITEM item = TreeView_GetChild(tree_, TreeView_GetParent(tree_, unit)); item;
-         item = TreeView_GetNextSibling(tree_, item)) {
-        if (const SourceFile* source = Info(item)->source; source && EqualNoCase(source->path, file.native())) {
-            TreeView_SelectItem(tree_, item);
-            TreeView_EnsureVisible(tree_, item);
-            return;
-        }
+    if (!Filtered()) {
+        Populate(project);
     }
+    if (const HTREEITEM item = FindBelow(project, wanted)) {
+        TreeView_SelectItem(tree_, item); // expands those above it
+        TreeView_EnsureVisible(tree_, item);
+    }
+}
+
+void ProjectTree::SelectFile(const std::filesystem::path& file)
+{
+    SelectInProject([&file](const Node& node) { return node.source && EqualNoCase(node.source->path, file.native()); });
+}
+
+void ProjectTree::SelectFolder(const std::wstring& id)
+{
+    SelectInProject([&id](const Node& node) { return node.folder && EqualNoCase(node.folder->id, id); });
 }
 
 bool ProjectTree::ProjectNodeSelected() const
