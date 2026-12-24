@@ -99,6 +99,15 @@
     <ClCompile Include="Src\ProjectTree.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\DialogText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FolderDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\NewFileDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\CloneDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -233,6 +242,15 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ProjectTree.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\DialogText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FolderDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\NewFileDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CloneDialog.h">

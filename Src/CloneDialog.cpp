@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "DialogText.h"
 #include "Project.h"
 #include "TextFile.h"
 #include "Theme.h"
@@ -17,22 +18,6 @@ struct Dialog {
     bool setting = false; ///< The class is being set here.
 };
 
-std::wstring TextOf(HWND control)
-{
-    std::wstring text(static_cast<size_t>(GetWindowTextLengthW(control)), L'\0');
-    GetWindowTextW(control, text.data(), static_cast<int>(text.size()) + 1);
-    const size_t first = text.find_first_not_of(L' ');
-    return first == std::wstring::npos ? std::wstring() : text.substr(first, text.find_last_not_of(L' ') - first + 1);
-}
-
-bool IsIdentifier(const std::wstring& text)
-{
-    const auto letter = [](wchar_t c) { return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || c == L'_'; };
-    return !text.empty() && letter(text.front()) && std::ranges::all_of(text, [&letter](wchar_t c) {
-        return letter(c) || (c >= L'0' && c <= L'9');
-    });
-}
-
 /// Why the names cannot be used; empty if they can.
 std::wstring Problem(const Dialog& dialog, const std::wstring& className)
 {
@@ -41,17 +26,17 @@ std::wstring Problem(const Dialog& dialog, const std::wstring& className)
     if (name.empty() || EqualNoCase(name, unit.name)) {
         return L"The copy needs another file name.";
     }
-    if (name.find_first_of(L"\\/:*?\"<>|$%") != std::wstring::npos || name.back() == L'.') {
+    if (!IsFileName(name)) {
         return L"This is no valid file name.";
     }
     if (!unit.className.empty()) {
         if (EqualNoCase(className, FromUtf8(unit.className))) {
             return L"The copy needs another class name.";
         }
-        if (!IsIdentifier(className) || className.size() > 100) {
+        if (!IsIdentifier(className)) {
             return L"This is no valid class name.";
         }
-        if (!unit.form.empty() && (className.front() != L'T' || !IsIdentifier(className.substr(1)))) {
+        if (!unit.form.empty() && !IsFormClass(className)) {
             return L"The class of a form is a \"T\" and the name of the form.";
         }
         if (std::ranges::find(unit.others, ToUtf8(className)) != unit.others.end()) {
@@ -87,7 +72,7 @@ std::wstring Description(const Dialog& dialog)
 
 void Update(HWND hwnd, Dialog& dialog)
 {
-    std::wstring name = TextOf(GetDlgItem(hwnd, IDC_CLONE_UNIT));
+    std::wstring name = TrimmedText(GetDlgItem(hwnd, IDC_CLONE_UNIT));
     if (name.size() > 4 && EqualNoCase(std::wstring_view(name).substr(name.size() - 4), L".cpp")) {
         name.resize(name.size() - 4);
     }
@@ -97,7 +82,7 @@ void Update(HWND hwnd, Dialog& dialog)
         SetDlgItemTextW(hwnd, IDC_CLONE_CLASS, FromUtf8(unit::SuggestClass(dialog.unit, name)).c_str());
         dialog.setting = false;
     }
-    const std::wstring className = TextOf(GetDlgItem(hwnd, IDC_CLONE_CLASS));
+    const std::wstring className = TrimmedText(GetDlgItem(hwnd, IDC_CLONE_CLASS));
     dialog.names.className = ToUtf8(className);
     const std::wstring problem = Problem(dialog, className);
     SetDlgItemTextW(hwnd, IDC_CLONE_NOTE, (problem.empty() ? Description(dialog) : problem).c_str());

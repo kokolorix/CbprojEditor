@@ -30,6 +30,10 @@ enum class Icon {
     Properties,
     CopyJson,
     Update,
+    CFile,
+    Frame,
+    DataModule,
+    Thread,
     Count
 };
 

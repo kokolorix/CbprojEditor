@@ -17,15 +17,19 @@ for a package. An application or a DLL requires the packages it is linked with
 active configuration and platform have no such list, it is taken from another
 one, and the properties name it.
 
+*Contains* shows the virtual folders first, as they are nested in the project,
+then the directories of the files that are in none of them, and at last the files
+next to the project. A leading `..\..` is one node, as in C++Builder.
+
 A required file is looked up in the library path, the output folders and the
 library folder of C++Builder (BDSLIB) for the active platform and configuration,
 and shown with the path found there. If it is in none of them, its properties
 list the folders.
 
 The field above the tree (Ctrl+Shift+P) filters it as the Solution Explorer of
-Visual Studio does: only the projects, files and option sets whose name contains
-the text stay, with the nodes that lead to them, and the text is marked. `*` and
-`?` are wildcards, and `;` separates several patterns. The arrow next to it has
+Visual Studio does: only the projects, folders, files and option sets whose name
+contains the text stay, with the nodes that lead to them, and the text is
+marked. `*` and `?` are wildcards, and `;` separates several patterns. The arrow next to it has
 two options: *Search within file contents* also finds files by their text and
 goes to the first place in the selected one, *Search within Requires* includes
 the required files. Escape or the cross clears the field; the tree is then as it
@@ -103,6 +107,17 @@ change. Without a change the file is not written at all.
 - **Files:** Project → Add Files adds files to the selected project, Remove (Del)
   removes the selected one. The file itself is never deleted from the disk. The
   main source of a project cannot be removed.
+- **New files:** Project → Add New, also in the context menu of the tree, creates
+  a VCL form, a VCL frame, a data module or a unit. *Other* lists these and a C
+  file, a CPP file, a header file and a thread object. The dialog asks for the
+  name of the file, which may have a path relative to the project, and of the
+  class. The files are written when the project is saved.
+- **Virtual folders:** Project → Add New → Virtual Folder creates one in the
+  selected folder or below *Contains*. New, added and cloned files go into the
+  folder of the selected node. Move to Folder puts the selected file into another
+  folder or takes it out, Rename Folder (F2) changes the name. Remove (Del)
+  removes the folder with the folders in it; their files stay in the project and
+  move to the folder above. On the disk no file is moved or deleted by that.
 - **Clone a unit:** Project → Clone Unit, also in the context menu of the tree,
   copies the selected `.cpp` with its header and form into the same folder and
   adds the copy to the project with the same settings. It asks for the name of
@@ -110,7 +125,8 @@ change. Without a change the file is not written at all.
   code, the form, the includes, the include guard and the comments. Text in
   quotes stays. If the unit defines more classes, the dialog names them, as they
   keep their names.
-- **Main source:** a form that is added or cloned gets its `USEFORM` line there.
+- **Main source:** a form, frame or data module that is created, added or cloned gets
+  its `USEFORM` line there.
   With the unit this line is removed again, and so is the line
   `Application->CreateForm` for it, which would not compile any more.
 - **Text:** the file in the middle can be edited, in the filesystem tab as well.

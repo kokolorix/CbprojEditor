@@ -32,7 +32,8 @@ struct Shortcut {
 /// Those that are not in the accelerator table.
 constexpr Shortcut kShortcuts[]{
     {kMenuGroup, L"Esc", L"Cancel loading"},
-    {kTreeGroup, L"Del", L"Remove the file or the project"},
+    {kTreeGroup, L"F2", L"Rename the virtual folder"},
+    {kTreeGroup, L"Del", L"Remove the file, the folder or the project"},
     {kTreeGroup, L"Esc", L"Clear the filter"},
     {kPropertiesGroup, L"F2, Click", L"Edit or select the value"},
     {kPropertiesGroup, L"Enter", L"Apply the value"},

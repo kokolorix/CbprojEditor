@@ -39,6 +39,17 @@
 #define IDC_UPDATE_INSTALL   1036
 #define IDC_UPDATE_AUTOMATIC_TEXT 1037
 
+#define IDD_NEW_FILE        105
+#define IDD_NEW_ITEMS       106
+#define IDC_NEW_LIST        1041
+#define IDC_NEW_NAME        1042
+#define IDC_NEW_CLASS       1043
+#define IDC_NEW_NOTE        1044
+
+#define IDD_FOLDER          107
+#define IDC_FOLDER_NAME     1051
+#define IDC_FOLDER_NOTE     1052
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -59,6 +70,13 @@
 #define IDM_PROPERTY_ADD      40063
 #define IDM_PROPERTY_REMOVE   40064
 #define IDM_PROJECT_CLONE     40065
+#define IDM_FOLDER_RENAME     40066
+#define IDM_NEW_FORM          40071
+#define IDM_NEW_FRAME         40072
+#define IDM_NEW_DATA_MODULE   40073
+#define IDM_NEW_UNIT          40074
+#define IDM_NEW_OTHER         40075
+#define IDM_NEW_FOLDER        40076
 #define IDM_HELP_UPDATES      40081
 #define IDM_HELP_UPDATES_AUTO 40082
 #define IDM_HELP_ABOUT        40083
@@ -87,3 +105,8 @@
 // File > Recent Files: one for each entry, from the first one on
 #define IDM_RECENT_CLEAR      40100
 #define IDM_RECENT_FIRST      40101
+
+// Project > Move to Folder: out of all folders, then one for each folder
+#define IDM_MOVE_OUT          40200
+#define IDM_MOVE_FIRST        40201
+#define IDM_MOVE_LAST         40999

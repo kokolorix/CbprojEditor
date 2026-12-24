@@ -67,8 +67,15 @@ public:
     /// The option set that is selected, otherwise nullptr.
     const OptionSet* SelectedOptionSet() const;
     const std::wstring& SelectedText() const;
-    /// Selects another file next to the selected one, if it is there.
-    void SelectNeighbor(const std::filesystem::path& file);
+    /// The virtual folder that is selected or holds the selected file, otherwise nullptr.
+    const VirtualFolder* SelectedFolder() const;
+    /// Whether the selected node is a virtual folder itself.
+    bool FolderNodeSelected() const;
+    /// The folder on the disk of the selected file or directory, otherwise that of the project.
+    std::filesystem::path SelectedDirectory() const;
+    /// Selects a file or a virtual folder in the project of the selected node, if the tree shows it.
+    void SelectFile(const std::filesystem::path& file);
+    void SelectFolder(const std::wstring& id);
     /// Whether the selected node is a project itself.
     bool ProjectNodeSelected() const;
     /// Where the filter has found its text in the selected file.
@@ -104,6 +111,8 @@ private:
         const Project* project = nullptr;   ///< In content_, if the node is a project.
         const SourceFile* source = nullptr; ///< In content_, if the node is a file of a project.
         const OptionSet* optionSet = nullptr; ///< In content_, if the node is an option set.
+        const VirtualFolder* folder = nullptr; ///< In content_, if the node is a virtual folder.
+        std::wstring directory = {};          ///< Its path, if the node groups the files of a directory.
         std::vector<Node> children;
         std::pair<size_t, size_t> match{};  ///< Start and length in the text; no length if it does not match.
         bool expanded = false;
@@ -113,6 +122,9 @@ private:
     static Node MakeProject(const Project& project, bool active);
     static Node MakeFile(const SourceFile& file);
     static Node MakeFiles(const wchar_t* text, const std::vector<SourceFile>& files);
+    static Node MakeFolder(const VirtualFolder& folder, const std::vector<SourceFile>& files);
+    static void AddFolders(Node& node, const std::vector<VirtualFolder>& folders, const std::vector<SourceFile>& files);
+    static Node MakeContained(const Project& project);
     static std::vector<Node> MakeOptionSets(const std::vector<OptionSet>& optionSets);
     static std::vector<Node> MakeConfigurations(const std::vector<BuildConfiguration>& configurations,
                                                 const std::wstring& active);
@@ -134,6 +146,8 @@ private:
     HTREEITEM FindPath(const std::vector<Key>& path, bool nearest);
     std::vector<Key> PathOf(HTREEITEM item) const;
     void ExpandBelow(HTREEITEM first, UINT code);
+    HTREEITEM FindBelow(HTREEITEM parent, const std::function<bool(const Node&)>& wanted) const;
+    void SelectInProject(const std::function<bool(const Node&)>& wanted);
 
     HWND tree_ = nullptr;
     bool updating_ = false;

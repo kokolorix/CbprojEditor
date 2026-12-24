@@ -251,6 +251,33 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kGreen, 1.6f, 3.0f, 14.2f, 13.0f, 14.2f);
         break;
     }
+    case Icon::CFile:
+        Badge(g, kPurple, L"C");
+        break;
+    case Icon::Frame: {
+        Pen dashed(kPurple, 1.0f);
+        dashed.SetDashStyle(DashStyleDash);
+        g.DrawRectangle(&dashed, 1.5f, 2.5f, 13.0f, 11.0f);
+        Box(g, ink, Color(255, 225, 225, 225), 8.5f, 9.5f, 4.0f, 2.0f);
+        break;
+    }
+    case Icon::DataModule: {
+        SolidBrush fill(Color(255, 200, 225, 245));
+        Pen pen(kBlue, 1.0f);
+        g.FillRectangle(&fill, 2.5f, 3.5f, 11.0f, 9.0f);
+        g.FillEllipse(&fill, 2.5f, 10.5f, 11.0f, 4.0f);
+        g.DrawArc(&pen, 2.5f, 10.5f, 11.0f, 4.0f, 0.0f, 180.0f);
+        g.DrawArc(&pen, 2.5f, 6.0f, 11.0f, 4.0f, 0.0f, 180.0f);
+        Line(g, kBlue, 1.0f, 2.5f, 3.5f, 2.5f, 12.5f);
+        Line(g, kBlue, 1.0f, 13.5f, 3.5f, 13.5f, 12.5f);
+        g.FillEllipse(&fill, 2.5f, 1.5f, 11.0f, 4.0f);
+        g.DrawEllipse(&pen, 2.5f, 1.5f, 11.0f, 4.0f);
+        break;
+    }
+    case Icon::Thread:
+        Page(g);
+        Gear(g, kBlue, 8.0f, 9.5f, 3.8f);
+        break;
     case Icon::Count:
         break;
     }
