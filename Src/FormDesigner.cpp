@@ -23,19 +23,41 @@ constexpr int kSplitter   = 5;   // at 96 DPI
 constexpr size_t kMaxOpen = 400; // rows; a larger structure opens with the form alone
 
 /// What stands for an item in the structure besides its number.
-std::wstring ItemText(const dfm::Owner& item, const std::wstring& standard)
+std::wstring ItemText(const form::Model& model, const dfm::Owner& item, const std::wstring& standard)
 {
+    const auto nameIn = [&item](std::wstring_view name) {
+        const dfm::Property* property = item.Find(name);
+        return property && property->value.kind == dfm::Value::Kind::Name ? property->value.text : std::wstring();
+    };
+    if (standard == L"TActionBarItem") { // as C++Builder shows it
+        const std::wstring bar = nameIn(L"ActionBar");
+        return bar.empty() ? L"ActionBar" : L"ActionBar ->" + bar;
+    }
+    if (standard == L"TActionClientItem") {
+        const dfm::Property* caption = item.Find(L"Caption");
+        if (EqualNoCase(nameIn(L"CommandStyle"), L"csSeparator") || (caption && caption->value.text == L"-")) {
+            return L"Separator";
+        }
+    }
     for (const wchar_t* name : {L"Caption", L"Title.Caption", L"Text", L"DisplayName", L"FieldName", L"Name"}) {
         const dfm::Property* property = item.Find(name);
         if (property && property->value.kind == dfm::Value::Kind::String && !property->value.text.empty()) {
             return property->value.text;
         }
     }
-    // What has no text goes by what it is for, such as the item of a ribbon group.
-    for (const wchar_t* name : {L"ActionBar", L"Action", L"CommandProperties.ContainedControl", L"Page"}) {
-        const dfm::Property* property = item.Find(name);
-        if (property && property->value.kind == dfm::Value::Kind::Name) {
-            return property->value.text;
+    // What has no text goes by what it is for.
+    if (const std::wstring action = nameIn(L"Action"); !action.empty()) {
+        std::wstring text = action;
+        form::ForEach(*model.root, [&](const form::Component& component) {
+            if (EqualNoCase(component.name, action) && !component.Text(L"Caption").empty()) {
+                text = component.Text(L"Caption");
+            }
+        });
+        return text;
+    }
+    for (const wchar_t* name : {L"CommandProperties.ContainedControl", L"Page"}) {
+        if (std::wstring text = nameIn(name); !text.empty()) {
+            return text;
         }
     }
     return standard;
@@ -519,7 +541,7 @@ void FormDesigner::AppendItems(const form::Selection& owner, const std::vector<c
             for (size_t i = 0; i < property.value.items.size(); ++i) {
                 form::Selection item = owner;
                 item.items.emplace_back(property.name, i);
-                const std::wstring text = ItemText(property.value.items[i], form::Resolve(*model_, item).className);
+                const std::wstring text = ItemText(*model_, property.value.items[i], form::Resolve(*model_, item).className);
                 nodes.push_back({item, L"", std::format(L"{} - {}", i, text), depth + 1});
                 AppendItems(item, {&property.value.items[i]}, depth + 2, nodes);
             }

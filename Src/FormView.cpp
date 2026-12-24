@@ -798,7 +798,7 @@ void FormView::OnButtonDown(POINT point)
             }
         }
     }
-    if (const form::ActionBox* action = layout_.ActionAt(at); action && !Down(VK_CONTROL) && !Down(VK_SHIFT)) {
+    if (const form::ActionBox* action = layout_.ActionAt(at); action && !Down(VK_CONTROL)) {
         const form::ActionItem item = action->item; // the view may change while the owner selects it
         owner_->OnViewSelectItem(item);
         return;
