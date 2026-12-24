@@ -398,7 +398,7 @@ private:
             target->parent = &component;
             Overlay(*target, *child, header);
             Describe(*target, header);
-            if (child->index && *child->index >= 0) { // among the controls, or among the others
+            if (child->index && *child->index >= 0) {
                 place = PlaceOf(component, *child->index, target->control);
             }
             place = std::min(place, component.children.size());
@@ -406,8 +406,14 @@ private:
         }
     }
 
+    /// The number counts all children, and the controls come before the others.
     static size_t PlaceOf(const Component& parent, int index, bool control)
     {
+        if (!control) {
+            index = std::max(0, index - static_cast<int>(std::ranges::count(parent.children, true, [](const auto& child) {
+                                         return child->control;
+                                     })));
+        }
         int seen = 0;
         for (size_t i = 0; i < parent.children.size(); ++i) {
             if (parent.children[i]->control == control && seen++ == index) {
