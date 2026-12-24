@@ -52,6 +52,9 @@ struct Component {
     std::vector<std::wstring> Strings(std::wstring_view property) const;                ///< Of a list of strings.
 };
 
+using Path = std::vector<std::wstring>; ///< The names from the root to a component, see Model::PathOf().
+using Components = std::vector<const Component*>;
+
 /// Finds the form file of a class that is named in the header of another form; nothing if there is none.
 ///
 /// @param include  As in the header, such as "..\Base\BaseFm.h".

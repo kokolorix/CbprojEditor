@@ -5,6 +5,7 @@
 
 #define IDR_MAIN 100
 #define IDR_VCL_CATALOG 110 // see Tools/VclCatalog.cpp
+#define IDR_VCL_PALETTE 111 // see Tools/VclPalette.cpp
 
 #ifndef IDC_STATIC
 #define IDC_STATIC (-1)

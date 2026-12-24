@@ -129,10 +129,16 @@
     <ClCompile Include="Src\FolderDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FormEdit.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\NewFileDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\CloneDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CppText.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyDialog.cpp">
@@ -171,7 +177,13 @@
     <ClCompile Include="Src\TreeText.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\UnitCode.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Vcl.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VclPalette.cpp">
       <Filter>Src</Filter>
     </ClCompile>
   </ItemGroup>
@@ -307,10 +319,16 @@
     <ClInclude Include="Src\FolderDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\FormEdit.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\NewFileDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CloneDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\CppText.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyDialog.h">
@@ -346,7 +364,13 @@
     <ClInclude Include="Src\TreeText.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\UnitCode.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Vcl.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\VclPalette.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Res\resource.h">

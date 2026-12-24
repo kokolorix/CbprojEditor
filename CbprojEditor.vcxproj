@@ -153,8 +153,10 @@
     <ClCompile Include="Src\ProjectEdit.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\CloneDialog.cpp" />
+    <ClCompile Include="Src\CppText.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
+    <ClCompile Include="Src\FormEdit.cpp" />
     <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyGrid.cpp" />
@@ -168,7 +170,9 @@
     <ClCompile Include="Src\Updater.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
+    <ClCompile Include="Src\UnitCode.cpp" />
     <ClCompile Include="Src\Vcl.cpp" />
+    <ClCompile Include="Src\VclPalette.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Hlp\Clipboard.h" />
@@ -206,8 +210,10 @@
     <ClInclude Include="Src\ProjectEdit.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\CloneDialog.h" />
+    <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
+    <ClInclude Include="Src\FormEdit.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyGrid.h" />
@@ -220,7 +226,9 @@
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />
+    <ClInclude Include="Src\UnitCode.h" />
     <ClInclude Include="Src\Vcl.h" />
+    <ClInclude Include="Src\VclPalette.h" />
     <ClInclude Include="Res\resource.h" />
   </ItemGroup>
   <ItemGroup>

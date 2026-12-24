@@ -9,6 +9,7 @@
 #include <optional>
 #include <regex>
 
+#include "CppText.h"
 #include "Project.h"
 #include "TextFile.h"
 #include "Xml.h"
@@ -22,12 +23,7 @@ bool IsDigit(char c)
     return c >= '0' && c <= '9';
 }
 
-/// Letters beyond ASCII count, whatever the encoding is.
-bool IsWord(char c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || IsDigit(c) || c == '_' ||
-           static_cast<unsigned char>(c) >= 0x80;
-}
+using cpp::IsWord;
 
 char Lower(char c)
 {
@@ -97,81 +93,8 @@ void CheckEditable(const fs::path& file, std::string_view bytes)
 
 // --- C++ ---
 
-enum class Part { Code, Comment, String, Directive };
-
-/// Splits C++ into its parts and passes them on in order. A directive goes to the end of its line,
-/// with the strings in it but without a comment.
-void ForEachPart(std::string_view text, const std::function<void(Part, std::string_view)>& take)
-{
-    size_t start = 0;
-    size_t at = 0;
-    Part part = Part::Code;
-    bool lineStart = true;
-    const auto flush = [&](size_t end) {
-        if (end > start) {
-            take(part, text.substr(start, end - start));
-        }
-        start = end;
-    };
-    const auto pass = [&](Part other, size_t end) {
-        const Part before = part;
-        flush(at);
-        part = other;
-        at = std::min(end, text.size());
-        flush(at);
-        part = before;
-    };
-    while (at < text.size()) {
-        const char c = text[at];
-        const std::string_view rest = text.substr(at);
-        if (rest.starts_with("//")) {
-            size_t end = at;
-            do { // a backslash at the end continues it
-                end = text.find('\n', end + 1);
-            } while (end != std::string_view::npos &&
-                     (text[end - 1] == '\\' || (text[end - 1] == '\r' && text[end - 2] == '\\')));
-            pass(Part::Comment, end);
-        } else if (rest.starts_with("/*")) {
-            const size_t end = text.find("*/", at + 2);
-            pass(Part::Comment, end == std::string_view::npos ? end : end + 2);
-        } else if (c == '\n') {
-            const bool continued = at > 0 && (text[at - 1] == '\\' || (at > 1 && text[at - 1] == '\r' && text[at - 2] == '\\'));
-            ++at;
-            if (part == Part::Directive && !continued) {
-                flush(at);
-                part = Part::Code;
-            }
-            lineStart = true;
-        } else if (c == '#' && lineStart && part == Part::Code) {
-            flush(at);
-            part = Part::Directive;
-            ++at;
-        } else if (part == Part::Directive) {
-            // An apostrophe in #error is no character.
-            const size_t end = c == '"' ? text.find_first_of("\"\n", at + 1) : at;
-            at = end == std::string_view::npos ? text.size() : text[end] == '\n' ? end : end + 1;
-        } else if (c == '"' && at > 0 && text[at - 1] == 'R' &&
-                   (at < 2 || !IsWord(text[at - 2]) || std::string_view("uUL8").find(text[at - 2]) != std::string_view::npos)) {
-            const size_t open = text.find('(', at);
-            const std::string close = open == std::string_view::npos
-                                          ? std::string()
-                                          : ")" + std::string(text.substr(at + 1, open - at - 1)) + "\"";
-            const size_t end = close.empty() ? close.npos : text.find(close, open);
-            pass(Part::String, end == std::string_view::npos ? end : end + close.size());
-        } else if (c == '"' || (c == '\'' && !(at > 0 && IsDigit(text[at - 1])))) {
-            size_t end = at + 1;
-            while (end < text.size() && text[end] != c && text[end] != '\n') {
-                end += text[end] == '\\' ? 2 : 1;
-            }
-            pass(Part::String, end + 1);
-            lineStart = false;
-        } else {
-            lineStart = lineStart && (c == ' ' || c == '\t' || c == '\r');
-            ++at;
-        }
-    }
-    flush(at);
-}
+using cpp::ForEachPart;
+using cpp::Part;
 
 using Words = std::map<std::string, std::string, std::less<>>;
 
