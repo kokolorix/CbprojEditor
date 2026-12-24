@@ -29,6 +29,11 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
 std::string AddFiles(std::string_view text, const std::filesystem::path& project,
                      const std::vector<std::filesystem::path>& files);
 
+/// Adds a copy of the elements of a unit, at the positions, for a unit of another name: with all their
+/// settings, but with a BuildOrder of its own. The files are in the same folder.
+std::string CloneUnit(std::string_view text, const std::vector<size_t>& positions, const std::wstring& unit,
+                      const std::wstring& newUnit, const std::wstring& newForm);
+
 /// Adds projects at the end of a group, except those that are there already.
 std::string AddProjects(std::string_view text, const std::filesystem::path& group,
                         const std::vector<std::filesystem::path>& projects);

@@ -617,6 +617,27 @@ const SourceFile* ProjectTree::SelectedSource() const
     return source;
 }
 
+void ProjectTree::SelectNeighbor(const std::filesystem::path& file)
+{
+    HTREEITEM unit = nullptr; // with a header or a form selected, the node above it
+    for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
+        if (Info(item)->source) {
+            unit = item;
+        }
+    }
+    if (!unit) {
+        return;
+    }
+    for (HTREEITEM item = TreeView_GetChild(tree_, TreeView_GetParent(tree_, unit)); item;
+         item = TreeView_GetNextSibling(tree_, item)) {
+        if (const SourceFile* source = Info(item)->source; source && EqualNoCase(source->path, file.native())) {
+            TreeView_SelectItem(tree_, item);
+            TreeView_EnsureVisible(tree_, item);
+            return;
+        }
+    }
+}
+
 bool ProjectTree::ProjectNodeSelected() const
 {
     const Node* info = Info(TreeView_GetSelection(tree_));

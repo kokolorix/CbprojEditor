@@ -98,8 +98,17 @@ change. Without a change the file is not written at all.
   selected one, so that the inherited value applies again.
 - **Files:** Project → Add Files adds files to the selected project, Remove (Del)
   removes the selected one. The file itself is never deleted from the disk. The
-  main source of a project cannot be removed, and the `USEFORM` lines in it are
-  not changed.
+  main source of a project cannot be removed.
+- **Clone a unit:** Project → Clone Unit, also in the context menu of the tree,
+  copies the selected `.cpp` with its header and form into the same folder and
+  adds the copy to the project with the same settings. It asks for the name of
+  the file and of the class and puts them in place of the present ones: in the
+  code, the form, the includes, the include guard and the comments. Text in
+  quotes stays. If the unit defines more classes, the dialog names them, as they
+  keep their names.
+- **Main source:** a form that is added or cloned gets its `USEFORM` line there.
+  With the unit this line is removed again, and so is the line
+  `Application->CreateForm` for it, which would not compile any more.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
 

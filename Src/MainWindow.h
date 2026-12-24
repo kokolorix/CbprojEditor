@@ -90,7 +90,8 @@ private:
 
     // Changing the projects and the group
     bool Edit(const std::filesystem::path& file, size_t hash,
-              const std::function<std::string(const std::string&)>& change);
+              const std::function<std::string(const std::string&)>& change,
+              const std::function<std::vector<EditedFiles::Edit>()>& others = {});
     void ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded = {});
     void FinishEditing();
     void UndoRedo(bool undo);
@@ -100,6 +101,12 @@ private:
     void UpdateSummary();
     void UpdateEditCommands();
     void AddFiles();
+    std::filesystem::path MainSource(const Project& project) const;
+    std::vector<EditedFiles::Edit> EditMainSource(const std::filesystem::path& file,
+                                                  const std::function<std::string(const std::string&)>& change) const;
+    bool ReadSource(const std::filesystem::path& file, std::string& bytes) const;
+    bool CanCloneSelected() const;
+    void CloneUnit();
     size_t AddToGroup(ProjectGroup more);
     bool CanRemoveSelected() const;
     void RemoveSelected();

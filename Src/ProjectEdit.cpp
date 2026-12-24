@@ -9,6 +9,7 @@
 
 #include "Project.h"
 #include "TextFile.h"
+#include "Unit.h"
 #include "XmlEdit.h"
 
 namespace fs = std::filesystem;
@@ -265,70 +266,6 @@ const wchar_t* ItemType(const fs::path& file)
         }
     }
     return L"None";
-}
-
-struct Form {
-    std::wstring name;
-    std::wstring className;
-};
-
-/// From the first line, "object Form1: TForm1", or from the binary format, which has the class first.
-Form ReadForm(const fs::path& file)
-{
-    std::string bytes;
-    if (!ReadFileBytes(file, bytes).empty()) {
-        return {};
-    }
-    // As a resource, the form follows a header with its name.
-    if (const size_t start = bytes.substr(0, 1024).find("TPF0"); start != std::string::npos && start < 512) {
-        const auto string = [&bytes](size_t& at) {
-            // A flag, as an inherited form has it, comes before the class.
-            const size_t length = at < bytes.size() ? static_cast<unsigned char>(bytes[at]) : 0;
-            const std::string value = bytes.substr(std::min(at + 1, bytes.size()), length);
-            at += 1 + length;
-            return FromUtf8(value);
-        };
-        size_t at = start + 4;
-        if (at < bytes.size() && (static_cast<unsigned char>(bytes[at]) & 0xF0) == 0xF0) {
-            ++at;
-        }
-        Form form;
-        form.className = string(at);
-        form.name = string(at);
-        return form;
-    }
-    static const std::regex pattern(R"(^(?:\xEF\xBB\xBF)?\s*(?:object|inherited|inline)\s+([^\s:]+)\s*:\s*([^\s\[]+))");
-    std::smatch match;
-    const std::string line = bytes.substr(0, std::min(bytes.find('\n'), size_t{1024}));
-    if (!std::regex_search(line, match, pattern)) {
-        return {};
-    }
-    return {FromUtf8(match[1].str()), FromUtf8(match[2].str())};
-}
-
-/// The class that the designer needs to know if the form is not one, such as TFrame. It is in the
-/// header; empty for a form or if it derives from a class of one's own.
-std::wstring DesignClass(const fs::path& header, const std::wstring& className)
-{
-    std::string text;
-    if (className.empty() || !ReadFileBytes(header, text).empty()) {
-        return {};
-    }
-    const std::string name = ToUtf8(className);
-    static const std::regex pattern(R"(class\s+(?:PACKAGE\s+|DELPHICLASS\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+))");
-    for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
-        if ((*it)[1].str() != name) {
-            continue;
-        }
-        std::string base = (*it)[2].str();
-        base = base.substr(base.rfind(':') + 1); // npos + 1 is 0
-        for (const char* known : {"TFrame", "TDataModule", "TDSServerModule", "TWebModule", "TService"}) {
-            if (base == known) {
-                return FromUtf8(base);
-            }
-        }
-    }
-    return {};
 }
 
 std::wstring FileNameOf(const xml::Node& item)
@@ -641,13 +578,17 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
                 if (!fs::exists(formFile, error)) {
                     continue;
                 }
-                const Form form = ReadForm(formFile);
+                std::string bytes;
+                std::string header;
+                ReadFileBytes(formFile, bytes); // without them the item just says less
+                ReadFileBytes(sibling(file, L".h"), header);
+                const unit::Form form = unit::ReadForm(bytes);
                 if (!form.name.empty()) {
-                    item.children.push_back({L"Form", {}, form.name});
+                    item.children.push_back({L"Form", {}, FromUtf8(form.name)});
                 }
                 item.children.push_back({L"FormType", {}, extension + 1});
-                if (const std::wstring base = DesignClass(sibling(file, L".h"), form.className); !base.empty()) {
-                    item.children.push_back({L"DesignClass", {}, base});
+                if (const std::string base = unit::DesignClass(header, form.className); !base.empty()) {
+                    item.children.push_back({L"DesignClass", {}, FromUtf8(base)});
                 }
                 const bool listed = std::ranges::any_of(items->children, [&](const xml::Node& node) {
                     return node.name == L"FormResources" &&
@@ -675,6 +616,61 @@ std::string AddFiles(std::string_view text, const fs::path& project, const std::
         result = ApplyChecked(result, std::move(changes));
     }
     return result;
+}
+
+std::string CloneUnit(std::string_view text, const std::vector<size_t>& positions, const std::wstring& unit,
+                      const std::wstring& newUnit, const std::wstring& newForm)
+{
+    const xml::Node root = ParseForEditing(text);
+    int buildOrder = -1;
+    for (const xml::Node& group : root.children) {
+        for (const xml::Node& node : group.children) {
+            if (const std::wstring order(node.ChildText(L"BuildOrder")); group.name == L"ItemGroup" && !order.empty()) {
+                buildOrder = std::max(buildOrder, static_cast<int>(std::wcstol(order.c_str(), nullptr, 10)));
+            }
+        }
+    }
+    const auto renamed = [&](std::wstring_view include) {
+        const fs::path path(include);
+        const size_t length = path.filename().native().size();
+        return EqualNoCase(path.stem().native(), unit)
+                   ? std::wstring(include.substr(0, include.size() - length)) + newUnit + path.extension().wstring()
+                   : std::wstring(include);
+    };
+    std::vector<xml::Change> changes;
+    for (const size_t position : std::set<size_t>(positions.begin(), positions.end())) {
+        const xml::Node& node = NodeAt(root, position);
+        const auto items = std::ranges::find_if(root.children, [position](const xml::Node& group) {
+            return group.extent.begin < position && position < group.extent.end;
+        });
+        const auto copy = [&](const auto& self, const xml::Node& from) -> xml::NewElement {
+            xml::NewElement element{from.name, from.attributes, from.text};
+            for (const xml::Node& child : from.children) {
+                element.children.push_back(self(self, child));
+            }
+            return element;
+        };
+        xml::NewElement item = copy(copy, node);
+        for (auto& [name, value] : item.attributes) {
+            if (name == L"Include") {
+                value = renamed(value);
+            }
+        }
+        if (item.attributes.empty() || item.attributes.front().second == node.attributes.front().second) {
+            continue; // a file of another name, which both units share
+        }
+        for (xml::NewElement& child : item.children) {
+            if (child.name == L"DependentOn") {
+                child.text = renamed(child.text);
+            } else if (child.name == L"Form" && !newForm.empty()) {
+                child.text = newForm;
+            } else if (child.name == L"BuildOrder") {
+                child.text = std::to_wstring(++buildOrder);
+            }
+        }
+        changes.push_back(InsertItem(text, *items, item));
+    }
+    return ApplyChecked(text, std::move(changes));
 }
 
 std::string AddProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& projects)

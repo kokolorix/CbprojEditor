@@ -128,8 +128,10 @@ std::wstring WriteFileBytes(const std::filesystem::path& path, std::string_view 
         }
     }
     // Keeps the attributes and the access rights of the file.
-    if (error == ERROR_SUCCESS && !ReplaceFileW(path.c_str(), temporary.c_str(), nullptr,
-                                                REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
+    if (error == ERROR_SUCCESS && !(attributes == INVALID_FILE_ATTRIBUTES
+                                        ? MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)
+                                        : ReplaceFileW(path.c_str(), temporary.c_str(), nullptr,
+                                                       REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr))) {
         error = GetLastError();
     }
     if (error != ERROR_SUCCESS) {

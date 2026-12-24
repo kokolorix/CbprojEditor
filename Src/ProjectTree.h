@@ -65,6 +65,8 @@ public:
     /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
     const SourceFile* SelectedSource() const;
     const std::wstring& SelectedText() const;
+    /// Selects another file next to the selected one, if it is there.
+    void SelectNeighbor(const std::filesystem::path& file);
     /// Whether the selected node is a project itself.
     bool ProjectNodeSelected() const;
     /// Where the filter has found its text in the selected file.

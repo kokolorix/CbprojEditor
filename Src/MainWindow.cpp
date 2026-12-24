@@ -12,9 +12,12 @@
 #include <string>
 #include <utility>
 
+#include "CloneDialog.h"
 #include "ProjectEdit.h"
 #include "PropertyDialog.h"
+#include "TextFile.h"
 #include "Theme.h"
+#include "Unit.h"
 #include "Xml.h"
 #include "resource.h"
 
@@ -51,6 +54,16 @@ constexpr int kZoomWidth       = 80;  // at 96 DPI
 constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, so that it seldom moves
 constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
+
+/// The positions of a file's elements in the project, with those of the unit's other files.
+std::vector<size_t> ItemsOf(const SourceFile& source)
+{
+    std::vector<size_t> items = source.items;
+    for (const SourceFile& member : source.members) {
+        items.insert(items.end(), member.items.begin(), member.items.end());
+    }
+    return items;
+}
 
 /// The parts of the status bar.
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
@@ -776,6 +789,9 @@ void MainWindow::OnCommand(int id)
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
         break;
+    case IDM_PROJECT_CLONE:
+        CloneUnit();
+        break;
     case IDM_PROJECT_REMOVE:
         RemoveSelected();
         break;
@@ -894,7 +910,7 @@ void MainWindow::ShowTreeMenu(POINT point)
     FinishEditing();
     UpdateEditCommands();
     HMENU menu = CreatePopupMenu();
-    AppendCommands(menu, {IDM_PROJECT_ADD_FILES, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
+    AppendCommands(menu, {IDM_PROJECT_ADD_FILES, IDM_PROJECT_CLONE, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
@@ -1372,9 +1388,11 @@ void MainWindow::ShowProperties(bool show)
 // --- Changing the projects and the group ---
 
 /// Changes the text of a project or of the group and shows the result. The change gets the current
-/// text and may throw xml::Error. Returns false if nothing has changed.
+/// text and may throw xml::Error. Returns false if nothing has changed. Changes to other files that
+/// belong to it are undone together with it.
 bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
-                      const std::function<std::string(const std::string&)>& change)
+                      const std::function<std::string(const std::string&)>& change,
+                      const std::function<std::vector<EditedFiles::Edit>()>& others)
 {
     std::wstring problem;
     if (loader_.Running() && !loader_.Request().add) {
@@ -1386,7 +1404,10 @@ bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
             if (after == before) {
                 return false;
             }
-            edited_.Change(file, std::move(before), std::move(after));
+            // The project last, so that all it names is there when it gets saved.
+            std::vector<EditedFiles::Edit> edits = others ? others() : std::vector<EditedFiles::Edit>();
+            edits.push_back({file, std::move(before), std::move(after)});
+            edited_.Change(std::move(edits));
             return true;
         } catch (const xml::Error& error) {
             problem = error.Message();
@@ -1512,7 +1533,12 @@ void MainWindow::FinishEditing()
 void MainWindow::UndoRedo(bool undo)
 {
     if (undo ? edited_.CanUndo() : edited_.CanRedo()) {
-        ShowEdited(undo ? edited_.Undo() : edited_.Redo());
+        for (const std::filesystem::path& file : undo ? edited_.Undo() : edited_.Redo()) {
+            const std::wstring extension = file.extension().wstring();
+            if (EqualNoCase(extension, L".cbproj") || EqualNoCase(extension, L".groupproj")) {
+                ShowEdited(file); // it comes after the sources that changed with it
+            }
+        }
     }
 }
 
@@ -1609,6 +1635,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo()},
                                       {IDM_FILE_SAVE, typing || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, project && project->error.empty()},
+                                      {IDM_PROJECT_CLONE, CanCloneSelected()},
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
                                       {IDM_PROPERTY_ADD, project && levels},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
@@ -1643,11 +1670,178 @@ void MainWindow::AddFiles()
             throw xml::Error(L"Only a package lists .bpi files. An application has them in LinkPackageImports.");
         }
         return ProjectEdit::AddFiles(text, path, files);
+    }, [&, main = MainSource(*project)] {
+        return EditMainSource(main, [&](const std::string& text) {
+            std::string result = text;
+            for (std::filesystem::path file : files) {
+                std::string form;
+                if (!EqualNoCase(file.extension().native(), L".cpp") && !EqualNoCase(file.extension().native(), L".dfm") &&
+                    !EqualNoCase(file.extension().native(), L".fmx")) {
+                    continue;
+                }
+                if (!ReadSource(file.replace_extension(L".dfm"), form) && !ReadSource(file.replace_extension(L".fmx"), form)) {
+                    continue;
+                }
+                const unit::Form names = unit::ReadForm(form);
+                std::string header;
+                ReadSource(file.replace_extension(L".h"), header);
+                file.replace_extension(L".cpp");
+                std::error_code error;
+                if (!names.name.empty() && std::filesystem::exists(file, error)) {
+                    result = unit::AddUseForm(result, path.parent_path(), file, names.name,
+                                              unit::DesignClass(header, names.className));
+                }
+            }
+            return result;
+        });
     });
     if (changed) {
         ShowEdited(path);
         SetStatus(L"Added to " + path.filename().wstring() + L": " + files.front().filename().wstring() +
                   (files.size() > 1 ? std::format(L" and {} more", files.size() - 1) : L""));
+    }
+}
+
+/// Empty if the project has none that can be read.
+std::filesystem::path MainWindow::MainSource(const Project& project) const
+{
+    std::error_code error;
+    for (const SourceFile& file : project.files) {
+        if (file.mainSource && EqualNoCase(std::filesystem::path(file.path).extension().native(), L".cpp") &&
+            std::filesystem::exists(file.path, error)) {
+            return file.path;
+        }
+    }
+    return {};
+}
+
+/// The change to the main source, if it changes at all.
+std::vector<EditedFiles::Edit> MainWindow::EditMainSource(
+    const std::filesystem::path& file, const std::function<std::string(const std::string&)>& change) const
+{
+    if (file.empty()) {
+        return {};
+    }
+    std::string before = edited_.Open(file);
+    std::string after  = change(before);
+    if (after == before) {
+        return {};
+    }
+    return {{file, std::move(before), std::move(after)}};
+}
+
+/// Reads a source file, also one that is not saved yet. Returns false if there is none.
+bool MainWindow::ReadSource(const std::filesystem::path& file, std::string& bytes) const
+{
+    if (const std::string* text = edited_.Text(file)) {
+        bytes = *text;
+        return true;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(file, error)) {
+        return false;
+    }
+    if (const std::wstring problem = ReadFileBytes(file, bytes); !problem.empty()) {
+        throw xml::Error(file.wstring() + L"\n" + problem);
+    }
+    return true;
+}
+
+bool MainWindow::CanCloneSelected() const
+{
+    const SourceFile* source = view_.filesystem || !tree_.SelectedProject() ? nullptr : tree_.SelectedSource();
+    if (!source || source->items.empty() || source->mainSource || source->path.find(L"$(") != std::wstring::npos) {
+        return false;
+    }
+    return EqualNoCase(std::filesystem::path(source->path).extension().native(), L".cpp");
+}
+
+/// Makes a copy of the selected unit with other names, in the same folder and project.
+void MainWindow::CloneUnit()
+{
+    if (!CanCloneSelected()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    const std::filesystem::path source = tree_.SelectedSource()->path;
+    const auto read = [this](const std::filesystem::path& file, std::string& bytes) { return ReadSource(file, bytes); };
+    unit::Unit original;
+    try {
+        original = unit::Read(source, read);
+    } catch (const xml::Error& error) {
+        MessageBoxW(hwnd_, (L"Cannot clone " + source.wstring() + L"\n\n" + error.Message()).c_str(), kTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    std::set<std::wstring> units; // in lower case, as two of the same name share their object file
+    std::set<std::wstring> forms;
+    const auto lower = [](std::wstring text) {
+        CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+        return text;
+    };
+    for (const SourceFile& file : tree_.SelectedProject()->files) {
+        units.insert(lower(std::filesystem::path(file.path).stem().wstring()));
+        for (const PropertySection& section : file.sections) {
+            for (const Property& property : section.properties) {
+                if (property.name == L"Form") {
+                    forms.insert(property.value);
+                }
+            }
+        }
+    }
+    const std::optional<unit::Names> names = AskForClone(hwnd_, original, [&](const unit::Names& wanted) -> std::wstring {
+        if (units.contains(lower(wanted.unit))) {
+            return L"The project already has a unit of this name.";
+        }
+        for (const unit::File& file : original.files) {
+            const std::filesystem::path copy = source.parent_path() / (wanted.unit + file.path.extension().wstring());
+            std::error_code error;
+            if (edited_.Text(copy) || std::filesystem::exists(copy, error)) {
+                return copy.filename().wstring() + L" already exists in this folder.";
+            }
+        }
+        if (!original.form.empty() && forms.contains(FromUtf8(wanted.Form()))) {
+            return L"The project already has a form of this name.";
+        }
+        return {};
+    });
+    // The content may be another one after the dialog.
+    const Project* project = tree_.SelectedProject();
+    const SourceFile* selected = tree_.SelectedSource();
+    if (!names || !project || !selected || !SamePath(project->path, path) || !SamePath(selected->path, source)) {
+        return;
+    }
+
+    const std::filesystem::path copy = source.parent_path() / (names->unit + source.extension().wstring());
+    const std::filesystem::path main = MainSource(*project);
+    const bool changed = Edit(path, project->hash, [&](const std::string& text) {
+        return ProjectEdit::CloneUnit(text, ItemsOf(*selected), original.name, names->unit, FromUtf8(names->Form()));
+    }, [&] {
+        std::vector<EditedFiles::Edit> edits;
+        std::string header;
+        for (unit::File& file : unit::Clone(original, *names)) {
+            if (EqualNoCase(file.path.extension().native(), L".h")) {
+                header = file.bytes;
+            }
+            edits.push_back({file.path, std::nullopt, std::move(file.bytes)});
+        }
+        if (!original.form.empty()) {
+            if (main.empty()) {
+                throw xml::Error(L"The main source of the project, which needs a USEFORM for the form, was not found.");
+            }
+            std::ranges::move(EditMainSource(main, [&](const std::string& text) {
+                return unit::AddUseForm(text, path.parent_path(), copy, names->Form(),
+                                        unit::DesignClass(header, names->className), source);
+            }), std::back_inserter(edits));
+        }
+        return edits;
+    });
+    if (changed) {
+        ShowEdited(path);
+        tree_.SelectNeighbor(copy);
+        SetStatus(L"Cloned " + source.filename().wstring() + L" as " + copy.filename().wstring() +
+                  L". Save (Ctrl+S) creates the files.");
     }
 }
 
@@ -1696,13 +1890,16 @@ void MainWindow::RemoveSelected()
     }
     const std::filesystem::path path = tree_.SelectedProject()->path;
     if (const SourceFile* source = tree_.SelectedSource()) {
-        std::vector<size_t> items = source->items;
-        for (const SourceFile& member : source->members) {
-            items.insert(items.end(), member.items.begin(), member.items.end());
-        }
+        const std::vector<size_t> items = ItemsOf(*source);
         const std::wstring name = source->name;
-        if (Edit(path, tree_.SelectedProject()->hash,
-                 [&items](const std::string& text) { return ProjectEdit::RemoveElements(text, items); })) {
+        const std::filesystem::path file = source->path;
+        const std::filesystem::path main = MainSource(*tree_.SelectedProject());
+        const auto change = [&](const std::string& text) { return ProjectEdit::RemoveElements(text, items); };
+        if (Edit(path, tree_.SelectedProject()->hash, change, [&] {
+                return EditMainSource(main, [&](const std::string& text) {
+                    return unit::RemoveUseForm(text, path.parent_path(), file);
+                });
+            })) {
             ShowEdited(path);
             SetStatus(name + L" is no longer in the project (Ctrl+Z undoes it). The file itself is kept.");
         }

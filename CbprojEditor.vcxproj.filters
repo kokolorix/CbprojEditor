@@ -93,7 +93,13 @@
     <ClCompile Include="Src\ProjectTree.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\CloneDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\PropertyDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Unit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyPanel.cpp">
@@ -214,7 +220,13 @@
     <ClInclude Include="Src\ProjectTree.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\CloneDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\PropertyDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Unit.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyPanel.h">

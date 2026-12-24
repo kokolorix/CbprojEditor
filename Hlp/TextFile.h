@@ -32,7 +32,7 @@ TextFile DecodeTextFile(std::string bytes);
 
 /// Reads the bytes as they are. Returns the reason if that fails, otherwise an empty string.
 std::wstring ReadFileBytes(const std::filesystem::path& file, std::string& bytes);
-/// Replaces the file in one step, so that it is never half written. The new bytes are written next to
+/// Replaces the file, or makes a new one, in one step, so that it is never half written. The new bytes are written next to
 /// it first. Returns the reason if that fails, otherwise an empty string; the file is then as it was.
 std::wstring WriteFileBytes(const std::filesystem::path& file, std::string_view bytes);
 
