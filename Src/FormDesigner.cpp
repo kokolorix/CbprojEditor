@@ -218,8 +218,13 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
         model_ = std::move(model);
         view_.Show(*model_, true);
     } else {
-        view_.ShowProblem(L"\n" + path.wstring() + L"\n\n" + problem_ +
-                          L"\n\nThe tab Text below shows the file.");
+        if (dfm::IsBinary(bytes)) {
+            problem_ = L"This form is stored in the binary format. To make it a text, open it in C++Builder and choose "
+                       L"Text DFM in the context menu of the form.";
+        } else {
+            problem_ += L"\n\nThe tab Text below shows the file.";
+        }
+        view_.ShowProblem(L"\n" + path.wstring() + L"\n\n" + problem_);
         model_.reset();
     }
     if (!same) {

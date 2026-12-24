@@ -175,6 +175,35 @@ const std::wstring* FindName(const std::vector<std::wstring>& names, const std::
     return it != names.end() ? &*it : nullptr;
 }
 
+/// Properties that a control takes from its parent as long as "Parent" with their name is True.
+constexpr const wchar_t* kFromParent[]{L"BiDiMode", L"Color", L"Ctl3D", L"DoubleBuffered", L"ShowHint"};
+
+bool IsFromParent(std::wstring_view name)
+{
+    return std::ranges::any_of(kFromParent, [name](const wchar_t* entry) { return EqualNoCase(entry, name); });
+}
+
+/// What a property without a default has if the form does not set it.
+std::wstring Unset(const Component* component, const std::wstring& name)
+{
+    const std::wstring link = L"Parent" + name;
+    while (component && IsFromParent(name)) {
+        if (const dfm::Property* stored = component->Find(name)) {
+            return Show(stored->value);
+        }
+        const dfm::Property* linked = component->Find(link);
+        const vcl::Property* known  = component->type ? component->type->Find(link) : nullptr;
+        if (linked ? !EqualNoCase(linked->value.text, L"True") : !known || known->standard != 1) {
+            break;
+        }
+        component = component->parent;
+    }
+    if (EqualNoCase(name, L"BiDiMode")) {
+        return L"bdLeftToRight";
+    }
+    return EqualNoCase(name, L"Ctl3D") || EqualNoCase(name, L"Enabled") || EqualNoCase(name, L"Visible") ? L"True" : L"False";
+}
+
 class Builder {
 public:
     Builder(const Model& model, const Target& target, bool events, const std::set<std::wstring>& expanded)
@@ -284,12 +313,15 @@ private:
             if (type.names.size() == 2 && EqualNoCase(type.names[0], L"False")) {
                 row.editor = Row::Editor::Check;
                 if (row.value.empty()) {
-                    row.value = L"False";
+                    row.value = level == 0 && !target_.shown ? Unset(target_.component, row.name) : L"False";
                 }
                 row.checked = EqualNoCase(row.value, L"True");
             } else {
                 row.editor  = Row::Editor::List;
                 row.choices = type.names;
+                if (row.value.empty() && level == 0 && !target_.shown && EqualNoCase(row.name, L"BiDiMode")) {
+                    row.value = Unset(target_.component, row.name);
+                }
             }
             break;
         case TypeOf::Set:
@@ -853,12 +885,13 @@ std::vector<Assignment> Enter(const Model& model, const Target& target, const Ro
     }
     if (EqualNoCase(row.path, L"ParentFont") && text == "True") {
         result.push_back({L"Font.", std::nullopt});
-    } else if (EqualNoCase(row.path, L"ParentColor") && text == "True") {
-        result.push_back({L"Color", std::nullopt});
-    } else if (EqualNoCase(row.path, L"Color") && !target.shown && target.type) {
-        const vcl::Property* parent = target.type->Find(L"ParentColor");
-        if (parent && parent->standard == 1 && !target.Find(L"ParentColor")) {
-            result.push_back({L"ParentColor", dfm::Text("False")});
+    } else if (!target.shown && row.path.starts_with(L"Parent") && IsFromParent(row.path.substr(6)) && text == "True") {
+        result.push_back({row.path.substr(6), std::nullopt});
+    } else if (!target.shown && target.type && IsFromParent(row.path)) {
+        const std::wstring link     = L"Parent" + row.path;
+        const vcl::Property* parent = target.type->Find(link);
+        if (parent && parent->standard == 1 && !target.Find(link)) {
+            result.push_back({link, dfm::Text("False")});
         }
     }
     if (IsStandard(target, row, text)) {
@@ -892,8 +925,8 @@ std::vector<Assignment> Reset(const Target& target, const Row& row)
     if (group && EqualNoCase(row.path, L"Font") && !target.shown) {
         result.push_back({L"ParentFont", std::nullopt});
     }
-    if (EqualNoCase(row.path, L"Color") && target.own && target.own->Find(L"ParentColor")) {
-        result.push_back({L"ParentColor", std::nullopt});
+    if (!target.shown && IsFromParent(row.path) && target.own && target.own->Find(L"Parent" + row.path)) {
+        result.push_back({L"Parent" + row.path, std::nullopt});
     }
     return result;
 }
