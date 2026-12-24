@@ -1,0 +1,745 @@
+#include "ProjectEdit.h"
+
+#include <algorithm>
+#include <cwchar>
+#include <cwctype>
+#include <map>
+#include <regex>
+#include <set>
+
+#include "Project.h"
+#include "TextFile.h"
+#include "Unit.h"
+#include "XmlEdit.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+/// The root element, whose positions are certain to be there.
+xml::Node ParseForEditing(std::string_view text)
+{
+    xml::Node root = xml::Parse(text);
+    if (root.extent.begin == xml::kNoPosition) {
+        throw xml::Error(L"Only files in UTF-8 can be changed.");
+    }
+    return root;
+}
+
+/// Makes sure that the result can be read before anyone gets to see it.
+std::string ApplyChecked(std::string_view text, std::vector<xml::Change> changes)
+{
+    std::string result = xml::Apply(text, std::move(changes));
+    xml::Parse(result);
+    return result;
+}
+
+const xml::Node* FindAt(const xml::Node& node, size_t position)
+{
+    if (node.extent.begin == position) {
+        return &node;
+    }
+    for (const xml::Node& child : node.children) {
+        if (child.extent.begin <= position && position < child.extent.end) {
+            return FindAt(child, position);
+        }
+    }
+    return nullptr;
+}
+
+const xml::Node& NodeAt(const xml::Node& root, size_t position)
+{
+    const xml::Node* node = FindAt(root, position);
+    if (!node || node == &root) {
+        throw xml::Error(L"The place in the file was not found.");
+    }
+    return *node;
+}
+
+std::wstring_view Trimmed(std::wstring_view text)
+{
+    constexpr std::wstring_view space = L" \t\r\n";
+    const size_t first = text.find_first_not_of(space);
+    return first == std::wstring_view::npos ? std::wstring_view()
+                                            : text.substr(first, text.find_last_not_of(space) - first + 1);
+}
+
+// --- Levels ---
+
+/// A level such as "Cfg_1_Win64x": the key of the configuration and the platform, which may be empty.
+struct Level {
+    std::wstring configuration;
+    std::wstring platform;
+};
+
+struct Configuration {
+    std::wstring name;
+    std::wstring key;
+    std::wstring parent;
+};
+
+std::vector<Configuration> Configurations(const xml::Node& root)
+{
+    std::vector<Configuration> result;
+    for (const xml::Node& group : root.children) {
+        for (const xml::Node& node : group.children) {
+            if (group.name == L"ItemGroup" && node.name == L"BuildConfiguration") {
+                result.push_back({std::wstring(node.Attribute(L"Include")), std::wstring(node.ChildText(L"Key")),
+                                  std::wstring(node.ChildText(L"CfgParent"))});
+            }
+        }
+    }
+    return result;
+}
+
+Level SplitLevel(const std::wstring& level, const std::vector<Configuration>& configurations)
+{
+    Level best;
+    for (const Configuration& configuration : configurations) {
+        const std::wstring& key = configuration.key;
+        if (key.size() <= best.configuration.size()) {
+            continue;
+        }
+        if (level == key) {
+            return {key, {}};
+        }
+        if (level.starts_with(key + L'_')) {
+            best = {key, level.substr(key.size() + 1)};
+        }
+    }
+    if (best.configuration.empty()) {
+        throw xml::Error(L"The project has no configuration for " + level + L".");
+    }
+    return best;
+}
+
+/// The level whose settings the group holds; empty if it holds none, see SettingsKey() in Project.cpp.
+std::wstring SettingsOf(const xml::Node& group)
+{
+    static const std::wregex pattern(LR"(\s*'\$\((\w+)\)'\s*!=\s*''\s*(?:[Aa][Nn][Dd]\s+Exists\(.*\)\s*)?)");
+    const std::wstring condition(group.Attribute(L"Condition"));
+    std::wsmatch match;
+    return (group.name == L"PropertyGroup" || group.name == L"Import") && std::regex_match(condition, match, pattern)
+               ? match[1].str()
+               : std::wstring();
+}
+
+/// The configuration and those it derives from, the nearest first.
+std::vector<std::wstring> Chain(const std::vector<Configuration>& configurations, std::wstring key)
+{
+    std::vector<std::wstring> chain;
+    while (!key.empty() && std::ranges::find(chain, key) == chain.end()) {
+        chain.push_back(key);
+        const auto it = std::ranges::find(configurations, key, &Configuration::key);
+        key = it != configurations.end() ? it->parent : std::wstring();
+    }
+    return chain;
+}
+
+/// The groups for a level that has none: one that switches the level on, unless it is there, and one
+/// with the property. Both come behind those that they depend on.
+std::vector<xml::Change> MakeLevel(std::string_view text, const xml::Node& root, const std::wstring& key,
+                                   xml::NewElement property)
+{
+    const std::vector<Configuration> configurations = Configurations(root);
+    const Level level = SplitLevel(key, configurations);
+    const std::vector<std::wstring> chain = Chain(configurations, level.configuration);
+
+    const xml::Node* lastGroup = nullptr;
+    std::map<std::wstring, const xml::Node*> switches; // the last one for each configuration
+    std::map<std::wstring, const xml::Node*> settings;
+    bool switched = false;
+    for (const xml::Node& group : root.children) {
+        if (group.name == L"PropertyGroup") {
+            lastGroup = &group;
+        }
+        if (const std::wstring own = SettingsOf(group); !own.empty()) {
+            try {
+                settings[SplitLevel(own, configurations).configuration] = &group;
+            } catch (const xml::Error&) {
+                // Settings of a configuration that is gone.
+            }
+        } else if (group.name == L"PropertyGroup" && !group.Attribute(L"Condition").empty()) {
+            // The first element sets the key itself, apart from very old files.
+            const std::wstring condition(group.Attribute(L"Condition"));
+            for (const Configuration& configuration : configurations) {
+                for (const xml::Node& node : group.children) {
+                    if ((node.name == configuration.key || node.name.starts_with(configuration.key + L'_')) &&
+                        condition.find(L"'$(" + node.name + L")'!=''") != std::wstring::npos) {
+                        switches[configuration.key] = &group;
+                        switched = switched || node.name == key;
+                    }
+                }
+            }
+        }
+    }
+    if (!lastGroup) {
+        throw xml::Error(L"The project has no settings.");
+    }
+    const auto nearest = [&](const std::map<std::wstring, const xml::Node*>& groups) -> const xml::Node* {
+        for (const std::wstring& configuration : chain) {
+            if (const auto it = groups.find(configuration); it != groups.end()) {
+                return it->second;
+            }
+        }
+        return nullptr;
+    };
+
+    std::vector<xml::Change> changes;
+    const xml::Node* lastSwitch = nearest(switches);
+    if (!switched) {
+        if (!lastSwitch) {
+            throw xml::Error(L"The project does not define its configurations in the usual way.");
+        }
+        xml::NewElement group{L"PropertyGroup"};
+        const std::wstring otherwise = L"'$(" + key + L")'!=''";
+        const auto it = std::ranges::find(configurations, level.configuration, &Configuration::key);
+        std::vector<std::wstring> on = chain;
+        if (level.platform.empty()) {
+            group.attributes = {{L"Condition", L"'$(Config)'=='" + it->name + L"' or " + otherwise}};
+            on.erase(on.begin());
+        } else {
+            group.attributes = {{L"Condition", L"('$(Platform)'=='" + level.platform + L"' and '$(" +
+                                                   level.configuration + L")'=='true') or " + otherwise}};
+        }
+        group.children.push_back({key, {}, L"true"});
+        if (!on.empty()) {
+            group.children.push_back({L"CfgParent", {}, on.front()});
+        }
+        for (const std::wstring& parent : on) {
+            group.children.push_back({parent, {}, L"true"});
+        }
+        changes.push_back(xml::InsertAfter(text, *lastSwitch, group));
+    }
+
+    const xml::Node* behind = nearest(settings);
+    if (!behind) {
+        behind = lastGroup;
+    }
+    xml::NewElement group{L"PropertyGroup", {{L"Condition", L"'$(" + key + L")'!=''"}}};
+    group.children.push_back(std::move(property));
+    changes.push_back(xml::InsertAfter(text, *behind, group));
+    return changes;
+}
+
+// --- Files ---
+
+std::wstring RelativePath(const fs::path& file, const fs::path& directory)
+{
+    const fs::path relative = file.lexically_normal().lexically_relative(directory.lexically_normal());
+    if (!relative.empty()) {
+        return relative.wstring();
+    }
+    // lexically_relative() compares exactly, so another drive letter case would look like another drive.
+    std::error_code error;
+    const fs::path resolved = fs::relative(file, directory, error);
+    return error || resolved.empty() ? file.wstring() : resolved.wstring();
+}
+
+fs::path FullPath(const fs::path& directory, std::wstring_view include)
+{
+    return (directory / include).lexically_normal();
+}
+
+bool SamePath(const fs::path& a, const fs::path& b)
+{
+    return EqualNoCase(a.native(), b.native());
+}
+
+const wchar_t* ItemType(const fs::path& file)
+{
+    static constexpr struct {
+        const wchar_t* extension;
+        const wchar_t* type;
+    } types[]{
+        {L".cpp", L"CppCompile"},     {L".cc", L"CppCompile"},     {L".cxx", L"CppCompile"},
+        {L".c", L"CppCompile"},       {L".pas", L"DelphiCompile"}, {L".asm", L"AsmCompile"},
+        {L".rc", L"ResourceCompile"}, {L".res", L"ResFiles"},      {L".dcr", L"ResFiles"},
+        {L".dfm", L"FormResources"},  {L".fmx", L"FormResources"}, {L".lib", L"LibFiles"},
+        {L".a", L"LibFiles"},         {L".obj", L"ObjFiles"},      {L".o", L"ObjFiles"},
+        {L".bpi", L"PackageImport"},
+    };
+    const std::wstring extension = file.extension().wstring();
+    for (const auto& entry : types) {
+        if (EqualNoCase(extension, entry.extension)) {
+            return entry.type;
+        }
+    }
+    return L"None";
+}
+
+std::wstring FileNameOf(const xml::Node& item)
+{
+    return fs::path(item.Attribute(L"Include")).filename().wstring();
+}
+
+bool LessNoCase(const std::wstring& a, const std::wstring& b)
+{
+    return _wcsicmp(a.c_str(), b.c_str()) < 0;
+}
+
+/// Where a new item goes: by name if the files are sorted by name, otherwise next to those of its type,
+/// among them by name if these are sorted.
+xml::Change InsertItem(std::string_view text, const xml::Node& items, const xml::NewElement& item)
+{
+    const std::wstring name = fs::path(item.attributes.front().second).filename().wstring();
+    std::vector<const xml::Node*> files;
+    std::vector<const xml::Node*> same;
+    const xml::Node* firstConfiguration = nullptr;
+    for (const xml::Node& node : items.children) {
+        if (node.name == item.name) {
+            same.push_back(&node);
+        }
+        if (node.name != L"BuildConfiguration") {
+            files.push_back(&node);
+        } else if (!firstConfiguration) {
+            firstConfiguration = &node;
+        }
+    }
+    for (const std::vector<const xml::Node*>& neighbors : {files, same}) {
+        if (neighbors.size() < 2 || !std::ranges::is_sorted(neighbors, [](const xml::Node* a, const xml::Node* b) {
+                return LessNoCase(FileNameOf(*a), FileNameOf(*b));
+            })) {
+            continue;
+        }
+        for (const xml::Node* node : neighbors) {
+            if (LessNoCase(name, FileNameOf(*node))) {
+                return xml::InsertBefore(text, *node, item);
+            }
+        }
+        return xml::InsertAfter(text, *neighbors.back(), item);
+    }
+    if (!same.empty() || !files.empty()) {
+        return xml::InsertAfter(text, same.empty() ? *files.back() : *same.back(), item);
+    }
+    return firstConfiguration ? xml::InsertBefore(text, *firstConfiguration, item) : xml::Append(text, items, item);
+}
+
+// --- Groups ---
+
+std::vector<std::wstring> Split(std::wstring_view list)
+{
+    std::vector<std::wstring> result;
+    while (!list.empty()) {
+        const size_t end = std::min(list.find(L';'), list.size());
+        if (const std::wstring_view entry = Trimmed(list.substr(0, end)); !entry.empty()) {
+            result.emplace_back(entry);
+        }
+        list.remove_prefix(std::min(end + 1, list.size()));
+    }
+    return result;
+}
+
+std::wstring Join(const std::vector<std::wstring>& entries)
+{
+    std::wstring result;
+    for (const std::wstring& entry : entries) {
+        result += (result.empty() ? L"" : L";") + entry;
+    }
+    return result;
+}
+
+/// The three targets that build all projects, with what is added to the name of a project's target.
+constexpr struct {
+    const wchar_t* name;
+    const wchar_t* suffix;
+} kAllTargets[]{{L"Build", L""}, {L"Clean", L":Clean"}, {L"Make", L":Make"}};
+
+const xml::Node* FindTarget(const xml::Node& root, std::wstring_view name)
+{
+    for (const xml::Node& node : root.children) {
+        if (node.name == L"Target" && EqualNoCase(node.Attribute(L"Name"), name)) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<const xml::Node*> ProjectNodes(const xml::Node& root)
+{
+    std::vector<const xml::Node*> result;
+    for (const xml::Node& items : root.children) {
+        for (const xml::Node& node : items.children) {
+            if (items.name == L"ItemGroup" && node.name == L"Projects" && !node.Attribute(L"Include").empty()) {
+                result.push_back(&node);
+            }
+        }
+    }
+    return result;
+}
+
+/// The project's name without what a target must not contain, and unlike all others.
+std::wstring TargetName(const fs::path& project, const xml::Node& root)
+{
+    std::wstring name = project.stem().wstring();
+    std::ranges::replace_if(name, [](wchar_t c) { return std::wcschr(L"$@();%*?.:", c) != nullptr; }, L'_');
+    std::wstring unique = name;
+    for (int i = 2; FindTarget(root, unique); ++i) {
+        unique = name + L'_' + std::to_wstring(i);
+    }
+    return unique;
+}
+
+/// Behind the last project, with its three targets behind those of the others, and in the targets
+/// that build all of them.
+std::string AddProject(std::string_view text, const fs::path& directory, const fs::path& project)
+{
+    const xml::Node root = ParseForEditing(text);
+    const std::vector<const xml::Node*> present = ProjectNodes(root);
+    if (std::ranges::any_of(present, [&](const xml::Node* node) {
+            return SamePath(FullPath(directory, node->Attribute(L"Include")), project);
+        })) {
+        return std::string(text);
+    }
+
+    const xml::Node* items = root.Child(L"ItemGroup");
+    const xml::Node* lastTarget = nullptr; // of a single project
+    const xml::Node* last = nullptr;       // the last one that a target can follow
+    for (const xml::Node& node : root.children) {
+        if (node.name == L"Target" && node.Child(L"MSBuild")) {
+            lastTarget = &node;
+        }
+        if (node.name != L"Import") {
+            last = &node;
+        }
+    }
+    if (!items) {
+        throw xml::Error(L"The group has no list of projects.");
+    }
+
+    const std::wstring include = RelativePath(project, directory);
+    const std::wstring name = TargetName(project, root);
+    const xml::Node* build = FindTarget(root, kAllTargets[0].name);
+    std::vector<xml::Change> changes;
+    const xml::NewElement item{L"Projects", {{L"Include", include}}, {}, {{L"Dependencies"}}};
+    changes.push_back(present.empty() ? xml::Append(text, *items, item) : xml::InsertAfter(text, *present.back(), item));
+
+    std::vector<xml::NewElement> missing;
+    for (const auto& all : kAllTargets) {
+        xml::NewElement msBuild{L"MSBuild", {{L"Projects", include}}};
+        if (*all.suffix) {
+            msBuild.attributes.emplace_back(L"Targets", all.name);
+        }
+        const xml::NewElement target{L"Target", {{L"Name", name + all.suffix}}, {}, {std::move(msBuild)}};
+        changes.push_back(lastTarget ? xml::InsertAfter(text, *lastTarget, target)
+                          : build    ? xml::InsertBefore(text, *build, target)
+                                     : xml::InsertAfter(text, *last, target));
+
+        const xml::Node* common = FindTarget(root, all.name);
+        if (!common) {
+            missing.push_back({L"Target", {{L"Name", all.name}}, {},
+                               {{L"CallTarget", {{L"Targets", name + all.suffix}}}}});
+        } else if (const xml::Node* call = common->Child(L"CallTarget")) {
+            std::vector<std::wstring> called = Split(call->Attribute(L"Targets"));
+            called.push_back(name + all.suffix);
+            changes.push_back(xml::SetAttribute(text, *call, L"Targets", Join(called)));
+        } else {
+            changes.push_back(xml::Append(text, *common, {L"CallTarget", {{L"Targets", name + all.suffix}}}));
+        }
+    }
+    for (const xml::NewElement& target : missing) {
+        changes.push_back(xml::InsertAfter(text, *last, target));
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+} // namespace
+
+namespace ProjectEdit {
+
+std::string SetValue(std::string_view text, size_t position, std::wstring_view value)
+{
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node& node = NodeAt(root, position);
+    if (!node.children.empty()) {
+        throw xml::Error(L"This is not a simple value.");
+    }
+    return ApplyChecked(text, {xml::SetText(text, node, Trimmed(value))});
+}
+
+std::string SetProperty(std::string_view text, const std::wstring& level, const std::wstring& name,
+                        std::wstring_view value)
+{
+    const bool valid = !name.empty() && (std::iswalpha(name.front()) || name.front() == L'_') &&
+                       std::ranges::all_of(name, [](wchar_t c) { return std::iswalnum(c) || c == L'_' || c == L'-'; });
+    if (!valid) {
+        throw xml::Error(L"\"" + name + L"\" is not a name for a property.");
+    }
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node* last = nullptr;
+    const xml::Node* present = nullptr;
+    for (const xml::Node& group : root.children) {
+        if (group.name != L"PropertyGroup" ||
+            (group.Attribute(L"Condition") != level && (level.empty() || SettingsOf(group) != level))) {
+            continue;
+        }
+        last = &group;
+        for (const xml::Node& node : group.children) {
+            if (EqualNoCase(node.name, name)) {
+                present = &node; // the last one wins
+            }
+        }
+    }
+    if (present) {
+        return SetValue(text, present->extent.begin, value);
+    }
+    xml::NewElement property{name, {}, std::wstring(Trimmed(value))};
+    if (last) {
+        return ApplyChecked(text, {xml::Append(text, *last, property)});
+    }
+    if (level.empty()) { // an option set without options
+        const xml::NewElement group{L"PropertyGroup", {}, {}, {std::move(property)}};
+        return ApplyChecked(text, {root.children.empty() ? xml::Append(text, root, group)
+                                                         : xml::InsertBefore(text, root.children.front(), group)});
+    }
+    return ApplyChecked(text, MakeLevel(text, root, level, std::move(property)));
+}
+
+std::string RemoveElements(std::string_view text, const std::vector<size_t>& positions)
+{
+    const xml::Node root = ParseForEditing(text);
+    std::vector<xml::Change> changes;
+    for (const size_t position : std::set<size_t>(positions.begin(), positions.end())) {
+        changes.push_back(xml::Remove(text, NodeAt(root, position)));
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+std::string AddFiles(std::string_view text, const fs::path& project, const std::vector<fs::path>& files)
+{
+    const fs::path directory = project.parent_path();
+    std::string result(text);
+
+    std::vector<fs::path> wanted = files;
+    const auto wants = [&wanted](const fs::path& file) {
+        return std::ranges::any_of(wanted, [&file](const fs::path& other) { return SamePath(other, file); });
+    };
+    std::error_code error;
+    for (size_t i = 0; i < wanted.size(); ++i) {
+        // A form belongs to its unit, so the unit is what gets added.
+        const std::wstring type = ItemType(wanted[i]);
+        fs::path source = wanted[i];
+        if (type == L"FormResources" && fs::exists(source.replace_extension(L".cpp"), error) && !wants(source)) {
+            wanted.push_back(source);
+        }
+    }
+    // Units first, as they bring their forms and headers.
+    std::ranges::stable_partition(wanted, [](const fs::path& file) {
+        const std::wstring type = ItemType(file);
+        return type == L"CppCompile" || type == L"DelphiCompile";
+    });
+
+    for (const fs::path& path : wanted) {
+        const fs::path file = path.lexically_normal();
+        const xml::Node root = ParseForEditing(result);
+        const xml::Node* items = nullptr;
+        std::wstring mainSource;
+        int buildOrder = -1;
+        bool present = false;
+        for (const xml::Node& group : root.children) {
+            if (group.name == L"PropertyGroup" && mainSource.empty()) {
+                mainSource = group.ChildText(L"MainSource");
+            }
+            if (group.name != L"ItemGroup") {
+                continue;
+            }
+            if (!items) {
+                items = &group;
+            }
+            for (const xml::Node& node : group.children) {
+                if (node.name == L"BuildConfiguration") {
+                    continue;
+                }
+                const std::wstring_view include = node.Attribute(L"Include");
+                const std::wstring_view header = node.ChildText(L"DependentOn");
+                present = present ||
+                          SamePath(FullPath(directory, include == L"$(MainSource)" ? mainSource : include), file) ||
+                          (!header.empty() && SamePath(FullPath(directory, header), file)) ||
+                          (node.name == L"PackageImport" && EqualNoCase(include, file.filename().native()));
+                if (const std::wstring order(node.ChildText(L"BuildOrder")); !order.empty()) {
+                    buildOrder = std::max(buildOrder, static_cast<int>(std::wcstol(order.c_str(), nullptr, 10)));
+                }
+            }
+        }
+        if (present) {
+            continue;
+        }
+        if (!items) {
+            throw xml::Error(L"The project has no list of files.");
+        }
+
+        const std::wstring type = ItemType(file);
+        const std::wstring include = type == L"PackageImport" ? file.filename().wstring()
+                                                              : RelativePath(file, directory);
+        xml::NewElement item{type, {{L"Include", include}}};
+        const auto sibling = [](fs::path of, const wchar_t* extension) { return of.replace_extension(extension); };
+        std::vector<xml::NewElement> forms;
+        if (type == L"CppCompile" || type == L"DelphiCompile") {
+            for (const wchar_t* extension : {L".dfm", L".fmx"}) {
+                const fs::path formFile = sibling(file, extension);
+                if (!fs::exists(formFile, error)) {
+                    continue;
+                }
+                std::string bytes;
+                std::string header;
+                ReadFileBytes(formFile, bytes); // without them the item just says less
+                ReadFileBytes(sibling(file, L".h"), header);
+                const unit::Form form = unit::ReadForm(bytes);
+                if (!form.name.empty()) {
+                    item.children.push_back({L"Form", {}, FromUtf8(form.name)});
+                }
+                item.children.push_back({L"FormType", {}, extension + 1});
+                if (const std::string base = unit::DesignClass(header, form.className); !base.empty()) {
+                    item.children.push_back({L"DesignClass", {}, FromUtf8(base)});
+                }
+                const bool listed = std::ranges::any_of(items->children, [&](const xml::Node& node) {
+                    return node.name == L"FormResources" &&
+                           SamePath(FullPath(directory, node.Attribute(L"Include")), formFile);
+                });
+                if (!listed) {
+                    forms.push_back({L"FormResources", {{L"Include", sibling(include, extension).wstring()}}});
+                }
+                break;
+            }
+            if (type == L"CppCompile" && fs::exists(sibling(file, L".h"), error)) {
+                item.children.push_back({L"DependentOn", {}, sibling(include, L".h").wstring()});
+            }
+        } else if (type == L"ResourceCompile") {
+            item.children.push_back({L"Form", {}, sibling(include, L".res").wstring()});
+        }
+        if (type != L"FormResources" && (type != L"None" || EqualNoCase(file.extension().native(), L".h"))) {
+            item.children.push_back({L"BuildOrder", {}, std::to_wstring(buildOrder + 1)});
+        }
+
+        std::vector<xml::Change> changes{InsertItem(result, *items, item)};
+        for (const xml::NewElement& form : forms) {
+            changes.push_back(InsertItem(result, *items, form));
+        }
+        result = ApplyChecked(result, std::move(changes));
+    }
+    return result;
+}
+
+std::string CloneUnit(std::string_view text, const std::vector<size_t>& positions, const std::wstring& unit,
+                      const std::wstring& newUnit, const std::wstring& newForm)
+{
+    const xml::Node root = ParseForEditing(text);
+    int buildOrder = -1;
+    for (const xml::Node& group : root.children) {
+        for (const xml::Node& node : group.children) {
+            if (const std::wstring order(node.ChildText(L"BuildOrder")); group.name == L"ItemGroup" && !order.empty()) {
+                buildOrder = std::max(buildOrder, static_cast<int>(std::wcstol(order.c_str(), nullptr, 10)));
+            }
+        }
+    }
+    const auto renamed = [&](std::wstring_view include) {
+        const fs::path path(include);
+        const size_t length = path.filename().native().size();
+        return EqualNoCase(path.stem().native(), unit)
+                   ? std::wstring(include.substr(0, include.size() - length)) + newUnit + path.extension().wstring()
+                   : std::wstring(include);
+    };
+    std::vector<xml::Change> changes;
+    for (const size_t position : std::set<size_t>(positions.begin(), positions.end())) {
+        const xml::Node& node = NodeAt(root, position);
+        const auto items = std::ranges::find_if(root.children, [position](const xml::Node& group) {
+            return group.extent.begin < position && position < group.extent.end;
+        });
+        const auto copy = [&](const auto& self, const xml::Node& from) -> xml::NewElement {
+            xml::NewElement element{from.name, from.attributes, from.text};
+            for (const xml::Node& child : from.children) {
+                element.children.push_back(self(self, child));
+            }
+            return element;
+        };
+        xml::NewElement item = copy(copy, node);
+        for (auto& [name, value] : item.attributes) {
+            if (name == L"Include") {
+                value = renamed(value);
+            }
+        }
+        if (item.attributes.empty() || item.attributes.front().second == node.attributes.front().second) {
+            continue; // a file of another name, which both units share
+        }
+        for (xml::NewElement& child : item.children) {
+            if (child.name == L"DependentOn") {
+                child.text = renamed(child.text);
+            } else if (child.name == L"Form" && !newForm.empty()) {
+                child.text = newForm;
+            } else if (child.name == L"BuildOrder") {
+                child.text = std::to_wstring(++buildOrder);
+            }
+        }
+        changes.push_back(InsertItem(text, *items, item));
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+std::string AddProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& projects)
+{
+    std::string result(text);
+    for (const fs::path& project : projects) {
+        result = AddProject(result, group.parent_path(), project.lexically_normal());
+    }
+    return result;
+}
+
+std::string RemoveProject(std::string_view text, const fs::path& group, const fs::path& project)
+{
+    const fs::path directory = group.parent_path();
+    const xml::Node root = ParseForEditing(text);
+    std::vector<xml::Change> changes;
+
+    const auto isProject = [&](std::wstring_view path) {
+        return SamePath(FullPath(directory, path), project.lexically_normal());
+    };
+    for (const xml::Node* node : ProjectNodes(root)) {
+        if (isProject(node->Attribute(L"Include"))) {
+            changes.push_back(xml::Remove(text, *node));
+            continue;
+        }
+        if (const xml::Node* dependencies = node->Child(L"Dependencies")) {
+            std::vector<std::wstring> paths = Split(dependencies->text);
+            if (std::erase_if(paths, isProject) > 0) {
+                changes.push_back(xml::SetText(text, *dependencies, Join(paths)));
+            }
+        }
+    }
+    if (changes.empty()) {
+        throw xml::Error(L"The group does not contain the project.");
+    }
+
+    std::vector<std::wstring> names;
+    std::vector<const xml::Node*> others;
+    for (const xml::Node& target : root.children) {
+        if (target.name != L"Target") {
+            continue;
+        }
+        const xml::Node* msBuild = target.Child(L"MSBuild");
+        if (msBuild && isProject(msBuild->Attribute(L"Projects"))) {
+            names.emplace_back(target.Attribute(L"Name"));
+            changes.push_back(xml::Remove(text, target));
+        } else {
+            others.push_back(&target);
+        }
+    }
+    const auto isRemoved = [&names](const std::wstring& name) {
+        return std::ranges::any_of(names, [&name](const std::wstring& other) { return EqualNoCase(other, name); });
+    };
+    for (const xml::Node* target : others) {
+        std::vector<std::wstring> needed = Split(target->Attribute(L"DependsOnTargets"));
+        if (std::erase_if(needed, isRemoved) > 0) {
+            changes.push_back(needed.empty() ? xml::RemoveAttribute(text, *target, L"DependsOnTargets")
+                                             : xml::SetAttribute(text, *target, L"DependsOnTargets", Join(needed)));
+        }
+        for (const xml::Node& call : target->children) {
+            std::vector<std::wstring> called = Split(call.Attribute(L"Targets"));
+            if (call.name == L"CallTarget" && std::erase_if(called, isRemoved) > 0) {
+                changes.push_back(xml::SetAttribute(text, call, L"Targets", Join(called)));
+            }
+        }
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+} // namespace ProjectEdit

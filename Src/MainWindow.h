@@ -3,12 +3,15 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <deque>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "ContentSearch.h"
+#include "EditedFiles.h"
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
@@ -35,7 +38,8 @@ public:
     /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
     /// temporary group. Until then, and on an error, the current content stays.
     void Open(std::vector<std::filesystem::path> files);
-    /// Likewise, but adds their projects to the current content, which becomes a temporary group.
+    /// Likewise, but adds their projects to the current content: to the group that is open, otherwise
+    /// to a temporary group that is made from it.
     void Add(std::vector<std::filesystem::path> files);
 
 private:
@@ -56,7 +60,9 @@ private:
     void FillRecentMenu();
     void Layout();
     void OnCommand(int id);
-    std::vector<std::filesystem::path> AskForFiles(const wchar_t* title);
+    std::vector<std::filesystem::path> AskForProjects(const wchar_t* title);
+    void ShowTreeMenu(POINT point);
+    void AppendCommands(HMENU menu, std::initializer_list<int> ids) const;
     void Load(LoadRequest request);
     void ShowPropertyMenu(POINT point);
     void CloseFile();
@@ -81,6 +87,43 @@ private:
     void ShowProperties(bool show);
     void ShowMiniMap(bool show);
     void UpdateFindCommands();
+
+    // Changing the projects and the group
+    bool Edit(const std::filesystem::path& file, size_t hash,
+              const std::function<std::string(const std::string&)>& change,
+              const std::function<std::vector<EditedFiles::Edit>()>& others = {});
+    void ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded = {});
+    void FinishEditing();
+    void OnFileCommand(int code);
+    void CommitText();
+    void UpdateTree();
+    struct PropertyFile {
+        std::filesystem::path path;
+        size_t hash; ///< See TextHash().
+    };
+    std::optional<PropertyFile> SelectedPropertyFile() const;
+    std::optional<size_t> LoadedHash(const std::filesystem::path& file) const;
+    bool AffectsTree(const std::filesystem::path& file) const;
+    void ShowFile(const std::filesystem::path& path, bool editable);
+    void UpdateTitle();
+    void UndoRedo(bool undo);
+    bool Save();
+    bool ConfirmDiscard();
+    void MarkModified();
+    void UpdateSummary();
+    void UpdateEditCommands();
+    void AddFiles();
+    std::filesystem::path MainSource(const Project& project) const;
+    std::vector<EditedFiles::Edit> EditMainSource(const std::filesystem::path& file,
+                                                  const std::function<std::string(const std::string&)>& change) const;
+    bool ReadSource(const std::filesystem::path& file, std::string& bytes) const;
+    bool CanCloneSelected() const;
+    void CloneUnit();
+    size_t AddToGroup(ProjectGroup more);
+    bool CanRemoveSelected() const;
+    void RemoveSelected();
+    void AddProperty();
+    void RemoveProperty();
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;
@@ -108,6 +151,9 @@ private:
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
 
+    EditedFiles edited_;
+    std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
+    std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.

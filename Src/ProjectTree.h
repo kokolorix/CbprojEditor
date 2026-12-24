@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -35,6 +36,9 @@ public:
     /// Adds the projects that are not there yet. Anything but a temporary group becomes one first.
     /// Returns how many were new.
     size_t Add(ProjectGroup more);
+    /// Changes the content and builds the tree again. What is expanded and selected stays, as far as it
+    /// is still there; otherwise the node above it is selected.
+    void Update(const std::function<void(ProjectGroup&)>& change);
     void Clear();
     void ExpandAll(bool expand);
 
@@ -56,6 +60,17 @@ public:
     /// The path of the selected node if it stands for a file, otherwise empty. It may contain
     /// MSBuild macros.
     const std::wstring& SelectedFile() const;
+    /// The project that the selected node belongs to, nullptr if it is none.
+    const Project* SelectedProject() const;
+    /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
+    const SourceFile* SelectedSource() const;
+    /// The option set that is selected, otherwise nullptr.
+    const OptionSet* SelectedOptionSet() const;
+    const std::wstring& SelectedText() const;
+    /// Selects another file next to the selected one, if it is there.
+    void SelectNeighbor(const std::filesystem::path& file);
+    /// Whether the selected node is a project itself.
+    bool ProjectNodeSelected() const;
     /// Where the filter has found its text in the selected file.
     std::optional<TextPosition> SelectedPosition() const;
     /// True while the nodes are replaced; the selection changes on the way mean nothing.
@@ -69,8 +84,9 @@ public:
     LRESULT OnCustomDraw(const NMTVCUSTOMDRAW& draw) const;
 
 private:
-    /// Part of the content; tells the same node after the tree was built again.
-    using Key = const void*;
+    /// Tells the same node after the tree was built again, also from changed content. It is made of
+    /// the names from the root on.
+    using Key = size_t;
 
     /// What a node of the tree shows.
     struct Node {
@@ -78,12 +94,16 @@ private:
         Icon icon = Icon::File;
         std::wstring tip;
         const std::vector<PropertySection>* sections = nullptr; ///< In content_; nullptr if there are none.
-        Key key = nullptr;
+        Key key = 0; ///< Made in Insert().
+        std::wstring identity = {}; ///< Its name among those next to it, if neither file nor text will do.
         const std::wstring* file = nullptr; ///< In content_; the path if the node is a file to look at.
         bool bold = false;
         bool searched = false;              ///< The filter looks at it, not only at what is below.
         bool references = false;            ///< It is the node "Requires".
         const Project* pending = nullptr;   ///< The project whose nodes are not added yet.
+        const Project* project = nullptr;   ///< In content_, if the node is a project.
+        const SourceFile* source = nullptr; ///< In content_, if the node is a file of a project.
+        const OptionSet* optionSet = nullptr; ///< In content_, if the node is an option set.
         std::vector<Node> children;
         std::pair<size_t, size_t> match{};  ///< Start and length in the text; no length if it does not match.
         bool expanded = false;
@@ -110,7 +130,9 @@ private:
     void Remember();
     void RememberExpanded(HTREEITEM first);
     void Expand(HTREEITEM first);
-    bool SelectRemembered();
+    bool SelectRemembered(bool nearest);
+    HTREEITEM FindPath(const std::vector<Key>& path, bool nearest);
+    std::vector<Key> PathOf(HTREEITEM item) const;
     void ExpandBelow(HTREEITEM first, UINT code);
 
     HWND tree_ = nullptr;

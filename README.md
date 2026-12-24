@@ -44,14 +44,15 @@ again while they are shown.
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
 (Ctrl+Shift+O) adds more projects to it, one after the other or several at
-once; an open project or project group becomes a temporary group by that, and
-its file stays as it is. A project is never in the group twice. The properties
+once; a single open project becomes a temporary group by that. If a project
+group is open, the projects are added to that group, see *Editing*. A project is
+never in the group twice. The properties
 of a group show the number of its projects and the time it took to read them.
 
 The middle shows the file of the selected node, be it a project, a group, an
 option set, a source file, a form or a header; it is empty for a node without a
-file, such as a configuration or a temporary group. The file is read-only, with
-syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
+file, such as a configuration or a temporary group. The text can be edited, see
+*Editing*; it has syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
 Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
 is selected with the number of characters and lines, then the language, the
 encoding and the line ends, and the zoom. A click on the zoom opens a menu, a
@@ -82,7 +83,59 @@ imports them, and their values are listed there as well.
 A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
-Nothing is written to the projects yet.
+
+## Editing
+Only the places that really change are written. The order of the elements, the
+indentation, the line ends, the encoding and everything else in the file stay
+exactly as they are, so that a version control system shows nothing but the
+change. Without a change the file is not written at all.
+
+- **Properties:** a click on a value, or F2, edits it in the list, the field
+  below the list does the same with more room. Enter or leaving the field applies
+  the value, Escape discards it, and Ctrl+Enter starts a new line in the field
+  below. The value is changed on the level under whose heading it stands.
+  Project → Add Property adds one on a chosen level, Remove Property removes the
+  selected one, so that the inherited value applies again.
+- **Option sets:** the same goes for the options of an `.optset`, on its own node
+  in the tree. A change is saved in that file and applies to all projects that
+  import it. Among the properties of a configuration its options are only shown.
+- **Files:** Project → Add Files adds files to the selected project, Remove (Del)
+  removes the selected one. The file itself is never deleted from the disk. The
+  main source of a project cannot be removed.
+- **Clone a unit:** Project → Clone Unit, also in the context menu of the tree,
+  copies the selected `.cpp` with its header and form into the same folder and
+  adds the copy to the project with the same settings. It asks for the name of
+  the file and of the class and puts them in place of the present ones: in the
+  code, the form, the includes, the include guard and the comments. Text in
+  quotes stays. If the unit defines more classes, the dialog names them, as they
+  keep their names.
+- **Main source:** a form that is added or cloned gets its `USEFORM` line there.
+  With the unit this line is removed again, and so is the line
+  `Application->CreateForm` for it, which would not compile any more.
+- **Text:** the file in the middle can be edited, in the filesystem tab as well.
+  What is typed into a project, a group or an option set shows in the tree and in
+  the properties after a short pause. While such a text has errors, the tree stays
+  as it was and the status bar names the error; saving is still possible. New
+  lines get the line end of the file and the indentation of the line above. The
+  encoding stays; a character that it does not have becomes a question mark at
+  once. The first letter beyond ASCII in a C++, Pascal or form file without a byte
+  order mark is written as ANSI, as C++Builder does it. Tab belongs to the text,
+  Ctrl+Tab leaves it. Files in archives cannot be edited, nor can any text while
+  only the lines with matches are shown.
+- **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
+  removes the selected one from it, with its targets.
+
+The target platforms cannot be edited in the list, only in the text.
+
+Changes are kept in memory until File → Save (Ctrl+S) writes all changed files.
+Until then the title and the files concerned have a `*`, and the middle shows
+the file as it will be saved. Edit → Undo (Ctrl+Z) and Redo (Ctrl+Y) go back and
+forth, also after saving. In the text they concern only its file, elsewhere the
+last change of all. Before changes would get lost, CbprojEditor asks. It
+also asks before it overwrites a file that another program has changed in the
+meantime.
+
+## Display
 
 View → Theme switches between light and dark; *System Setting* follows the app
 mode of Windows, also while running. It is the default.

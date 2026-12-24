@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <string_view>
 
@@ -9,6 +10,7 @@
 
 namespace {
 
+constexpr wchar_t kModified[] = L" *";
 constexpr size_t kMaxMatches = 2000; // that a filter shows; nobody looks through more
 
 Icon FileIcon(const std::wstring& path)
@@ -78,7 +80,6 @@ ProjectTree::Node ProjectTree::MakeNode(std::wstring text, Icon icon, std::wstri
     node.icon     = icon;
     node.tip      = std::move(tip);
     node.sections = sections;
-    node.key      = sections;
     return node;
 }
 
@@ -87,10 +88,11 @@ std::vector<ProjectTree::Node> ProjectTree::MakeOptionSets(const std::vector<Opt
     std::vector<Node> nodes;
     for (const OptionSet& set : optionSets) {
         const std::wstring path = set.path.wstring();
-        Node& node = nodes.emplace_back(MakeNode(set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
+        Node& node = nodes.emplace_back(MakeNode(set.modified ? set.name + kModified : set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
                                                  set.error.empty() ? path : path + L"\r\n" + set.error, &set.sections));
-        node.file     = &set.path.native();
-        node.searched = true;
+        node.file      = &set.path.native();
+        node.searched  = true;
+        node.optionSet = &set;
     }
     return nodes;
 }
@@ -111,9 +113,10 @@ std::vector<ProjectTree::Node> ProjectTree::MakeConfigurations(const std::vector
 
 ProjectTree::Node ProjectTree::MakeFile(const SourceFile& file)
 {
-    Node node = MakeNode(file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path, &file.sections);
+    Node node = MakeNode(file.modified ? file.name + kModified : file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path, &file.sections);
     node.file     = &file.path;
     node.searched = true;
+    node.source   = &file;
     std::ranges::transform(file.members, std::back_inserter(node.children), MakeFile);
     return node;
 }
@@ -121,7 +124,6 @@ ProjectTree::Node ProjectTree::MakeFile(const SourceFile& file)
 ProjectTree::Node ProjectTree::MakeFiles(const wchar_t* text, const std::vector<SourceFile>& files)
 {
     Node node = MakeNode(text, Icon::Folder, {}, nullptr);
-    node.key  = &files;
     std::ranges::transform(files, std::back_inserter(node.children), MakeFile);
     return node;
 }
@@ -131,12 +133,13 @@ ProjectTree::Node ProjectTree::MakeProject(const Project& project, bool active)
 {
     const bool failed = !project.error.empty();
     const std::wstring path = project.path.wstring();
-    Node node = MakeNode(project.name, failed ? Icon::ProjectError : Icon::Project,
+    Node node = MakeNode(project.modified ? project.name + kModified : project.name, failed ? Icon::ProjectError : Icon::Project,
                          failed ? path + L"\r\n" + project.error : path, &project.sections);
     node.file     = &project.path.native();
     node.bold     = active;
     node.searched = true;
     node.pending  = failed ? nullptr : &project;
+    node.project  = &project;
     return node;
 }
 
@@ -144,12 +147,14 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
 {
     Node configurations = MakeNode(WithActive(L"Build Configurations", project.activeConfiguration),
                                    Icon::Configurations, {}, &project.baseSections);
+    configurations.identity = L"Configurations";
     configurations.children = MakeOptionSets(project.baseOptionSets);
     std::ranges::move(MakeConfigurations(project.configurations, project.activeConfiguration),
                       std::back_inserter(configurations.children));
 
     Node platforms = MakeNode(WithActive(L"Target Platforms", PlatformDisplayName(project.activePlatform)),
                               Icon::Platforms, {}, &project.platformSections);
+    platforms.identity = L"Platforms";
     for (const TargetPlatform& platform : project.platforms) {
         platforms.children.push_back(
             MakeNode(PlatformDisplayName(platform.name), Icon::Platform, {}, &platform.sections));
@@ -179,6 +184,11 @@ HTREEITEM ProjectTree::Insert(HTREEITEM parent, Node node)
     insert.itemex.lParam       = static_cast<LPARAM>(nodes_.size());
     insert.itemex.stateMask    = TVIS_BOLD | TVIS_EXPANDED;
     insert.itemex.state        = (node.bold ? TVIS_BOLD : 0u) | (node.expanded ? TVIS_EXPANDED : 0u);
+    const std::hash<std::wstring> hash;
+    const Node* above = parent == TVI_ROOT ? nullptr : Info(parent);
+    node.key = (above ? above->key * 31 : 17) ^ hash(!node.identity.empty()             ? node.identity
+                                                     : node.file && !node.file->empty() ? *node.file
+                                                                                        : node.text);
     insert.itemex.cChildren    = node.pending ? 1 : I_CHILDRENAUTO; // for the button
     const HTREEITEM item = TreeView_InsertItem(tree_, &insert);
 
@@ -242,7 +252,7 @@ void ProjectTree::Build()
     const bool single = content_.kind == ProjectGroup::Kind::Single;
     HTREEITEM root = TVI_ROOT;
     if (!single) {
-        Node group = MakeNode(content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
+        Node group = MakeNode(content_.modified ? content_.name + kModified : content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
         group.file = &content_.path.native(); // empty for a temporary group
         root = Insert(TVI_ROOT, std::move(group));
     }
@@ -254,7 +264,7 @@ void ProjectTree::Build()
         } else if (!single) {
             TreeView_Expand(tree_, root, TVE_EXPAND);
         }
-        SelectRemembered();
+        SelectRemembered(false);
         return;
     }
 
@@ -265,10 +275,12 @@ void ProjectTree::Build()
     } else {
         Expand(top);
     }
-    if (!SelectRemembered()) {
-        const HTREEITEM active =
-            content_.active < content_.projects.size() ? FindChild(root, &content_.projects[content_.active].sections)
-                                                       : nullptr;
+    if (!SelectRemembered(true)) {
+        HTREEITEM active = root == TVI_ROOT ? top : TreeView_GetChild(tree_, root);
+        while (active && !(content_.active < content_.projects.size() &&
+                           Info(active)->project == &content_.projects[content_.active])) {
+            active = TreeView_GetNextSibling(tree_, active);
+        }
         TreeView_SelectItem(tree_, active ? active : top);
     }
 }
@@ -342,7 +354,7 @@ bool ProjectTree::Match(Node& node)
 bool ProjectTree::SetFilter(Filter filter)
 {
     filter_ = std::move(filter);
-    const Key before = selected_.empty() ? nullptr : selected_.back();
+    const Key before = selected_.empty() ? 0 : selected_.back();
     const Node* selected = Info(TreeView_GetSelection(tree_));
     const Key shown = selected ? selected->key : before;
     Rebuild();
@@ -364,17 +376,14 @@ void ProjectTree::Rebuild()
 /// The selection, if there is one, and what is expanded, unless that comes from a filter.
 void ProjectTree::Remember()
 {
-    if (HTREEITEM item = TreeView_GetSelection(tree_)) {
-        selected_.clear();
-        for (; item; item = TreeView_GetParent(tree_, item)) {
-            selected_.insert(selected_.begin(), Info(item)->key);
-        }
+    if (const HTREEITEM item = TreeView_GetSelection(tree_)) {
+        selected_ = PathOf(item);
     }
     if (showsAll_) {
         expanded_.clear();
         RememberExpanded(TreeView_GetRoot(tree_));
         if (expanded_.empty()) {
-            expanded_.insert(nullptr); // nothing is expanded, which is not the same as at the start
+            expanded_.insert(0); // nothing is expanded, which is not the same as at the start
         }
     }
 }
@@ -411,25 +420,62 @@ HTREEITEM ProjectTree::FindChild(HTREEITEM parent, Key key) const
     return item;
 }
 
-/// Returns false if the node is not in the tree.
-bool ProjectTree::SelectRemembered()
+std::vector<ProjectTree::Key> ProjectTree::PathOf(HTREEITEM item) const
+{
+    std::vector<Key> path;
+    for (; item; item = TreeView_GetParent(tree_, item)) {
+        path.insert(path.begin(), Info(item)->key);
+    }
+    return path;
+}
+
+/// Adds the nodes on the way. If the node is not there, returns nullptr or the nearest one above it.
+HTREEITEM ProjectTree::FindPath(const std::vector<Key>& path, bool nearest)
 {
     HTREEITEM item = TVI_ROOT;
-    for (const Key key : selected_) {
+    for (const Key key : path) {
         if (item != TVI_ROOT && !Filtered()) { // with a filter, a closed project has no match in it
             Populate(item);
         }
-        item = FindChild(item, key);
-        if (!item) {
-            return false;
+        const HTREEITEM child = FindChild(item, key);
+        if (!child) {
+            return nearest && item != TVI_ROOT ? item : nullptr;
         }
+        item = child;
     }
-    if (item == TVI_ROOT) {
+    return item == TVI_ROOT ? nullptr : item;
+}
+
+/// Returns false if the node is not in the tree.
+bool ProjectTree::SelectRemembered(bool nearest)
+{
+    const HTREEITEM item = FindPath(selected_, nearest);
+    if (!item) {
         return false;
     }
     TreeView_SelectItem(tree_, item); // expands those above it
     TreeView_EnsureVisible(tree_, item);
     return true;
+}
+
+void ProjectTree::Update(const std::function<void(ProjectGroup&)>& change)
+{
+    const RedrawLock lock(tree_);
+    const HTREEITEM first = TreeView_GetFirstVisible(tree_);
+    const std::vector<Key> top = first ? PathOf(first) : std::vector<Key>();
+    Remember();
+    updating_ = true;
+    TreeView_DeleteAllItems(tree_);
+    nodes_.clear(); // they point into the content
+    change(content_);
+    Build();
+    if (const HTREEITEM item = FindPath(top, false)) {
+        TreeView_SelectSetFirstVisible(tree_, item);
+    }
+    if (const HTREEITEM selected = TreeView_GetSelection(tree_)) {
+        TreeView_EnsureVisible(tree_, selected);
+    }
+    updating_ = false;
 }
 
 void ProjectTree::SelectFirstMatch()
@@ -487,7 +533,7 @@ size_t ProjectTree::Add(ProjectGroup more)
     });
     const size_t added = more.projects.size();
 
-    if (content_.kind != ProjectGroup::Kind::Temporary) {
+    if (content_.kind != ProjectGroup::Kind::Temporary) { // for a group from a file see ProjectEdit
         ProjectGroup group = MakeTemporaryGroup();
         group.projects = std::move(content_.projects);
         group.loadTime = content_.loadTime + more.loadTime;
@@ -542,6 +588,67 @@ const std::wstring& ProjectTree::SelectedFile() const
     static const std::wstring none;
     const Node* info = Info(TreeView_GetSelection(tree_));
     return info && info->file ? *info->file : none;
+}
+
+const std::wstring& ProjectTree::SelectedText() const
+{
+    static const std::wstring none;
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info ? info->text : none;
+}
+
+const Project* ProjectTree::SelectedProject() const
+{
+    for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
+        if (const Project* project = Info(item)->project) {
+            return project;
+        }
+    }
+    return nullptr;
+}
+
+const SourceFile* ProjectTree::SelectedSource() const
+{
+    const SourceFile* source = nullptr;
+    for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
+        if (Info(item)->source) {
+            source = Info(item)->source;
+        }
+    }
+    return source;
+}
+
+const OptionSet* ProjectTree::SelectedOptionSet() const
+{
+    const Node* node = Info(TreeView_GetSelection(tree_));
+    return node ? node->optionSet : nullptr;
+}
+
+void ProjectTree::SelectNeighbor(const std::filesystem::path& file)
+{
+    HTREEITEM unit = nullptr; // with a header or a form selected, the node above it
+    for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
+        if (Info(item)->source) {
+            unit = item;
+        }
+    }
+    if (!unit) {
+        return;
+    }
+    for (HTREEITEM item = TreeView_GetChild(tree_, TreeView_GetParent(tree_, unit)); item;
+         item = TreeView_GetNextSibling(tree_, item)) {
+        if (const SourceFile* source = Info(item)->source; source && EqualNoCase(source->path, file.native())) {
+            TreeView_SelectItem(tree_, item);
+            TreeView_EnsureVisible(tree_, item);
+            return;
+        }
+    }
+}
+
+bool ProjectTree::ProjectNodeSelected() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info && info->project;
 }
 
 std::optional<TextPosition> ProjectTree::SelectedPosition() const

@@ -8,10 +8,17 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <set>
 #include <string>
 #include <utility>
 
+#include "CloneDialog.h"
+#include "ProjectEdit.h"
+#include "PropertyDialog.h"
+#include "TextFile.h"
 #include "Theme.h"
+#include "Unit.h"
+#include "Xml.h"
 #include "resource.h"
 
 #pragma comment(lib, "comctl32.lib")
@@ -46,7 +53,44 @@ constexpr int kProgressWidth   = 240; // at 96 DPI
 constexpr int kZoomWidth       = 80;  // at 96 DPI
 constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, so that it seldom moves
 constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
+constexpr UINT kTextMessage    = WM_APP + 3; // the text in the editor differs from the file now
+constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
+constexpr UINT_PTR kTreeTimer  = 3;
+constexpr UINT kTreeDelay      = 700; // ms after the last key, until the tree follows the text
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
+
+/// Works for a constant project as well.
+template <typename P, typename F>
+void ForEachOptionSet(P& project, const F& take)
+{
+    const auto below = [&take](const auto& self, auto& configurations) -> void {
+        for (auto& configuration : configurations) {
+            std::ranges::for_each(configuration.optionSets, take);
+            self(self, configuration.children);
+        }
+    };
+    std::ranges::for_each(project.baseOptionSets, take);
+    below(below, project.configurations);
+}
+
+bool UsesOptionSet(const Project& project, const std::filesystem::path& file)
+{
+    bool found = false;
+    if (EqualNoCase(file.extension().native(), L".optset")) {
+        ForEachOptionSet(project, [&](const OptionSet& set) { found = found || EqualNoCase(set.path.native(), file.native()); });
+    }
+    return found;
+}
+
+/// The positions of a file's elements in the project, with those of the unit's other files.
+std::vector<size_t> ItemsOf(const SourceFile& source)
+{
+    std::vector<size_t> items = source.items;
+    for (const SourceFile& member : source.members) {
+        items.insert(items.end(), member.items.begin(), member.items.end());
+    }
+    return items;
+}
 
 /// The parts of the status bar.
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
@@ -60,6 +104,62 @@ HICON LoadAppIcon(HINSTANCE hInstance, int cxMetric, int cyMetric)
     return static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                          GetSystemMetrics(cxMetric), GetSystemMetrics(cyMetric),
                                          LR_DEFAULTCOLOR));
+}
+
+/// Returns the selected files, none if the dialog was canceled.
+///
+/// @param folder  Where the dialog starts; empty for where it was the last time.
+std::vector<std::filesystem::path> AskForFiles(HWND owner, const wchar_t* title,
+                                               const std::vector<COMDLG_FILTERSPEC>& filters,
+                                               const std::filesystem::path& folder)
+{
+    std::vector<std::filesystem::path> files;
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        return files;
+    }
+    dialog->SetFileTypes(static_cast<UINT>(filters.size()), filters.data());
+    dialog->SetTitle(title);
+    ComPtr<IShellItem> start;
+    if (!folder.empty() && SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
+        dialog->SetFolder(start.Get());
+    }
+    FILEOPENDIALOGOPTIONS options{};
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM);
+    ComPtr<IShellItemArray> items;
+    DWORD count = 0;
+    if (dialog->Show(owner) != S_OK || FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count))) {
+        return files;
+    }
+    for (DWORD i = 0; i < count; ++i) {
+        ComPtr<IShellItem> item;
+        wchar_t* path = nullptr;
+        if (SUCCEEDED(items->GetItemAt(i, &item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            files.emplace_back(path);
+            CoTaskMemFree(path);
+        }
+    }
+    // The dialog puts the file clicked last first, whatever the list shows.
+    std::ranges::sort(files, [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    return files;
+}
+
+bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
+{
+    return EqualNoCase(a.native(), b.native());
+}
+
+/// For a text in a menu, where a single ampersand would underline the next character.
+std::wstring MenuText(std::wstring_view text)
+{
+    std::wstring result;
+    for (const wchar_t c : text) {
+        result.append(c == L'&' ? 2 : 1, c);
+    }
+    return result;
 }
 
 } // namespace
@@ -170,7 +270,20 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kSearchedMessage:
         OnContentsSearched(wParam);
         return 0;
+    case kTextMessage:
+        MarkModified();
+        UpdateTitle();
+        return 0;
+    case kLeftMessage:
+        CommitText();
+        UpdateTree();
+        return 0;
     case WM_TIMER:
+        if (wParam == kTreeTimer) {
+            CommitText();
+            UpdateTree();
+            return 0;
+        }
         if (wParam == kProgressTimer) {
             ShowProgress();
             return 0;
@@ -191,8 +304,12 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SetFocus(view_.filesystem ? explorer_.Handle() : tree_.Handle());
         return 0;
     case WM_COMMAND:
-        if (LOWORD(wParam) == kFileId && HIWORD(wParam) == FileView::kStatusChanged) {
-            ShowFileStatus();
+        if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
+            FinishEditing();
+            return 0;
+        }
+        if (LOWORD(wParam) == kFileId && HIWORD(wParam) > FileView::kFindToggled) {
+            OnFileCommand(HIWORD(wParam));
             return 0;
         }
         // The button closes the search bar as well; Ctrl+F and the menu only open it.
@@ -220,6 +337,17 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->hwndFrom == tree_.Handle() && header->code == NM_CUSTOMDRAW) {
             return tree_.OnCustomDraw(*reinterpret_cast<const NMTVCUSTOMDRAW*>(lParam));
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_KEYDOWN) {
+            if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_DELETE) {
+                OnCommand(IDM_PROJECT_REMOVE);
+            }
+            return 0;
+        }
+        if (header->hwndFrom == properties_.ListHandle() && header->code == LVN_KEYDOWN &&
+            reinterpret_cast<const NMLVKEYDOWN*>(lParam)->wVKey == VK_DELETE) {
+            OnCommand(IDM_PROPERTY_REMOVE);
+            return 0;
+        }
         if (header->hwndFrom == status_ && (header->code == NM_CLICK || header->code == NM_DBLCLK)) {
             OnStatusClick(*reinterpret_cast<const NMMOUSE*>(lParam));
             return TRUE;
@@ -242,6 +370,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     }
+    case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC: // the read-only value; gray would look disabled
         return Theme::ColorText(wParam);
     case WM_ERASEBKGND: {
@@ -261,8 +390,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             FillRecentMenu();
             return 0;
         }
+        UpdateEditCommands(); // for the shortcuts as well, which come through here
         break;
     case WM_CONTEXTMENU:
+        if (reinterpret_cast<HWND>(wParam) == tree_.Handle()) {
+            ShowTreeMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        }
         if (reinterpret_cast<HWND>(wParam) == properties_.ListHandle()) {
             ShowPropertyMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
             return 0;
@@ -303,6 +437,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CAPTURECHANGED:
         dragging_ = Splitter::None;
         return 0;
+    case WM_QUERYENDSESSION:
+        FinishEditing();
+        return edited_.Modified().empty() || ConfirmDiscard();
     case WM_ENDSESSION: // Windows shuts down and sends no WM_CLOSE
         if (wParam) {
             SaveView();
@@ -310,6 +447,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_CLOSE:
+        FinishEditing();
+        if (!ConfirmDiscard()) {
+            return 0;
+        }
         SaveView();
         Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
@@ -368,6 +509,7 @@ bool MainWindow::CreateControls()
     const TBBUTTON buttons[]{
         button(Icon::Open, IDM_FILE_OPEN, BTNS_SHOWTEXT, L"Open"),
         button(Icon::Add, IDM_FILE_ADD, BTNS_SHOWTEXT, L"Add"),
+        button(Icon::Save, IDM_FILE_SAVE, 0, L"Save (Ctrl+S)"),
         button(Icon::Reload, IDM_FILE_RELOAD, 0, L"Reload (F5)"),
         separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
@@ -475,9 +617,7 @@ void MainWindow::FillRecentMenu()
         wchar_t path[kRecentLength]{};
         PathCompactPathExW(path, recent_[i].c_str(), kRecentLength, 0);
         std::wstring text = i < 9 ? std::format(L"&{} ", i + 1) : i == 9 ? L"1&0 " : L"";
-        for (const wchar_t* c = path; *c; ++c) {
-            text.append(*c == L'&' ? 2 : 1, *c); // a single one would underline the next character
-        }
+        text += MenuText(path);
         AppendMenuW(recentMenu_, MF_STRING, IDM_RECENT_FIRST + i, text.c_str());
     }
     if (recent_.empty()) {
@@ -602,6 +742,17 @@ void MainWindow::LayoutStatus()
 
 void MainWindow::OnCommand(int id)
 {
+    // In a field that is being filled in, these are for its text.
+    if (id == IDM_EDIT_UNDO || id == IDM_EDIT_REDO) {
+        const HWND focus = GetFocus();
+        wchar_t name[16]{};
+        GetClassNameW(focus, name, ARRAYSIZE(name));
+        if (_wcsicmp(name, WC_EDITW) == 0 && !(GetWindowLongPtrW(focus, GWL_STYLE) & ES_READONLY)) {
+            SendMessageW(focus, WM_UNDO, 0, 0); // a second time does it again
+            return;
+        }
+    }
+    FinishEditing();
     if (id >= IDM_RECENT_FIRST && static_cast<size_t>(id - IDM_RECENT_FIRST) < recent_.size()) {
         Open({recent_[static_cast<size_t>(id - IDM_RECENT_FIRST)]});
         return;
@@ -639,17 +790,17 @@ void MainWindow::OnCommand(int id)
         toggle(view_.text.showIndentGuides);
         break;
     case IDM_FILE_OPEN:
-        Open(AskForFiles(L"Open"));
+        Open(AskForProjects(L"Open"));
         break;
     case IDM_FILE_ADD:
-        Add(AskForFiles(L"Add Projects"));
+        Add(AskForProjects(L"Add Projects"));
         break;
     case IDM_FILE_RELOAD:
         if (view_.filesystem) {
             explorer_.Refresh();
             file_.Clear(); // so that it is read again
             ShowSelection();
-        } else if (!open_.files.empty()) {
+        } else if (!open_.files.empty() && ConfirmDiscard()) {
             LoadRequest request = open_;
             request.reload = true;
             Load(std::move(request));
@@ -664,7 +815,31 @@ void MainWindow::OnCommand(int id)
         }
         break;
     case IDM_FILE_CLOSE:
-        CloseFile();
+        if (ConfirmDiscard()) {
+            CloseFile();
+        }
+        break;
+    case IDM_FILE_SAVE:
+        Save();
+        break;
+    case IDM_EDIT_UNDO:
+    case IDM_EDIT_REDO:
+        UndoRedo(id == IDM_EDIT_UNDO);
+        break;
+    case IDM_PROJECT_ADD_FILES:
+        AddFiles();
+        break;
+    case IDM_PROJECT_CLONE:
+        CloneUnit();
+        break;
+    case IDM_PROJECT_REMOVE:
+        RemoveSelected();
+        break;
+    case IDM_PROPERTY_ADD:
+        AddProperty();
+        break;
+    case IDM_PROPERTY_REMOVE:
+        RemoveProperty();
         break;
     case IDCANCEL: // IsDialogMessageW makes it from Escape
         if (loader_.Running()) {
@@ -742,63 +917,74 @@ void MainWindow::OnCommand(int id)
     }
 }
 
-/// The commands of the Edit menu for the properties.
+/// The commands of the menu bar with their state; 0 stands for a separator.
+void MainWindow::AppendCommands(HMENU menu, std::initializer_list<int> ids) const
+{
+    for (const int id : ids) {
+        const auto command = static_cast<UINT>(id);
+        wchar_t text[200]{};
+        GetMenuStringW(GetMenu(hwnd_), command, text, ARRAYSIZE(text), MF_BYCOMMAND);
+        const UINT state = GetMenuState(GetMenu(hwnd_), command, MF_BYCOMMAND) & (MF_GRAYED | MF_DISABLED);
+        AppendMenuW(menu, id == 0 ? MF_SEPARATOR : MF_STRING | state, command, id == 0 ? nullptr : text);
+    }
+}
+
+/// For the node under the mouse, which gets selected, or the selected one.
+void MainWindow::ShowTreeMenu(POINT point)
+{
+    const HWND tree = tree_.Handle();
+    if (point.x == -1 && point.y == -1) { // opened with the keyboard
+        RECT item{};
+        if (const HTREEITEM selected = TreeView_GetSelection(tree)) {
+            TreeView_GetItemRect(tree, selected, &item, TRUE);
+        }
+        point = {item.left, item.bottom};
+        ClientToScreen(tree, &point);
+    } else {
+        TVHITTESTINFO hit{point};
+        ScreenToClient(tree, &hit.pt);
+        if (const HTREEITEM item = TreeView_HitTest(tree, &hit)) {
+            TreeView_SelectItem(tree, item);
+        }
+    }
+    FinishEditing();
+    UpdateEditCommands();
+    HMENU menu = CreatePopupMenu();
+    AppendCommands(menu, {IDM_PROJECT_ADD_FILES, IDM_PROJECT_CLONE, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+}
+
+/// The commands of the menu bar for the properties.
 void MainWindow::ShowPropertyMenu(POINT point)
 {
+    FinishEditing();
+    UpdateEditCommands();
     if (point.x == -1 && point.y == -1) { // opened with the keyboard
         point = {Scale(20), Scale(20)};
         ClientToScreen(properties_.ListHandle(), &point);
     }
     HMENU menu = CreatePopupMenu();
-    for (const UINT id : {IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON}) {
-        wchar_t text[80]{};
-        GetMenuStringW(GetMenu(hwnd_), id, text, ARRAYSIZE(text), MF_BYCOMMAND);
-        AppendMenuW(menu, MF_STRING | (open_.files.empty() ? MF_GRAYED : MF_ENABLED), id, text);
-    }
+    AppendCommands(menu, {IDM_PROPERTY_ADD, IDM_PROPERTY_REMOVE, 0, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON});
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
 
-/// Returns the selected files, none if the dialog was canceled.
-std::vector<std::filesystem::path> MainWindow::AskForFiles(const wchar_t* title)
+std::vector<std::filesystem::path> MainWindow::AskForProjects(const wchar_t* title)
 {
-    std::vector<std::filesystem::path> files;
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
-        return files;
-    }
-    constexpr COMDLG_FILTERSPEC filters[]{
-        {L"C++Builder projects and groups (*.cbproj;*.groupproj)", L"*.cbproj;*.groupproj"},
-        {L"C++Builder projects (*.cbproj)", L"*.cbproj"},
-        {L"Project groups (*.groupproj)", L"*.groupproj"},
-    };
-    dialog->SetFileTypes(ARRAYSIZE(filters), filters);
-    dialog->SetTitle(title);
-    FILEOPENDIALOGOPTIONS options{};
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM);
-    ComPtr<IShellItemArray> items;
-    DWORD count = 0;
-    if (dialog->Show(hwnd_) != S_OK || FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count))) {
-        return files;
-    }
-    for (DWORD i = 0; i < count; ++i) {
-        ComPtr<IShellItem> item;
-        wchar_t* path = nullptr;
-        if (SUCCEEDED(items->GetItemAt(i, &item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-            files.emplace_back(path);
-            CoTaskMemFree(path);
-        }
-    }
-    // The dialog puts the file clicked last first, whatever the list shows.
-    std::ranges::sort(files, [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return _wcsicmp(a.c_str(), b.c_str()) < 0;
-    });
-    return files;
+    return AskForFiles(hwnd_, title,
+                       {{L"C++Builder projects and groups (*.cbproj;*.groupproj)", L"*.cbproj;*.groupproj"},
+                        {L"C++Builder projects (*.cbproj)", L"*.cbproj"},
+                        {L"Project groups (*.groupproj)", L"*.groupproj"}},
+                       {});
 }
 
 void MainWindow::Open(std::vector<std::filesystem::path> files)
 {
+    FinishEditing();
+    if (files.empty() || !ConfirmDiscard()) {
+        return;
+    }
     const bool temporary = files.size() > 1;
     Load({std::move(files), temporary, false});
 }
@@ -829,6 +1015,9 @@ void MainWindow::Load(LoadRequest request)
             file = std::move(full);
         }
     }
+    if (!request.add) {
+        file_.SetLocked(true); // what is typed now would get lost
+    }
     loader_.Start(std::move(request), hwnd_, kLoadedMessage);
     SetTimer(hwnd_, kProgressTimer, kProgressInterval, nullptr);
 }
@@ -840,6 +1029,8 @@ void MainWindow::OnLoaded(WPARAM run)
         return;
     }
     HideProgress();
+    file_.SetLocked(false);
+    FinishEditing();
     LoadRequest& request = result->request;
     if (!request.reload && result->error.empty()) {
         ShowPage(false); // what was opened is there
@@ -868,11 +1059,17 @@ void MainWindow::OnLoaded(WPARAM run)
     size_t known = 0; // projects to add that were there already
     if (request.add) {
         const size_t count = result->group.projects.size();
-        known = count - tree_.Add(std::move(result->group));
-        std::ranges::move(request.files, std::back_inserter(open_.files));
-        open_.temporary = true;
+        if (tree_.Content().kind == ProjectGroup::Kind::File && !open_.files.empty()) {
+            known = AddToGroup(std::move(result->group));
+        } else {
+            known = count - tree_.Add(std::move(result->group));
+            std::ranges::move(request.files, std::back_inserter(open_.files));
+            open_.temporary = true;
+            MarkModified(); // of a project that was changed, removed and is back again
+        }
     } else {
         file_.Clear(); // so that a reload reads the file again, although it is the same one
+        edited_.Clear();
         tree_.Show(std::move(result->group));
         open_ = std::move(request);
         open_.reload = false;
@@ -890,6 +1087,14 @@ void MainWindow::OnLoaded(WPARAM run)
     }
     explorer_.SetProjectFolders(std::move(folders));
 
+    UpdateSummary();
+    SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
+    UpdateState();
+}
+
+/// The status text about the group.
+void MainWindow::UpdateSummary()
+{
     summary_.clear();
     if (const ProjectGroup& group = tree_.Content(); group.kind != ProjectGroup::Kind::Single) {
         summary_ = std::format(L"{} project{}", group.projects.size(), group.projects.size() == 1 ? L"" : L"s");
@@ -897,8 +1102,6 @@ void MainWindow::OnLoaded(WPARAM run)
             summary_ += std::format(L", {} could not be read", failed);
         }
     }
-    SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
-    UpdateState();
 }
 
 /// Keeps what was shown before.
@@ -906,6 +1109,7 @@ void MainWindow::CancelLoading()
 {
     if (loader_.Running()) {
         loader_.Cancel();
+        file_.SetLocked(false);
         HideProgress();
     }
 }
@@ -991,6 +1195,7 @@ void MainWindow::CloseFile()
 {
     CancelLoading();
     contentSearch_.Cancel();
+    edited_.Clear();
     tree_.Clear();
     ShowFilterStatus();
     open_ = {};
@@ -1003,13 +1208,21 @@ void MainWindow::CloseFile()
 void MainWindow::UpdateState()
 {
     ShowSelection();
+    UpdateTitle();
+}
+
+/// The title, and the commands that depend on what is open and changed.
+void MainWindow::UpdateTitle()
+{
     const bool open = !open_.files.empty();
     const std::wstring name =
         open_.temporary ? tree_.Content().name : open ? open_.files.front().filename().wstring() : L"";
-    const std::wstring title = open ? name + L" - " + kTitle : std::wstring(kTitle);
+    const bool modified = file_.Changed() || !edited_.Modified().empty();
+    const std::wstring title = (modified ? L"*" : L"") + (open ? name + L" - " + kTitle : std::wstring(kTitle));
     SetWindowTextW(hwnd_, title.c_str());
     const bool any = open || view_.filesystem;
     for (const auto& [id, enabled] : {std::pair{IDM_FILE_RELOAD, any},
+                                      {IDM_FILE_SAVE, modified},
                                       {IDM_FILE_CLOSE, open},
                                       {IDM_EDIT_COPY_VALUE, any},
                                       {IDM_EDIT_COPY_JSON, any},
@@ -1023,6 +1236,10 @@ void MainWindow::UpdateState()
 /// The properties of the selected node, or of the selected file in the explorer, and its content.
 void MainWindow::ShowSelection()
 {
+    CommitText(); // before another file takes its place
+    if (!stale_.empty()) {
+        PostMessageW(hwnd_, kLeftMessage, 0, 0); // not while the tree changes its selection
+    }
     if (view_.filesystem) {
         ShowExplorerSelection();
     } else {
@@ -1034,16 +1251,32 @@ void MainWindow::ShowSelection()
 
 void MainWindow::ShowProjectSelection()
 {
-    properties_.Show(tree_.SelectedSections());
+    const std::optional<PropertyFile> owner = SelectedPropertyFile();
+    properties_.Show(tree_.SelectedSections(), owner ? owner->path : std::filesystem::path());
     const std::wstring& path = tree_.SelectedFile();
     if (path.empty()) {
         file_.Clear();
         return;
     }
-    file_.Show(path);
-    if (const std::optional<TextPosition> position = tree_.SelectedPosition()) {
+    ShowFile(path, true);
+    const std::optional<TextPosition> position = tree_.SelectedPosition();
+    if (position && !IsChild(file_.Handle(), GetFocus())) { // not away from where the user types
         file_.Reveal(*position);
     }
+}
+
+/// Shows the file with what is not saved yet.
+void MainWindow::ShowFile(const std::filesystem::path& path, bool editable)
+{
+    if (path.native() != file_.Path() && !AffectsTree(path)) { // for the others the tree has to be read, too
+        edited_.Refresh(path);
+    }
+    if (const std::string* text = edited_.Text(path)) {
+        file_.Show(path.native(), *text);
+    } else {
+        file_.Show(path.native());
+    }
+    file_.SetEditable(editable);
 }
 
 void MainWindow::ShowExplorerSelection()
@@ -1066,8 +1299,9 @@ void MainWindow::ShowExplorerSelection()
     if (const std::filesystem::path path = item.OnDisk(kMaxUnpackedSize, problem); path.empty()) {
         file_.ShowProblem(item.Title(), problem);
     } else {
-        file_.Show(path.wstring());
-        if (const std::optional<TextPosition> position = explorer_.SelectedPosition()) {
+        ShowFile(path, item.entry.empty());
+        const std::optional<TextPosition> position = explorer_.SelectedPosition();
+        if (position && !IsChild(file_.Handle(), GetFocus())) {
             file_.Reveal(*position);
         }
     }
@@ -1216,4 +1450,786 @@ void MainWindow::ShowProperties(bool show)
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_PROPERTIES, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
     SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(show, 0));
     Layout();
+}
+
+// --- Changing the projects and the group ---
+
+/// Changes the text of a project or of the group and shows the result. The change gets the current
+/// text and may throw xml::Error. Returns false if nothing has changed. Changes to other files that
+/// belong to it are undone together with it.
+bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
+                      const std::function<std::string(const std::string&)>& change,
+                      const std::function<std::vector<EditedFiles::Edit>()>& others)
+{
+    std::wstring problem;
+    if (loader_.Running() && !loader_.Request().add) {
+        problem = L"Wait until the file is loaded, or cancel that with Escape.";
+    } else {
+        try {
+            std::string before = edited_.Open(file, hash);
+            std::string after  = change(before);
+            if (after == before) {
+                return false;
+            }
+            // The project last, so that all it names is there when it gets saved.
+            std::vector<EditedFiles::Edit> edits = others ? others() : std::vector<EditedFiles::Edit>();
+            edits.push_back({file, std::move(before), std::move(after)});
+            edited_.Change(std::move(edits));
+            return true;
+        } catch (const xml::Error& error) {
+            problem = error.Message();
+        }
+    }
+    const std::wstring message = L"Cannot change " + file.wstring() + L"\n\n" + problem;
+    MessageBoxW(hwnd_, message.c_str(), kTitle, MB_OK | MB_ICONERROR);
+    return false;
+}
+
+/// Reads the project or the group again from its changed text. For a group, projects that are loaded
+/// already can be passed on. With an option set it is the projects that use it. While a text has errors,
+/// the tree stays as it was.
+void MainWindow::ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded)
+{
+    const std::string* text = edited_.Text(file);
+    if (!text) {
+        return;
+    }
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const auto read = [this](const std::filesystem::path& path) {
+        std::string bytes;
+        const std::string* text = edited_.Text(path);
+        if (!text && ReadFileBytes(path, bytes).empty()) {
+            text = &bytes;
+        }
+        return text ? LoadProject(path, *text, [this](const std::filesystem::path& file) { return edited_.Text(file); })
+                    : LoadProjectOrError(path);
+    };
+    std::wstring problem;
+    try {
+        const ProjectGroup& content = tree_.Content();
+        if (content.kind == ProjectGroup::Kind::File && SamePath(content.path, file)) {
+            const std::vector<std::filesystem::path> paths = ProjectPaths(file, *text);
+            std::deque<Project> missing; // read before the tree is taken apart, as that can fail
+            const auto among = [](const std::deque<Project>& projects, const std::filesystem::path& path) {
+                return std::ranges::any_of(projects,
+                                           [&path](const Project& project) { return SamePath(project.path, path); });
+            };
+            for (const std::filesystem::path& path : paths) {
+                if (!among(content.projects, path) && !among(missing, path) &&
+                    (edited_.Text(path) || !among(loaded, path))) {
+                    try {
+                        missing.push_back(read(path));
+                    } catch (const xml::Error&) {
+                        missing.push_back(LoadProjectOrError(path));
+                    }
+                }
+            }
+            tree_.Update([&](ProjectGroup& group) {
+                const std::filesystem::path active =
+                    group.active < group.projects.size() ? group.projects[group.active].path : std::filesystem::path();
+                std::deque<Project> projects;
+                for (const std::filesystem::path& path : paths) {
+                    for (std::deque<Project>* source : {&missing, &group.projects, &loaded}) {
+                        const auto it = std::ranges::find_if(
+                            *source, [&path](const Project& project) { return SamePath(project.path, path); });
+                        if (it != source->end()) {
+                            projects.push_back(std::move(*it));
+                            source->erase(it);
+                            break;
+                        }
+                    }
+                }
+                group.projects = std::move(projects);
+                const auto it = std::ranges::find_if(
+                    group.projects, [&active](const Project& project) { return SamePath(project.path, active); });
+                group.active = group.projects.empty()      ? ProjectGroup::kNoActive
+                               : it == group.projects.end() ? 0
+                                                            : static_cast<size_t>(it - group.projects.begin());
+                group.hash     = TextHash(*text);
+                group.modified = edited_.Modified(file);
+                DescribeGroup(group);
+            });
+        } else {
+            xml::Parse(*text); // an option set would not throw, but have an error
+            std::vector<std::pair<size_t, Project>> projects;
+            for (size_t i = 0; i < content.projects.size(); ++i) {
+                const Project& present = content.projects[i];
+                if (SamePath(present.path, file) || UsesOptionSet(present, file)) {
+                    projects.emplace_back(i, read(present.path));
+                }
+            }
+            tree_.Update([&projects](ProjectGroup& group) {
+                for (auto& [index, project] : projects) {
+                    group.projects[index] = std::move(project);
+                }
+            });
+        }
+    } catch (const xml::Error& error) { // it was typed
+        problem = file.filename().wstring() + L" has errors, the tree shows it as it was before: " + error.Message();
+    }
+    MarkModified();
+    SetCursor(previous);
+    UpdateSummary();
+    if (tree_.Filtered()) {
+        SearchContents();
+    }
+    UpdateState();
+    SetStatus(problem.empty() ? summary_ : problem);
+}
+
+/// What the editor tells.
+void MainWindow::OnFileCommand(int code)
+{
+    switch (code) {
+    case FileView::kStatusChanged:
+        ShowFileStatus();
+        break;
+    case FileView::kStepDone:
+        CommitText();
+        break;
+    case FileView::kEdited:
+        if (marked_ != file_.Path()) {
+            marked_ = file_.Path();
+            PostMessageW(hwnd_, kTextMessage, 0, 0); // Scintilla is in the middle of the change
+        }
+        if (AffectsTree(file_.Path())) {
+            SetTimer(hwnd_, kTreeTimer, kTreeDelay, nullptr);
+        }
+        break;
+    case FileView::kReadOnly:
+        SetStatus(file_.ReadOnlyReason());
+        break;
+    case FileView::kLeft:
+        PostMessageW(hwnd_, kLeftMessage, 0, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+/// Takes over what was typed as a step to undo.
+void MainWindow::CommitText()
+{
+    std::optional<FileView::Edit> edit = file_.TakeEdit();
+    if (!edit) {
+        return;
+    }
+    const std::filesystem::path file = file_.Path();
+    std::vector<EditedFiles::Edit> edits;
+    edits.push_back({file, std::move(edit->before), std::move(edit->after)});
+    edited_.Change(std::move(edits));
+    if (AffectsTree(file)) {
+        stale_ = file;
+    }
+}
+
+/// Shows in the tree and the properties what was typed into a project, a group or an option set.
+void MainWindow::UpdateTree()
+{
+    KillTimer(hwnd_, kTreeTimer);
+    if (!stale_.empty()) {
+        ShowEdited(std::exchange(stale_, {}));
+    }
+}
+
+/// Whether the tree shows the content of the file, not only its name.
+bool MainWindow::AffectsTree(const std::filesystem::path& file) const
+{
+    const std::wstring extension = file.extension().wstring();
+    if (!EqualNoCase(extension, L".cbproj") && !EqualNoCase(extension, L".groupproj") &&
+        !EqualNoCase(extension, L".optset")) {
+        return false;
+    }
+    const ProjectGroup& content = tree_.Content();
+    return (content.kind == ProjectGroup::Kind::File && SamePath(content.path, file)) ||
+           std::ranges::any_of(content.projects, [&file](const Project& project) {
+               return SamePath(project.path, file) || UsesOptionSet(project, file);
+           });
+}
+
+/// The file whose properties are shown and can be changed: the selected option set, otherwise the project
+/// of the selected node.
+std::optional<MainWindow::PropertyFile> MainWindow::SelectedPropertyFile() const
+{
+    if (view_.filesystem) {
+        return std::nullopt;
+    }
+    if (const OptionSet* set = tree_.SelectedOptionSet()) {
+        return PropertyFile{set->path, set->hash};
+    }
+    if (const Project* project = tree_.SelectedProject()) {
+        return PropertyFile{project->path, project->hash};
+    }
+    return std::nullopt;
+}
+
+/// The hash of the text from which the project or the option set in the tree was read.
+std::optional<size_t> MainWindow::LoadedHash(const std::filesystem::path& file) const
+{
+    std::optional<size_t> hash;
+    for (const Project& project : tree_.Content().projects) {
+        if (SamePath(project.path, file)) {
+            return project.hash;
+        }
+        if (UsesOptionSet(project, file)) {
+            ForEachOptionSet(project, [&](const OptionSet& set) {
+                if (SamePath(set.path, file)) {
+                    hash = set.hash;
+                }
+            });
+            return hash;
+        }
+    }
+    return hash;
+}
+
+/// Applies the values typed into the properties.
+void MainWindow::FinishEditing()
+{
+    CommitText();
+    UpdateTree();
+    properties_.FinishEdit();
+    std::vector<PropertyPanel::Edit> edits = properties_.TakeEdits();
+    for (size_t i = 0; i < edits.size(); ++i) {
+        const PropertyPanel::Edit edit = edits[i];
+        const std::optional<size_t> hash = LoadedHash(edit.file);
+        if (!hash) {
+            continue;
+        }
+        size_t before = 0;
+        size_t after  = 0;
+        const bool changed = Edit(edit.file, *hash, [&](const std::string& text) {
+            std::string result = ProjectEdit::SetValue(text, edit.position, edit.value);
+            before = text.size();
+            after  = result.size();
+            return result;
+        });
+        if (!changed) {
+            ShowSelection(); // the value as it was
+            continue;
+        }
+        for (PropertyPanel::Edit& later : edits) {
+            if (SamePath(later.file, edit.file) && later.position > edit.position) {
+                later.position += after - before; // also right if it is less
+            }
+        }
+        ShowEdited(edit.file);
+    }
+}
+
+void MainWindow::UndoRedo(bool undo)
+{
+    // In the editor for its file, elsewhere for whatever was last.
+    const bool typing = IsChild(file_.Handle(), GetFocus());
+    const std::filesystem::path scope = typing ? std::filesystem::path(file_.Path()) : std::filesystem::path();
+    std::vector<std::filesystem::path> files;
+    try {
+        files = undo ? edited_.Undo(scope) : edited_.Redo(scope);
+    } catch (const xml::Error& error) {
+        SetStatus(error.Message());
+        MessageBeep(MB_OK);
+        return;
+    }
+    if (files.empty()) {
+        return;
+    }
+    std::wstring names;
+    bool shown = false;
+    for (const std::filesystem::path& file : files) {
+        names += (names.empty() ? L"" : L", ") + file.filename().wstring();
+        if (AffectsTree(file)) {
+            ShowEdited(file); // it comes after the sources that changed with it
+        }
+    }
+    MarkModified();
+    UpdateState();
+    for (const std::filesystem::path& file : files) {
+        shown = shown || SamePath(file, file_.Path());
+    }
+    if (!shown) {
+        SetStatus((undo ? L"Undone in " : L"Redone in ") + names);
+    }
+}
+
+/// Writes all changed files. Returns false if one of them could not be saved.
+bool MainWindow::Save()
+{
+    bool saved = true;
+    std::wstring names;
+    for (const std::filesystem::path& file : edited_.Modified()) {
+        if (edited_.ChangedOutside(file)) {
+            const std::wstring question = L"Another program has changed or removed this file since it was opened:\n\n" +
+                                          file.wstring() + L"\n\nOverwrite it with the version shown here?";
+            if (MessageBoxW(hwnd_, question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+                saved = false;
+                continue;
+            }
+        }
+        if (const std::wstring error = edited_.Save(file); !error.empty()) {
+            MessageBoxW(hwnd_, (L"Cannot save " + file.wstring() + L"\n\n" + error).c_str(), kTitle,
+                        MB_OK | MB_ICONERROR);
+            saved = false;
+            continue;
+        }
+        names += (names.empty() ? L"" : L", ") + file.filename().wstring();
+    }
+    MarkModified();
+    if (tree_.Filtered()) {
+        SearchContents(); // which reads the files
+    }
+    UpdateState();
+    SetStatus(names.empty() ? summary_ : L"Saved " + names);
+    return saved;
+}
+
+/// Asks whether to save before the changes get lost. Returns false if the user wants to go on here.
+bool MainWindow::ConfirmDiscard()
+{
+    const std::vector<std::filesystem::path> files = edited_.Modified();
+    if (files.empty()) {
+        return true;
+    }
+    constexpr size_t kMaxNames = 10;
+    std::wstring question = L"Save the changes to these files?\n";
+    for (size_t i = 0; i < std::min(files.size(), kMaxNames); ++i) {
+        question += L"\n" + files[i].wstring();
+    }
+    if (files.size() > kMaxNames) {
+        question += std::format(L"\nand {} more", files.size() - kMaxNames);
+    }
+    switch (MessageBoxW(hwnd_, question.c_str(), kTitle, MB_YESNOCANCEL | MB_ICONQUESTION)) {
+    case IDYES:
+        return Save();
+    case IDNO:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// Shows which files differ from those on the disk.
+void MainWindow::MarkModified()
+{
+    std::vector<std::filesystem::path> files = edited_.Modified();
+    if (file_.Changed()) {
+        files.emplace_back(file_.Path());
+    }
+    if (std::ranges::none_of(files, [this](const auto& file) { return file.native() == marked_; })) {
+        marked_.clear();
+    }
+    const auto modified = [&files](const std::filesystem::path& path) {
+        return std::ranges::any_of(files, [&path](const auto& file) { return SamePath(file, path); });
+    };
+    tree_.Update([&](ProjectGroup& group) {
+        group.modified = group.kind == ProjectGroup::Kind::File && modified(group.path);
+        for (Project& project : group.projects) {
+            if (const std::string* text = edited_.Text(project.path); text && TextHash(*text) != project.hash) {
+                try {
+                    project = LoadProject(project.path, *text,
+                                          [this](const std::filesystem::path& file) { return edited_.Text(file); });
+                } catch (const xml::Error&) { // it stays as it was before the text had errors
+                }
+            }
+            project.modified = modified(project.path);
+            for (SourceFile& file : project.files) {
+                file.modified = modified(file.path);
+                for (SourceFile& member : file.members) {
+                    member.modified = modified(member.path);
+                    file.modified   = file.modified || member.modified;
+                }
+            }
+            ForEachOptionSet(project, [&modified](OptionSet& set) { set.modified = modified(set.path); });
+        }
+    });
+}
+
+/// The state and the texts of the commands that change something.
+void MainWindow::UpdateEditCommands()
+{
+    const HMENU menu = GetMenu(hwnd_);
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    const SourceFile* source = view_.filesystem ? nullptr : tree_.SelectedSource();
+    const std::vector<PropertySection>& sections = tree_.SelectedSections();
+    const bool levels = std::ranges::any_of(sections, [](const PropertySection& section) { return section.level.has_value(); });
+
+    std::wstring remove = L"&Remove";
+    if (source && project) {
+        remove += L" \"" + MenuText(source->name) + L"\" from the Project";
+    } else if (tree_.ProjectNodeSelected() && project) {
+        remove += L" \"" + MenuText(project->path.filename().wstring()) + L"\" from the Group";
+    }
+    ModifyMenuW(menu, IDM_PROJECT_REMOVE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_REMOVE, (remove + L"\tDel").c_str());
+
+    const HWND focus = GetFocus();
+    wchar_t name[16]{};
+    GetClassNameW(focus, name, ARRAYSIZE(name));
+    const bool typing = _wcsicmp(name, WC_EDITW) == 0;
+    const std::filesystem::path scope = IsChild(file_.Handle(), focus) ? file_.Path() : std::wstring();
+    for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
+                                      {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
+                                      {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
+                                      {IDM_PROJECT_ADD_FILES, project && project->error.empty()},
+                                      {IDM_PROJECT_CLONE, CanCloneSelected()},
+                                      {IDM_PROJECT_REMOVE, CanRemoveSelected()},
+                                      {IDM_PROPERTY_ADD, project && levels},
+                                      {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
+        EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    }
+}
+
+void MainWindow::AddFiles()
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    if (!project || !project->error.empty()) {
+        return;
+    }
+    const std::filesystem::path path = project->path;
+    const std::wstring title = L"Add Files to " + path.filename().wstring();
+    const std::vector<std::filesystem::path> files =
+        AskForFiles(hwnd_, title.c_str(),
+                    {{L"Source files (*.cpp;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib;*.bpi)",
+                      L"*.cpp;*.cc;*.cxx;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib;*.obj;*.asm;*.bpi"},
+                     {L"All files (*.*)", L"*.*"}},
+                    path.parent_path());
+    // The content may be another one after the dialog.
+    project = tree_.SelectedProject();
+    if (files.empty() || !project || !SamePath(project->path, path)) {
+        return;
+    }
+    const bool package = project->package;
+    const bool changed = Edit(path, project->hash, [&](const std::string& text) {
+        if (!package && std::ranges::any_of(files, [](const std::filesystem::path& file) {
+                return EqualNoCase(file.extension().native(), L".bpi");
+            })) {
+            throw xml::Error(L"Only a package lists .bpi files. An application has them in LinkPackageImports.");
+        }
+        return ProjectEdit::AddFiles(text, path, files);
+    }, [&, main = MainSource(*project)] {
+        return EditMainSource(main, [&](const std::string& text) {
+            std::string result = text;
+            for (std::filesystem::path file : files) {
+                std::string form;
+                if (!EqualNoCase(file.extension().native(), L".cpp") && !EqualNoCase(file.extension().native(), L".dfm") &&
+                    !EqualNoCase(file.extension().native(), L".fmx")) {
+                    continue;
+                }
+                if (!ReadSource(file.replace_extension(L".dfm"), form) && !ReadSource(file.replace_extension(L".fmx"), form)) {
+                    continue;
+                }
+                const unit::Form names = unit::ReadForm(form);
+                std::string header;
+                ReadSource(file.replace_extension(L".h"), header);
+                file.replace_extension(L".cpp");
+                std::error_code error;
+                if (!names.name.empty() && std::filesystem::exists(file, error)) {
+                    result = unit::AddUseForm(result, path.parent_path(), file, names.name,
+                                              unit::DesignClass(header, names.className));
+                }
+            }
+            return result;
+        });
+    });
+    if (changed) {
+        ShowEdited(path);
+        SetStatus(L"Added to " + path.filename().wstring() + L": " + files.front().filename().wstring() +
+                  (files.size() > 1 ? std::format(L" and {} more", files.size() - 1) : L""));
+    }
+}
+
+/// Empty if the project has none that can be read.
+std::filesystem::path MainWindow::MainSource(const Project& project) const
+{
+    std::error_code error;
+    for (const SourceFile& file : project.files) {
+        if (file.mainSource && EqualNoCase(std::filesystem::path(file.path).extension().native(), L".cpp") &&
+            std::filesystem::exists(file.path, error)) {
+            return file.path;
+        }
+    }
+    return {};
+}
+
+/// The change to the main source, if it changes at all.
+std::vector<EditedFiles::Edit> MainWindow::EditMainSource(
+    const std::filesystem::path& file, const std::function<std::string(const std::string&)>& change) const
+{
+    if (file.empty()) {
+        return {};
+    }
+    std::string before = edited_.Open(file);
+    std::string after  = change(before);
+    if (after == before) {
+        return {};
+    }
+    return {{file, std::move(before), std::move(after)}};
+}
+
+/// Reads a source file, also one that is not saved yet. Returns false if there is none.
+bool MainWindow::ReadSource(const std::filesystem::path& file, std::string& bytes) const
+{
+    if (const std::string* text = edited_.Text(file)) {
+        bytes = *text;
+        return true;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(file, error)) {
+        return false;
+    }
+    if (const std::wstring problem = ReadFileBytes(file, bytes); !problem.empty()) {
+        throw xml::Error(file.wstring() + L"\n" + problem);
+    }
+    return true;
+}
+
+bool MainWindow::CanCloneSelected() const
+{
+    const SourceFile* source = view_.filesystem || !tree_.SelectedProject() ? nullptr : tree_.SelectedSource();
+    if (!source || source->items.empty() || source->mainSource || source->path.find(L"$(") != std::wstring::npos) {
+        return false;
+    }
+    return EqualNoCase(std::filesystem::path(source->path).extension().native(), L".cpp");
+}
+
+/// Makes a copy of the selected unit with other names, in the same folder and project.
+void MainWindow::CloneUnit()
+{
+    if (!CanCloneSelected()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    const std::filesystem::path source = tree_.SelectedSource()->path;
+    const auto read = [this](const std::filesystem::path& file, std::string& bytes) { return ReadSource(file, bytes); };
+    unit::Unit original;
+    try {
+        original = unit::Read(source, read);
+    } catch (const xml::Error& error) {
+        MessageBoxW(hwnd_, (L"Cannot clone " + source.wstring() + L"\n\n" + error.Message()).c_str(), kTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    std::set<std::wstring> units; // in lower case, as two of the same name share their object file
+    std::set<std::wstring> forms;
+    const auto lower = [](std::wstring text) {
+        CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+        return text;
+    };
+    for (const SourceFile& file : tree_.SelectedProject()->files) {
+        units.insert(lower(std::filesystem::path(file.path).stem().wstring()));
+        for (const PropertySection& section : file.sections) {
+            for (const Property& property : section.properties) {
+                if (property.name == L"Form") {
+                    forms.insert(property.value);
+                }
+            }
+        }
+    }
+    const std::optional<unit::Names> names = AskForClone(hwnd_, original, [&](const unit::Names& wanted) -> std::wstring {
+        if (units.contains(lower(wanted.unit))) {
+            return L"The project already has a unit of this name.";
+        }
+        for (const unit::File& file : original.files) {
+            const std::filesystem::path copy = source.parent_path() / (wanted.unit + file.path.extension().wstring());
+            std::error_code error;
+            if (edited_.Text(copy) || std::filesystem::exists(copy, error)) {
+                return copy.filename().wstring() + L" already exists in this folder.";
+            }
+        }
+        if (!original.form.empty() && forms.contains(FromUtf8(wanted.Form()))) {
+            return L"The project already has a form of this name.";
+        }
+        return {};
+    });
+    // The content may be another one after the dialog.
+    const Project* project = tree_.SelectedProject();
+    const SourceFile* selected = tree_.SelectedSource();
+    if (!names || !project || !selected || !SamePath(project->path, path) || !SamePath(selected->path, source)) {
+        return;
+    }
+
+    const std::filesystem::path copy = source.parent_path() / (names->unit + source.extension().wstring());
+    const std::filesystem::path main = MainSource(*project);
+    const bool changed = Edit(path, project->hash, [&](const std::string& text) {
+        return ProjectEdit::CloneUnit(text, ItemsOf(*selected), original.name, names->unit, FromUtf8(names->Form()));
+    }, [&] {
+        std::vector<EditedFiles::Edit> edits;
+        std::string header;
+        for (unit::File& file : unit::Clone(original, *names)) {
+            if (EqualNoCase(file.path.extension().native(), L".h")) {
+                header = file.bytes;
+            }
+            edits.push_back({file.path, std::nullopt, std::move(file.bytes)});
+        }
+        if (!original.form.empty()) {
+            if (main.empty()) {
+                throw xml::Error(L"The main source of the project, which needs a USEFORM for the form, was not found.");
+            }
+            std::ranges::move(EditMainSource(main, [&](const std::string& text) {
+                return unit::AddUseForm(text, path.parent_path(), copy, names->Form(),
+                                        unit::DesignClass(header, names->className), source);
+            }), std::back_inserter(edits));
+        }
+        return edits;
+    });
+    if (changed) {
+        ShowEdited(path);
+        tree_.SelectNeighbor(copy);
+        SetStatus(L"Cloned " + source.filename().wstring() + L" as " + copy.filename().wstring() +
+                  L". Save (Ctrl+S) creates the files.");
+    }
+}
+
+/// Adds them to the open .groupproj. Returns how many were there already.
+size_t MainWindow::AddToGroup(ProjectGroup more)
+{
+    std::wstring unreadable;
+    std::erase_if(more.projects, [&unreadable](const Project& project) {
+        if (!project.error.empty()) {
+            unreadable += L"\n" + project.path.wstring() + L"\n" + project.error + L"\n";
+        }
+        return !project.error.empty();
+    });
+    if (!unreadable.empty()) {
+        MessageBoxW(hwnd_, (L"These files could not be read and are not added:\n" + unreadable).c_str(), kTitle,
+                    MB_OK | MB_ICONWARNING);
+    }
+    std::vector<std::filesystem::path> paths;
+    std::ranges::transform(more.projects, std::back_inserter(paths), &Project::path);
+    const std::filesystem::path group = tree_.Content().path;
+    const size_t before = tree_.Content().projects.size();
+    if (!paths.empty() && Edit(group, tree_.Content().hash, [&](const std::string& text) {
+            return ProjectEdit::AddProjects(text, group, paths);
+        })) {
+        ShowEdited(group, std::move(more.projects));
+    }
+    return paths.size() - (tree_.Content().projects.size() - before);
+}
+
+bool MainWindow::CanRemoveSelected() const
+{
+    if (view_.filesystem || !tree_.SelectedProject()) {
+        return false;
+    }
+    if (const SourceFile* source = tree_.SelectedSource()) {
+        return !source->items.empty() && !source->mainSource;
+    }
+    return tree_.ProjectNodeSelected() && tree_.Content().kind != ProjectGroup::Kind::Single;
+}
+
+/// The selected file from its project, or the selected project from the group. No file is deleted.
+void MainWindow::RemoveSelected()
+{
+    if (!CanRemoveSelected()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    if (const SourceFile* source = tree_.SelectedSource()) {
+        const std::vector<size_t> items = ItemsOf(*source);
+        const std::wstring name = source->name;
+        const std::filesystem::path file = source->path;
+        const std::filesystem::path main = MainSource(*tree_.SelectedProject());
+        const auto change = [&](const std::string& text) { return ProjectEdit::RemoveElements(text, items); };
+        if (Edit(path, tree_.SelectedProject()->hash, change, [&] {
+                return EditMainSource(main, [&](const std::string& text) {
+                    return unit::RemoveUseForm(text, path.parent_path(), file);
+                });
+            })) {
+            ShowEdited(path);
+            SetStatus(name + L" is no longer in the project (Ctrl+Z undoes it). The file itself is kept.");
+        }
+        return;
+    }
+    if (tree_.Content().kind == ProjectGroup::Kind::File) {
+        const std::filesystem::path group = tree_.Content().path;
+        if (Edit(group, tree_.Content().hash,
+                 [&](const std::string& text) { return ProjectEdit::RemoveProject(text, group, path); })) {
+            ShowEdited(group);
+            SetStatus(path.filename().wstring() +
+                      L" is no longer in the group (Ctrl+Z undoes it). The project itself is kept.");
+        }
+        return;
+    }
+    tree_.Update([&path](ProjectGroup& group) {
+        std::erase_if(group.projects, [&path](const Project& project) { return SamePath(project.path, path); });
+        DescribeGroup(group);
+    });
+    // What a reload reads.
+    open_.files.clear();
+    std::ranges::transform(tree_.Content().projects, std::back_inserter(open_.files), &Project::path);
+    if (open_.files.empty()) {
+        CloseFile();
+        return;
+    }
+    UpdateSummary();
+    SetStatus(summary_);
+    UpdateState();
+}
+
+void MainWindow::AddProperty()
+{
+    std::optional<PropertyFile> owner = SelectedPropertyFile();
+    if (!owner) {
+        return;
+    }
+    std::vector<PropertySection> levels = tree_.SelectedSections();
+    std::erase_if(levels, [](const PropertySection& section) { return !section.level; });
+    if (levels.empty()) {
+        return;
+    }
+
+    // What other levels and projects set is worth suggesting.
+    std::set<std::wstring> names;
+    const auto collect = [&names](const std::vector<PropertySection>& sections) {
+        for (const PropertySection& section : sections) {
+            if (section.level && !section.level->empty()) {
+                std::ranges::transform(section.properties, std::inserter(names, names.end()), &Property::name);
+            }
+        }
+    };
+    const auto collectBelow = [&](const auto& self, const std::vector<BuildConfiguration>& configurations) -> void {
+        for (const BuildConfiguration& configuration : configurations) {
+            collect(configuration.sections);
+            self(self, configuration.children);
+        }
+    };
+    for (const Project& other : tree_.Content().projects) {
+        collect(other.baseSections);
+        collectBelow(collectBelow, other.configurations);
+        ForEachOptionSet(other, [&names](const OptionSet& set) {
+            for (const PropertySection& options : set.options) {
+                std::ranges::transform(options.properties, std::inserter(names, names.end()), &Property::name);
+            }
+        });
+    }
+
+    const std::filesystem::path path = owner->path;
+    const std::optional<NewProperty> property =
+        AskForProperty(hwnd_, tree_.SelectedText(), levels, {names.begin(), names.end()});
+    owner = SelectedPropertyFile(); // the content may be another one after the dialog
+    if (!property || !owner || !SamePath(owner->path, path)) {
+        return;
+    }
+    if (Edit(path, owner->hash, [&property](const std::string& text) {
+            return ProjectEdit::SetProperty(text, property->level, property->name, property->value);
+        })) {
+        ShowEdited(path);
+    }
+    properties_.Select(property->level, property->name);
+}
+
+void MainWindow::RemoveProperty()
+{
+    const std::optional<PropertyFile> owner = SelectedPropertyFile();
+    const Property* property = properties_.Removable();
+    if (!owner || !property) {
+        return;
+    }
+    const std::filesystem::path path = owner->path;
+    const std::wstring name = property->name;
+    if (Edit(path, owner->hash, [position = property->position](const std::string& text) {
+            return ProjectEdit::RemoveElements(text, {position});
+        })) {
+        ShowEdited(path);
+        SetStatus(name + L" is no longer set on this level (Ctrl+Z undoes it)");
+    }
 }

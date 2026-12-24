@@ -3,20 +3,43 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <filesystem>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Project.h"
 
-/// The read-only properties on the right: a list in sections and, below it, the selected value in
-/// full, since a list cell cuts off long ones such as library lists. A click on a value lays a
-/// read-only edit control over the cell, so that parts of it can be selected and copied.
+/// The properties on the right: a list in sections and, below it, the selected value in full, since a
+/// list cell cuts off long ones such as library lists. A click on a value lays an edit control over
+/// the cell. Values with a position in the file can be changed in both places, the others only
+/// be selected and copied.
 class PropertyPanel {
 public:
+    /// The parent gets WM_COMMAND with this code after the user has changed values; TakeEdits() then
+    /// returns them. The panel shows a new value only after the next Show().
+    static constexpr int kEdited = 1;
+
+    struct Edit {
+        std::filesystem::path file;
+        size_t position; ///< See Property::position.
+        std::wstring value;
+    };
+
     bool Create(HWND parent, int listId, int valueId);
     HWND ListHandle() const { return list_; }
 
-    void Show(const std::vector<PropertySection>& sections);
+    /// The file is the project or the option set that the positions belong to; without it nothing can be changed. The
+    /// selection stays if the properties are the same ones.
+    void Show(const std::vector<PropertySection>& sections, const std::filesystem::path& file = {});
+    void Select(const std::wstring& level, const std::wstring& name);
+    /// The selected property if it belongs to a level of the file and can be removed.
+    const Property* Removable() const;
+
+    /// Ends the input of a value as if the focus had left it.
+    void FinishEdit();
+    std::vector<Edit> TakeEdits() { return std::exchange(edits_, {}); }
     void SetFont(HFONT font, UINT dpi);
     /// Takes over the colors of the theme.
     void ApplyTheme();
@@ -37,7 +60,17 @@ private:
     static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
                                      DWORD_PTR self);
 
-    const std::wstring* Value(int item) const;
+    struct Row {
+        size_t section;
+        size_t property;
+    };
+
+    const Row* RowOf(int item) const;
+    const Property* PropertyOf(int item) const;
+    bool Editable(const Property& property) const;
+    bool SameRows(const std::vector<PropertySection>& sections) const;
+    void ShowValue(int item);
+    void Commit(HWND edit, const std::optional<Property>& property);
     int SelectedItem() const;
     void OpenCell(int item);
     void CloseCell();
@@ -48,5 +81,9 @@ private:
     HWND cell_ = nullptr; ///< The edit control over a value, hidden while not in use.
     UINT dpi_ = 0;
     std::vector<PropertySection> sections_;
-    std::vector<std::wstring> values_; ///< An item's lParam is the index.
+    std::vector<Row> rows_; ///< An item's lParam is the index.
+    std::filesystem::path file_;
+    std::optional<Property> cellProperty_;  ///< What the edit control over a value changes.
+    std::optional<Property> valueProperty_; ///< Likewise the one below the list.
+    std::vector<Edit> edits_;
 };

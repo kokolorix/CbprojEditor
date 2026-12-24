@@ -4,6 +4,8 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -14,11 +16,18 @@
 struct Property {
     std::wstring name; ///< As in the file, such as "BCC_OptimizeForSpeed".
     std::wstring value;
+    size_t position = kReadOnly; ///< Of its element in the file, for ProjectEdit.h.
+
+    static constexpr size_t kReadOnly = static_cast<size_t>(-1);
 };
 
 struct PropertySection {
     std::wstring title;
     std::vector<Property> properties;
+    /// The level of the project that the section shows: "Cfg_1_Win64x", or an empty key for the
+    /// project itself. In an option set it is the condition of the group. Properties can be added to it.
+    /// It may be empty as long as there are none.
+    std::optional<std::wstring> level = {};
 };
 
 struct SourceFile {
@@ -26,6 +35,9 @@ struct SourceFile {
     std::wstring path;               ///< Full path, or the raw text if it contains MSBuild macros.
     std::vector<SourceFile> members; ///< A unit's files: source, form and header.
     std::vector<PropertySection> sections;
+    std::vector<size_t> items;       ///< Positions of its elements in the project file; none if it has no own.
+    bool mainSource = false;         ///< The project cannot do without it.
+    bool modified = false;           ///< Differs from the file on the disk.
 };
 
 /// An .optset file, whose options a configuration imports before it sets its own.
@@ -33,8 +45,10 @@ struct OptionSet {
     std::filesystem::path path;
     std::wstring name;                     ///< File name without directory.
     std::wstring error;                    ///< Why the file could not be read; empty if it was.
+    bool modified = false;                 ///< Differs from the file on the disk.
+    size_t hash = 0;                       ///< Of the text it was read from, see TextHash().
     std::vector<PropertySection> options;  ///< As a section with an empty title, or the condition as title.
-    std::vector<PropertySection> sections; ///< What the tree node shows.
+    std::vector<PropertySection> sections; ///< What the tree node shows; only here they can be changed.
 };
 
 struct BuildConfiguration {
@@ -63,6 +77,9 @@ struct Project {
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
     std::vector<OptionSet> baseOptionSets;
     std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
+    bool package = false;                ///< Only a package lists what it requires.
+    size_t hash = 0;                     ///< Of the text it was read from, see TextHash().
+    bool modified = false;               ///< Differs from the file on the disk.
 };
 
 /// What the window shows: a group from a file, a temporary one or a project without a group.
@@ -82,6 +99,8 @@ struct ProjectGroup {
     std::vector<Property> properties; ///< What the file sets.
     std::chrono::duration<double> loadTime{}; ///< For reading all projects, those added later included.
     std::vector<PropertySection> sections; ///< See DescribeGroup().
+    size_t hash = 0;      ///< Of the text it was read from, see TextHash().
+    bool modified = false; ///< Differs from the file on the disk.
 };
 
 /// How far loading a group is, readable from another thread.
@@ -90,8 +109,20 @@ struct LoadProgress {
     std::atomic<size_t> total = 0; ///< 0 until the number of projects is known.
 };
 
+/// Tells whether a position still belongs to a text.
+size_t TextHash(std::string_view text);
+
 /// Reads a .cbproj. Throws xml::Error.
 Project LoadProject(const std::filesystem::path& file);
+/// The text of a file that is not saved yet, or nullptr if there is none.
+using UnsavedText = std::function<const std::string*(const std::filesystem::path& file)>;
+/// Likewise from a text that is not saved yet, and with such option sets.
+Project LoadProject(const std::filesystem::path& file, std::string_view text, const UnsavedText& unsaved = {});
+/// Never throws; the error is in the project.
+Project LoadProjectOrError(const std::filesystem::path& file);
+
+/// The paths of the projects in the text of a .groupproj. Throws xml::Error.
+std::vector<std::filesystem::path> ProjectPaths(const std::filesystem::path& group, std::string_view text);
 
 /// Reads a .groupproj and its projects. A project that cannot be read stays in the group with its
 /// error set. Throws xml::Error if the group itself cannot be read. After a stop request the

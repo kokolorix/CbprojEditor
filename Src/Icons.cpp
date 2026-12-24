@@ -204,6 +204,17 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kGreen, 2.4f, 11.5f, 8.0f, 11.5f, 15.0f);
         Line(g, kGreen, 2.4f, 8.0f, 11.5f, 15.0f, 11.5f);
         break;
+    case Icon::Save: {
+        const PointF outline[]{{2.0f, 2.0f}, {11.5f, 2.0f}, {14.0f, 4.5f}, {14.0f, 14.0f}, {2.0f, 14.0f}};
+        SolidBrush fill(kBlue);
+        SolidBrush light(kWhite);
+        g.FillPolygon(&fill, outline, ARRAYSIZE(outline));
+        g.FillRectangle(&light, 5.0f, 2.0f, 5.5f, 4.0f);
+        g.FillRectangle(&light, 4.0f, 8.5f, 8.0f, 5.5f);
+        Line(g, kBlue, 1.0f, 5.5f, 10.5f, 10.5f, 10.5f);
+        Line(g, kBlue, 1.0f, 5.5f, 12.5f, 10.5f, 12.5f);
+        break;
+    }
     case Icon::Reload: {
         Pen pen(kGreen, 2.0f);
         g.DrawArc(&pen, 3.0f, 3.0f, 10.0f, 10.0f, 0.0f, 290.0f);
