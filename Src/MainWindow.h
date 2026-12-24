@@ -97,6 +97,12 @@ private:
     void OnFileCommand(int code);
     void CommitText();
     void UpdateTree();
+    struct PropertyFile {
+        std::filesystem::path path;
+        size_t hash; ///< See TextHash().
+    };
+    std::optional<PropertyFile> SelectedPropertyFile() const;
+    std::optional<size_t> LoadedHash(const std::filesystem::path& file) const;
     bool AffectsTree(const std::filesystem::path& file) const;
     void ShowFile(const std::filesystem::path& path, bool editable);
     void UpdateTitle();

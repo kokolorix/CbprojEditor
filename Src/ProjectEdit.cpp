@@ -470,7 +470,7 @@ std::string SetProperty(std::string_view text, const std::wstring& level, const 
     const xml::Node* present = nullptr;
     for (const xml::Node& group : root.children) {
         if (group.name != L"PropertyGroup" ||
-            (level.empty() ? !group.Attribute(L"Condition").empty() : SettingsOf(group) != level)) {
+            (group.Attribute(L"Condition") != level && (level.empty() || SettingsOf(group) != level))) {
             continue;
         }
         last = &group;
@@ -487,8 +487,10 @@ std::string SetProperty(std::string_view text, const std::wstring& level, const 
     if (last) {
         return ApplyChecked(text, {xml::Append(text, *last, property)});
     }
-    if (level.empty()) {
-        throw xml::Error(L"The project has no general settings.");
+    if (level.empty()) { // an option set without options
+        const xml::NewElement group{L"PropertyGroup", {}, {}, {std::move(property)}};
+        return ApplyChecked(text, {root.children.empty() ? xml::Append(text, root, group)
+                                                         : xml::InsertBefore(text, root.children.front(), group)});
     }
     return ApplyChecked(text, MakeLevel(text, root, level, std::move(property)));
 }

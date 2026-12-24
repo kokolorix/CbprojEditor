@@ -96,6 +96,9 @@ change. Without a change the file is not written at all.
   below. The value is changed on the level under whose heading it stands.
   Project → Add Property adds one on a chosen level, Remove Property removes the
   selected one, so that the inherited value applies again.
+- **Option sets:** the same goes for the options of an `.optset`, on its own node
+  in the tree. A change is saved in that file and applies to all projects that
+  import it. Among the properties of a configuration its options are only shown.
 - **Files:** Project → Add Files adds files to the selected project, Remove (Del)
   removes the selected one. The file itself is never deleted from the disk. The
   main source of a project cannot be removed.
@@ -122,8 +125,7 @@ change. Without a change the file is not written at all.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
 
-The properties of option sets and the target platforms cannot be edited in the
-list, only in the text.
+The target platforms cannot be edited in the list, only in the text.
 
 Changes are kept in memory until File → Save (Ctrl+S) writes all changed files.
 Until then the title and the files concerned have a `*`, and the middle shows

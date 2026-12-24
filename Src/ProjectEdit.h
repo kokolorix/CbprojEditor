@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-/// Changes to the text of a .cbproj or .groupproj. Each function returns the new text, in which only
+/// Changes to the text of a .cbproj, .groupproj or .optset. Each function returns the new text, in which only
 /// the lines concerned differ, so that the versions of a file can be compared. All of them throw
 /// xml::Error if the change is not possible.
 ///
@@ -17,7 +17,7 @@ std::string SetValue(std::string_view text, size_t position, std::wstring_view v
 
 /// Sets a property on a level, see PropertySection::level: changes it if it is there already,
 /// otherwise adds it at the end. If the project has no settings for the level yet, their groups are
-/// made as C++Builder makes them.
+/// made as C++Builder makes them. In an option set the level is the condition of the group.
 std::string SetProperty(std::string_view text, const std::wstring& level, const std::wstring& name,
                         std::wstring_view value);
 

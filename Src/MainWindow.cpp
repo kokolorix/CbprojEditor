@@ -1251,8 +1251,8 @@ void MainWindow::ShowSelection()
 
 void MainWindow::ShowProjectSelection()
 {
-    const Project* project = tree_.SelectedProject();
-    properties_.Show(tree_.SelectedSections(), project ? project->path : std::filesystem::path());
+    const std::optional<PropertyFile> owner = SelectedPropertyFile();
+    properties_.Show(tree_.SelectedSections(), owner ? owner->path : std::filesystem::path());
     const std::wstring& path = tree_.SelectedFile();
     if (path.empty()) {
         file_.Clear();
@@ -1550,6 +1550,7 @@ void MainWindow::ShowEdited(const std::filesystem::path& file, std::deque<Projec
                 DescribeGroup(group);
             });
         } else {
+            xml::Parse(*text); // an option set would not throw, but have an error
             std::vector<std::pair<size_t, Project>> projects;
             for (size_t i = 0; i < content.projects.size(); ++i) {
                 const Project& present = content.projects[i];
@@ -1646,6 +1647,42 @@ bool MainWindow::AffectsTree(const std::filesystem::path& file) const
            });
 }
 
+/// The file whose properties are shown and can be changed: the selected option set, otherwise the project
+/// of the selected node.
+std::optional<MainWindow::PropertyFile> MainWindow::SelectedPropertyFile() const
+{
+    if (view_.filesystem) {
+        return std::nullopt;
+    }
+    if (const OptionSet* set = tree_.SelectedOptionSet()) {
+        return PropertyFile{set->path, set->hash};
+    }
+    if (const Project* project = tree_.SelectedProject()) {
+        return PropertyFile{project->path, project->hash};
+    }
+    return std::nullopt;
+}
+
+/// The hash of the text from which the project or the option set in the tree was read.
+std::optional<size_t> MainWindow::LoadedHash(const std::filesystem::path& file) const
+{
+    std::optional<size_t> hash;
+    for (const Project& project : tree_.Content().projects) {
+        if (SamePath(project.path, file)) {
+            return project.hash;
+        }
+        if (UsesOptionSet(project, file)) {
+            ForEachOptionSet(project, [&](const OptionSet& set) {
+                if (SamePath(set.path, file)) {
+                    hash = set.hash;
+                }
+            });
+            return hash;
+        }
+    }
+    return hash;
+}
+
 /// Applies the values typed into the properties.
 void MainWindow::FinishEditing()
 {
@@ -1655,15 +1692,13 @@ void MainWindow::FinishEditing()
     std::vector<PropertyPanel::Edit> edits = properties_.TakeEdits();
     for (size_t i = 0; i < edits.size(); ++i) {
         const PropertyPanel::Edit edit = edits[i];
-        const std::deque<Project>& projects = tree_.Content().projects;
-        const auto project = std::ranges::find_if(
-            projects, [&edit](const Project& other) { return SamePath(other.path, edit.file); });
-        if (project == projects.end()) {
+        const std::optional<size_t> hash = LoadedHash(edit.file);
+        if (!hash) {
             continue;
         }
         size_t before = 0;
         size_t after  = 0;
-        const bool changed = Edit(edit.file, project->hash, [&](const std::string& text) {
+        const bool changed = Edit(edit.file, *hash, [&](const std::string& text) {
             std::string result = ProjectEdit::SetValue(text, edit.position, edit.value);
             before = text.size();
             after  = result.size();
@@ -2132,8 +2167,8 @@ void MainWindow::RemoveSelected()
 
 void MainWindow::AddProperty()
 {
-    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
-    if (!project) {
+    std::optional<PropertyFile> owner = SelectedPropertyFile();
+    if (!owner) {
         return;
     }
     std::vector<PropertySection> levels = tree_.SelectedSections();
@@ -2160,16 +2195,21 @@ void MainWindow::AddProperty()
     for (const Project& other : tree_.Content().projects) {
         collect(other.baseSections);
         collectBelow(collectBelow, other.configurations);
+        ForEachOptionSet(other, [&names](const OptionSet& set) {
+            for (const PropertySection& options : set.options) {
+                std::ranges::transform(options.properties, std::inserter(names, names.end()), &Property::name);
+            }
+        });
     }
 
-    const std::filesystem::path path = project->path;
+    const std::filesystem::path path = owner->path;
     const std::optional<NewProperty> property =
         AskForProperty(hwnd_, tree_.SelectedText(), levels, {names.begin(), names.end()});
-    project = tree_.SelectedProject(); // the content may be another one after the dialog
-    if (!property || !project || !SamePath(project->path, path)) {
+    owner = SelectedPropertyFile(); // the content may be another one after the dialog
+    if (!property || !owner || !SamePath(owner->path, path)) {
         return;
     }
-    if (Edit(path, project->hash, [&property](const std::string& text) {
+    if (Edit(path, owner->hash, [&property](const std::string& text) {
             return ProjectEdit::SetProperty(text, property->level, property->name, property->value);
         })) {
         ShowEdited(path);
@@ -2179,14 +2219,14 @@ void MainWindow::AddProperty()
 
 void MainWindow::RemoveProperty()
 {
-    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    const std::optional<PropertyFile> owner = SelectedPropertyFile();
     const Property* property = properties_.Removable();
-    if (!project || !property) {
+    if (!owner || !property) {
         return;
     }
-    const std::filesystem::path path = project->path;
+    const std::filesystem::path path = owner->path;
     const std::wstring name = property->name;
-    if (Edit(path, project->hash, [position = property->position](const std::string& text) {
+    if (Edit(path, owner->hash, [position = property->position](const std::string& text) {
             return ProjectEdit::RemoveElements(text, {position});
         })) {
         ShowEdited(path);

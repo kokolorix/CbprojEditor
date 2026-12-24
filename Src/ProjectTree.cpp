@@ -90,8 +90,9 @@ std::vector<ProjectTree::Node> ProjectTree::MakeOptionSets(const std::vector<Opt
         const std::wstring path = set.path.wstring();
         Node& node = nodes.emplace_back(MakeNode(set.modified ? set.name + kModified : set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
                                                  set.error.empty() ? path : path + L"\r\n" + set.error, &set.sections));
-        node.file     = &set.path.native();
-        node.searched = true;
+        node.file      = &set.path.native();
+        node.searched  = true;
+        node.optionSet = &set;
     }
     return nodes;
 }
@@ -615,6 +616,12 @@ const SourceFile* ProjectTree::SelectedSource() const
         }
     }
     return source;
+}
+
+const OptionSet* ProjectTree::SelectedOptionSet() const
+{
+    const Node* node = Info(TreeView_GetSelection(tree_));
+    return node ? node->optionSet : nullptr;
 }
 
 void ProjectTree::SelectNeighbor(const std::filesystem::path& file)

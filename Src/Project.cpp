@@ -516,21 +516,31 @@ OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include, co
     set.path = file.path;
     set.name = file.name;
     set.sections = file.sections;
+    // The groups by condition. The one without is there even if the file does not have it.
+    std::vector<PropertySection> levels{{L"Options", {}, L""}};
     try {
-        const std::string* text = unsaved ? unsaved(set.path) : nullptr;
-        const xml::Node root    = text ? ParseMsBuildFile(*text) : LoadMsBuildFile(set.path);
-        for (const xml::Node& group : root.children) {
-            if (group.name == L"PropertyGroup" && !group.children.empty()) {
-                set.options.push_back({std::wstring(group.Attribute(L"Condition")), ReadOnly(ReadProperties(group))});
+        const std::string* present = unsaved ? unsaved(set.path) : nullptr;
+        const std::string text     = present ? *present : ReadBytes(set.path);
+        set.hash = TextHash(text);
+        for (const xml::Node& group : ParseMsBuildFile(text).children) {
+            if (group.name != L"PropertyGroup") {
+                continue;
             }
+            const std::wstring condition(group.Attribute(L"Condition"));
+            std::vector<Property> properties = ReadProperties(group);
+            if (!properties.empty()) {
+                set.options.push_back({condition, ReadOnly(properties)});
+            }
+            auto level = std::ranges::find(levels, condition, [](const PropertySection& section) { return *section.level; });
+            if (level == levels.end()) {
+                level = levels.insert(level, {L"Options, if " + condition, {}, condition});
+            }
+            std::ranges::move(properties, std::back_inserter(level->properties));
         }
+        std::ranges::move(levels, std::back_inserter(set.sections));
     } catch (const xml::Error& error) {
         set.error = error.Message();
         set.sections.front().properties.push_back({L"Error", set.error});
-    }
-    for (const PropertySection& options : set.options) {
-        set.sections.push_back({options.title.empty() ? L"Options" : L"Options, if " + options.title,
-                                options.properties});
     }
     return set;
 }

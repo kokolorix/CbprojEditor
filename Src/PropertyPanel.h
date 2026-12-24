@@ -13,7 +13,7 @@
 
 /// The properties on the right: a list in sections and, below it, the selected value in full, since a
 /// list cell cuts off long ones such as library lists. A click on a value lays an edit control over
-/// the cell. Values with a position in the project file can be changed in both places, the others only
+/// the cell. Values with a position in the file can be changed in both places, the others only
 /// be selected and copied.
 class PropertyPanel {
 public:
@@ -30,11 +30,11 @@ public:
     bool Create(HWND parent, int listId, int valueId);
     HWND ListHandle() const { return list_; }
 
-    /// The file is the project that the positions belong to; without it nothing can be changed. The
+    /// The file is the project or the option set that the positions belong to; without it nothing can be changed. The
     /// selection stays if the properties are the same ones.
     void Show(const std::vector<PropertySection>& sections, const std::filesystem::path& file = {});
     void Select(const std::wstring& level, const std::wstring& name);
-    /// The selected property if it belongs to a level of the project and can be removed.
+    /// The selected property if it belongs to a level of the file and can be removed.
     const Property* Removable() const;
 
     /// Ends the input of a value as if the focus had left it.

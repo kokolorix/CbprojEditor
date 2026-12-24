@@ -16,7 +16,7 @@
 struct Property {
     std::wstring name; ///< As in the file, such as "BCC_OptimizeForSpeed".
     std::wstring value;
-    size_t position = kReadOnly; ///< Of its element in the project file, for ProjectEdit.h.
+    size_t position = kReadOnly; ///< Of its element in the file, for ProjectEdit.h.
 
     static constexpr size_t kReadOnly = static_cast<size_t>(-1);
 };
@@ -25,7 +25,8 @@ struct PropertySection {
     std::wstring title;
     std::vector<Property> properties;
     /// The level of the project that the section shows: "Cfg_1_Win64x", or an empty key for the
-    /// project itself. Properties can be added to it. It may be empty as long as there are none.
+    /// project itself. In an option set it is the condition of the group. Properties can be added to it.
+    /// It may be empty as long as there are none.
     std::optional<std::wstring> level = {};
 };
 
@@ -45,8 +46,9 @@ struct OptionSet {
     std::wstring name;                     ///< File name without directory.
     std::wstring error;                    ///< Why the file could not be read; empty if it was.
     bool modified = false;                 ///< Differs from the file on the disk.
+    size_t hash = 0;                       ///< Of the text it was read from, see TextHash().
     std::vector<PropertySection> options;  ///< As a section with an empty title, or the condition as title.
-    std::vector<PropertySection> sections; ///< What the tree node shows.
+    std::vector<PropertySection> sections; ///< What the tree node shows; only here they can be changed.
 };
 
 struct BuildConfiguration {
