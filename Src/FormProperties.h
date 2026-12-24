@@ -36,6 +36,11 @@ struct Target {
     const dfm::Property* Inherited(std::wstring_view property) const;
 };
 
+/// The class of an item in a collection. For an item of an action bar it depends on its CommandStyle.
+///
+/// @param owner  What has the collection; may be nullptr.
+const vcl::Class* ItemClass(const vcl::Class* owner, std::wstring_view collection, const dfm::Owner& item);
+
 /// Without a component if the selection does not exist.
 Target Resolve(const Model& model, const Selection& selection);
 

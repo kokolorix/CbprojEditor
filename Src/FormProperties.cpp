@@ -762,6 +762,42 @@ const dfm::Property* Target::Inherited(std::wstring_view property) const
     return shown || !component ? nullptr : component->Inherited(property);
 }
 
+namespace {
+
+/// The style is that of a new item if there is none.
+const vcl::Class* ActionItemClass(const vcl::Class& type, const std::wstring& style)
+{
+    const vcl::Class* special = vcl::FindClass(L"TActionClientItem:" + (style.empty() ? L"csButton" : style));
+    return special ? special : &type;
+}
+
+/// Another style has other command properties, and C++Builder does not read a form with one that it does not know.
+void DropCommandProperties(const Target& target, const Row& row, const std::wstring& style, std::vector<Assignment>& result)
+{
+    if (!target.own || !target.type || !target.type->Is(L"TActionClientItem") || !EqualNoCase(row.path, L"CommandStyle")) {
+        return;
+    }
+    const vcl::Class& next = *ActionItemClass(*target.type, style);
+    for (const dfm::Property& property : target.own->properties) {
+        if (StartsWith(property.name, L"CommandProperties.") && !vcl::FindPath(next, property.name)) {
+            result.push_back({property.name, std::nullopt});
+        }
+    }
+}
+
+} // namespace
+
+const vcl::Class* ItemClass(const vcl::Class* owner, std::wstring_view collection, const dfm::Owner& item)
+{
+    const vcl::Property* property = owner ? vcl::FindPath(*owner, collection) : nullptr;
+    const vcl::Class* type = property && property->type->type ? property->type->type->item : nullptr;
+    if (type && type->Is(L"TActionClientItem")) {
+        const dfm::Property* style = item.Find(L"CommandStyle");
+        return ActionItemClass(*type, style ? style->value.text : std::wstring());
+    }
+    return type;
+}
+
 Target Resolve(const Model& model, const Selection& selection)
 {
     Target target;
@@ -779,15 +815,11 @@ Target Resolve(const Model& model, const Selection& selection)
         if (!shown || index >= shown->value.items.size()) {
             return {};
         }
-        const auto itemClass = [&collection](const vcl::Class* owner) -> const vcl::Class* {
-            const vcl::Property* property = owner ? vcl::FindPath(*owner, collection) : nullptr;
-            return property && property->type->type ? property->type->type->item : nullptr;
-        };
-        target.type  = itemClass(target.type);
-        target.like  = target.type ? target.type : itemClass(target.like);
+        target.type  = ItemClass(target.type, collection, shown->value.items[index]);
+        target.like  = target.type ? target.type : ItemClass(target.like, collection, shown->value.items[index]);
         target.shown = &shown->value.items[index];
         target.own   = own ? target.shown : nullptr;
-        target.className = target.like ? target.like->name : L"";
+        target.className = target.like ? target.like->name.substr(0, target.like->name.find(L':')) : L"";
     }
     return target;
 }
@@ -939,6 +971,7 @@ std::vector<Assignment> Enter(const Model& model, const Target& target, const Ro
     } else {
         result.push_back({row.path, std::move(made)});
     }
+    DropCommandProperties(target, row, value, result);
     return result;
 }
 
@@ -968,6 +1001,7 @@ std::vector<Assignment> Reset(const Target& target, const Row& row)
     if (!target.shown && IsFromParent(row.path) && target.own && target.own->Find(L"Parent" + row.path)) {
         result.push_back({L"Parent" + row.path, std::nullopt});
     }
+    DropCommandProperties(target, row, {}, result);
     return result;
 }
 

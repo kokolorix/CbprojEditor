@@ -113,7 +113,8 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDBLCLK:
         if (model_ && !tool_ && !Down(VK_SHIFT) && !Down(VK_CONTROL)) {
             Finish(false);
-            owner_->OnViewOpen(*layout_.At(ToForm(point)));
+            const form::ActionBox* item = layout_.ActionAt(ToForm(point));
+            owner_->OnViewOpen(item && item->item.action ? *item->item.action : *layout_.At(ToForm(point)));
         } else {
             OnButtonDown(point);
         }
@@ -121,7 +122,10 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_RBUTTONDOWN:
         SetFocus(hwnd_);
         if (model_) {
-            if (const form::Component* component = layout_.At(ToForm(point)); !IsSelected(*component)) {
+            if (const form::ActionBox* action = layout_.ActionAt(ToForm(point))) {
+                const form::ActionItem item = action->item;
+                owner_->OnViewSelectItem(item);
+            } else if (const form::Component* component = layout_.At(ToForm(point)); !IsSelected(*component)) {
                 owner_->OnViewSelect({component});
             }
         }
@@ -235,6 +239,8 @@ bool FormView::OnKey(WPARAM key)
     if (key == VK_ESCAPE) {
         if (dragging_ || nudging_ || container_) {
             Finish(false);
+        } else if (const form::ActionBox* action = Marked()) {
+            owner_->OnViewSelect({action->bar});
         } else if (First() && First()->parent) {
             owner_->OnViewSelect({First()->parent});
         }
@@ -284,7 +290,9 @@ void FormView::Show(const form::Model& model, bool same)
     clicked_   = nullptr;
     container_ = nullptr;
     places_.clear();
-    model_ = &model;
+    model_   = &model;
+    manager_ = nullptr;
+    marked_.clear();
     selected_.clear();
     problem_.clear();
     if (!same) {
@@ -308,7 +316,9 @@ void FormView::Clear()
     clicked_   = nullptr;
     container_ = nullptr;
     places_.clear();
-    model_ = nullptr;
+    model_   = nullptr;
+    manager_ = nullptr;
+    marked_.clear();
     selected_.clear();
     layout_ = {};
     problem_.clear();
@@ -345,20 +355,60 @@ void FormView::Select(const form::Components& components)
     Finish(false); // what was moved is applied before the model of the component exists
     const form::Component* before = First();
     selected_ = components;
-    bool turned = false;
-    for (const form::Component* page = First(); page && page->parent; page = page->parent) {
-        if (page->parent->Is(L"TCustomTabControl") && layout_.ActivePage(*page->parent) != page && page->Is(L"TTabSheet")) {
-            pages_[form::Model::PathOf(*page->parent)] = page->name;
-            turned = true;
-        }
-    }
-    if (turned) {
+    if (TurnTo(First())) {
         Rebuild();
     }
     if (First() && First() != before) {
         Reveal(*First());
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+bool FormView::TurnTo(const form::Component* component)
+{
+    bool turned = false;
+    for (const form::Component* page = component; page && page->parent; page = page->parent) {
+        if (form::IsPage(*page) && layout_.ActivePage(*page->parent) != page) {
+            pages_[form::Model::PathOf(*page->parent)] = page->name;
+            turned = true;
+        }
+    }
+    return turned;
+}
+
+const form::ActionBox* FormView::Marked() const
+{
+    return manager_ && model_ ? layout_.FindAction(*manager_, marked_) : nullptr;
+}
+
+bool FormView::MarkItem(const form::Component* manager, const std::vector<std::pair<std::wstring, size_t>>& path)
+{
+    const bool same = manager == manager_ && path == marked_;
+    manager_ = path.empty() ? nullptr : manager;
+    marked_  = path;
+    if (manager_ && model_ && !Marked()) { // perhaps on a page behind
+        const form::Component* bar = nullptr;
+        form::ForEach(*model_->root, [&](const form::Component& component) {
+            if (!bar && form::IsActionBar(component)) {
+                const auto items = form::ItemsOf(component);
+                bar = std::ranges::any_of(items, [&](const form::ActionItem& item) {
+                    return item.manager == manager_ && item.path == marked_;
+                }) ? &component : nullptr;
+            }
+        });
+        if (TurnTo(bar)) {
+            Rebuild();
+        }
+    }
+    const form::ActionBox* marked = Marked();
+    if (marked && !same) {
+        RECT rect = painter_.Scaled(marked->bounds);
+        const POINT origin = Origin();
+        OffsetRect(&rect, origin.x, origin.y);
+        Reveal(rect);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    return marked != nullptr;
 }
 
 bool FormView::IsSelected(const form::Component& component) const
@@ -509,9 +559,13 @@ void FormView::Reveal(const form::Component& component)
         return;
     }
     const std::optional<RECT> rect = RectOf(&component);
-    if (!rect) {
-        return;
+    if (rect) {
+        Reveal(*rect);
     }
+}
+
+void FormView::Reveal(const RECT& rect)
+{
     RECT client{};
     GetClientRect(hwnd_, &client);
     const auto way = [this](int from, int to, int size) { // the start, if not all of it has room
@@ -521,8 +575,8 @@ void FormView::Reveal(const form::Component& component)
         }
         return from < space || from + space > size ? from - space : 0;
     };
-    ScrollTo(scroll_.x + way(rect->left, rect->right, client.right),
-             scroll_.y + way(rect->top, rect->bottom, client.bottom));
+    ScrollTo(scroll_.x + way(rect.left, rect.right, client.right),
+             scroll_.y + way(rect.top, rect.bottom, client.bottom));
 }
 
 // --- Drawing ---
@@ -639,6 +693,15 @@ void FormView::PaintHandles(HDC dc)
             FrameRect(dc, &handle, Theme::Brush(active || (i == 0 && selected_.size() > 1) ? color : RGB(0x90, 0x90, 0x90)));
         }
     }
+    if (const form::ActionBox* action = Marked()) {
+        RECT frame = painter_.Scaled(action->bounds);
+        const POINT origin = Origin();
+        OffsetRect(&frame, origin.x, origin.y);
+        for (int i = 0; i < 2; ++i) {
+            FrameRect(dc, &frame, Theme::Brush(RGB(0x00, 0x67, 0xC0)));
+            InflateRect(&frame, -1, -1);
+        }
+    }
     if (container_ && started_) {
         const RECT frame{std::min(start_.x, corner_.x), std::min(start_.y, corner_.y), std::max(start_.x, corner_.x) + 1,
                          std::max(start_.y, corner_.y) + 1};
@@ -661,8 +724,15 @@ int FormView::Possible(const form::Component& component) const
         return kMove;
     }
     const form::Component& parent = *component.parent;
-    if (parent.Is(L"TCustomTabControl") && component.Is(L"TTabSheet")) {
+    // A ribbon places its parts itself, and a group the controls that its items name.
+    if (form::IsPage(component) || component.Is(L"TCustomRibbonGroup") || parent.Is(L"TCustomRibbon") ||
+        std::ranges::any_of(layout_.Actions(), [&component](const form::ActionBox& action) {
+            return action.item.control == &component;
+        })) {
         return 0;
+    }
+    if (component.Is(L"TCustomRibbon")) {
+        return 0; // its height comes from its style
     }
     if (parent.Is(L"TToolBar") || parent.Is(L"TCustomFlowPanel") || parent.Is(L"TCustomGridPanel") ||
         parent.Is(L"TCoolBar") || parent.Is(L"TCustomCategoryPanelGroup")) { // which places its controls itself
@@ -719,14 +789,19 @@ void FormView::OnButtonDown(POINT point)
     }
     const POINT at = ToForm(point);
     const form::Component* component = layout_.At(at);
-    if (component->Is(L"TCustomTabControl")) {
+    if (form::HasPages(*component)) {
         for (const auto& [page, tab] : layout_.Tabs(*component)) {
-            if (PtInRect(&tab, at) && layout_.ActivePage(*component) != page) {
+            if (page && PtInRect(&tab, at) && layout_.ActivePage(*component) != page) {
                 pages_[form::Model::PathOf(*component)] = page->name;
                 Rebuild();
                 break;
             }
         }
+    }
+    if (const form::ActionBox* action = layout_.ActionAt(at); action && !Down(VK_CONTROL) && !Down(VK_SHIFT)) {
+        const form::ActionItem item = action->item; // the view may change while the owner selects it
+        owner_->OnViewSelectItem(item);
+        return;
     }
     if (Down(VK_CONTROL) || !component->parent || !(Possible(*component) & kMove)) { // a frame, unless it is only a click
         if (!Down(VK_SHIFT)) {

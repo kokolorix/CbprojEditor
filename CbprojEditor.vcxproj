@@ -126,6 +126,8 @@
     <ClCompile Include="Hlp\XmlEdit.cpp" />
     <ClCompile Include="Hlp\ZipArchive.cpp" />
     <ClCompile Include="Src\AboutDialog.cpp" />
+    <ClCompile Include="Src\ActionBars.cpp" />
+    <ClCompile Include="Src\RibbonPainter.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
@@ -187,6 +189,7 @@
     <ClInclude Include="Hlp\XmlEdit.h" />
     <ClInclude Include="Hlp\ZipArchive.h" />
     <ClInclude Include="Src\AboutDialog.h" />
+    <ClInclude Include="Src\ActionBars.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />

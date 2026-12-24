@@ -31,6 +31,13 @@ std::wstring ItemText(const dfm::Owner& item, const std::wstring& standard)
             return property->value.text;
         }
     }
+    // What has no text goes by what it is for, such as the item of a ribbon group.
+    for (const wchar_t* name : {L"ActionBar", L"Action", L"CommandProperties.ContainedControl", L"Page"}) {
+        const dfm::Property* property = item.Find(name);
+        if (property && property->value.kind == dfm::Value::Kind::Name) {
+            return property->value.text;
+        }
+    }
     return standard;
 }
 
@@ -377,7 +384,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     }
     ShowStructure();
     if (model_) {
-        view_.Select(Selected());
+        ShowSelection();
     }
     ShowRows();
     SetCursor(previous);
@@ -409,11 +416,18 @@ void FormDesigner::Select(form::Selection selection, std::vector<form::Path> oth
     }
     selection_ = std::move(selection);
     others_    = std::move(others);
-    view_.Select(Selected());
+    ShowSelection();
     SelectNode();
     InvalidateRect(tree_, nullptr, FALSE);
     ShowRows();
     owner_->OnFormStatus();
+}
+
+void FormDesigner::ShowSelection()
+{
+    // What is on a ribbon or a toolbar is marked there, and not the icon of the action manager.
+    const form::Component* component = others_.empty() ? model_->FindPath(selection_.path) : nullptr;
+    view_.Select(view_.MarkItem(component, selection_.items) ? form::Components() : Selected());
 }
 
 void FormDesigner::SelectComponents(const form::Components& components)
@@ -669,6 +683,11 @@ LRESULT FormDesigner::OnTreeDraw(NMTVCUSTOMDRAW& draw) const
 void FormDesigner::OnViewSelect(const form::Components& components)
 {
     SelectComponents(components);
+}
+
+void FormDesigner::OnViewSelectItem(const form::ActionItem& item)
+{
+    Select({form::Model::PathOf(*item.manager), item.path});
 }
 
 void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
@@ -939,6 +958,12 @@ std::wstring FormDesigner::SelectionText() const
         return std::format(L"{} components", others_.size() + 1);
     }
     std::wstring text = component->name;
+    if (!selection_.items.empty()) {
+        for (const auto& [collection, index] : selection_.items) {
+            text += std::format(L".{}[{}]", collection, index);
+        }
+        return text;
+    }
     if (const std::optional<RECT> bounds = view_.BoundsOf(*component)) {
         const bool icon = component->parent && !component->control;
         text += component->parent ? std::format(L"  {}, {}", bounds->left, bounds->top) : L"";

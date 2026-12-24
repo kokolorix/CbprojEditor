@@ -8,6 +8,7 @@
 
 #include "DfmEdit.h"
 #include "FormPainter.h"
+#include "FormProperties.h"
 #include "Project.h"
 #include "TextFile.h"
 
@@ -224,10 +225,8 @@ void ForEachProperty(const vcl::Class* like, const dfm::Owner& owner, const Take
     for (const dfm::Property& property : owner.properties) {
         take(like, property, collection, item);
         if (property.value.kind == Kind::Collection) {
-            const vcl::Property* known = like ? vcl::FindPath(*like, property.name) : nullptr;
-            const vcl::Class* inner = known && known->type->type ? known->type->type->item : nullptr;
             for (const dfm::Item& other : property.value.items) {
-                ForEachProperty(inner, other, take, &property, &other);
+                ForEachProperty(ItemClass(like, property.name, other), other, take, &property, &other);
             }
         }
     }
@@ -243,11 +242,12 @@ void ForEachOwnProperty(const Model& model, const TakeProperty& take)
     });
 }
 
-/// A panel with cells keeps an item for each control in it.
+/// A panel with cells keeps an item for each control in it, and a ribbon a tab for each page.
 bool IsCell(const dfm::Property* collection, const dfm::Property& property)
 {
-    return collection && EqualNoCase(property.name, L"Control") &&
-           (EqualNoCase(collection->name, L"ControlCollection") || EqualNoCase(collection->name, L"Bands"));
+    return collection && ((EqualNoCase(property.name, L"Control") &&
+                           (EqualNoCase(collection->name, L"ControlCollection") || EqualNoCase(collection->name, L"Bands"))) ||
+                          (EqualNoCase(property.name, L"Page") && EqualNoCase(collection->name, L"Tabs")));
 }
 
 /// Without an item, up to the one before it.
@@ -599,7 +599,23 @@ constexpr Belongs kBelongs[]{{L"TTabSheet", L"TPageControl"},
                              {L"TContainedAction", L"TContainedActionList"},
                              {L"TField", L"TDataSet"},
                              {L"TCard", L"TCustomCardPanel"},
-                             {L"TCategoryPanel", L"TCustomCategoryPanelGroup"}};
+                             {L"TCategoryPanel", L"TCustomCategoryPanelGroup"},
+                             {L"TCustomRibbonPage", L"TRibbon"},
+                             {L"TCustomRibbonGroup", L"TRibbonPage"},
+                             {L"TRibbonApplicationMenuBar", L"TRibbon"},
+                             {L"TCustomRibbonQuickAccessToolbar", L"TRibbon"}};
+
+/// The VCL does not read a form with two ribbons.
+void CheckRibbon(const Model& model, const vcl::Class* added)
+{
+    if (added && added->Is(L"TCustomRibbon")) {
+        ForEach(*model.root, [](const Component& component) {
+            if (component.Is(L"TCustomRibbon")) {
+                Refuse(L"The form already has a ribbon, " + component.name + L". There can only be one.");
+            }
+        });
+    }
+}
 
 } // namespace
 
@@ -686,6 +702,9 @@ const Component& HostFor(const Model& model, const Component& wanted, std::wstri
         }
         for (const Component* at = &wanted; at; at = at->parent) {
             if (at->Is(rule.parent) || (rule.other && at->Is(rule.other))) {
+                if (like->Is(L"TCustomRibbonPage")) {
+                    Refuse(L"A page of a ribbon also needs a tab. Add it in C++Builder.");
+                }
                 return checked(*at);
             }
         }
@@ -713,6 +732,12 @@ const Component& HostFor(const Model& model, const Component& wanted, std::wstri
             Refuse(L"A " + host->className + L" keeps more about each of its controls than CbprojEditor knows. Add it in C++Builder.");
         }
     }
+    if (like && (like->Is(L"TRibbonSpinEdit") || like->Is(L"TCustomRibbonComboBox"))) {
+        Refuse(L"A " + std::wstring(className) + L" has to belong to an item of a ribbon group. Add it in C++Builder, with the editor of the action manager.");
+    }
+    if (host->Is(L"TCustomRibbon") || host->Is(L"TCustomRibbonPage") || host->Is(L"TCustomActionBar")) {
+        Refuse(L"What is on " + host->name + L" comes from an action manager. Add it in C++Builder, with the editor of the manager.");
+    }
     CheckCells(*host);
     return *host;
 }
@@ -725,6 +750,7 @@ Changed Create(const Model& model, std::wstring_view className, const Component&
     if (!creation || !type) {
         Refuse(L"The class " + std::wstring(className) + L" is unknown.");
     }
+    CheckRibbon(model, type);
     const std::string lineEnd = LineEndOf(model.document->file.text);
     const std::wstring name = NewName(creation->className, taken);
     std::string text = "object " + ToUtf8(name) + ": " + ToUtf8(creation->className) + lineEnd;
@@ -797,6 +823,9 @@ Changed Create(const Model& model, std::wstring_view className, const Component&
     changed.selection.push_back(std::move(path));
     changed.added.push_back({ToUtf8(creation->className), ToUtf8(name)});
     changed.units.push_back(creation->unit);
+    if (type->Is(L"TCustomRibbon")) {
+        changed.units.push_back("Vcl.RibbonLunaStyleActnCtrls"); // the one that StyleName asks for
+    }
     return changed;
 }
 
@@ -822,6 +851,13 @@ Changed Delete(const Model& model, const Components& components)
         };
         collect(*component, collect);
     }
+    // The VCL fails when it reads a ribbon that has lost the manager of its actions.
+    ForEach(*model.root, [&](const Component& component) {
+        const std::wstring manager = component.Is(L"TCustomRibbon") ? component.Name(L"ActionManager") : std::wstring();
+        if (names.contains(manager) && !names.contains(component.name)) {
+            Refuse(manager + L" has all that is on " + component.name + L". Delete the ribbon first, or both together.");
+        }
+    });
     Splices splices;
     Remove(model, outermost, splices);
     RemoveReferences(model, names, false, splices);
@@ -981,6 +1017,7 @@ Changed Paste(const Model& model, const std::wstring& clipboard, const Component
         const vcl::Class* like = frame ? vcl::FindClass(L"TFrame") : ClassOf(model, object->className);
         const bool control = like ? like->Is(L"TControl") : object->Find(L"Width") && object->Find(L"Height");
         const Component& host = HostFor(model, wanted, frame ? L"TFrame" : object->className, control);
+        CheckRibbon(model, ClassOf(model, object->className));
         std::string single = Reindent(std::string_view(adapted).substr(object->span.begin, object->span.end - object->span.begin),
                                       IndentOf(adapted, object->span.begin), {}, lineEnd);
         single = WithoutIndex(std::move(single));
@@ -1066,6 +1103,9 @@ Changed Move(const Model& model, const Components& components, const Component& 
             if (at == component) {
                 Refuse(component->name + L" cannot be moved into itself.");
             }
+        }
+        if (component->control && component->parent->Is(L"TCustomActionBar")) {
+            Refuse(component->name + L" belongs to an item of " + component->parent->name + L" and stays there.");
         }
         const Component& host = HostFor(model, wanted, IsFrame(*component) ? L"TFrame" : component->className, component->control);
         if (!component->control && &host == model.root.get()) {

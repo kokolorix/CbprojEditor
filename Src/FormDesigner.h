@@ -114,6 +114,7 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void OnViewSelect(const form::Components& components) override;
+    void OnViewSelectItem(const form::ActionItem& item) override;
     void OnViewPlace(const std::vector<FormView::Place>& places) override;
     void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) override;
     void OnViewToolCancelled() override { ReleaseTool(); }
@@ -167,6 +168,8 @@ private:
 
     void ShowMenu(POINT point, bool property);
     void Select(form::Selection selection, std::vector<form::Path> others = {});
+    /// Marks the selection in the form.
+    void ShowSelection();
     void SelectComponents(const form::Components& components);
     /// What is selected, the first one in front.
     form::Components Selected() const;

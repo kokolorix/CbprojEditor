@@ -27,6 +27,8 @@ public:
     public:
         /// The first one is what the others follow, for example in the status bar.
         virtual void OnViewSelect(const form::Components& components) = 0;
+        /// Something on a ribbon or a toolbar, which an item of an action manager stands for.
+        virtual void OnViewSelectItem(const form::ActionItem& item) = 0;
         virtual void OnViewPlace(const std::vector<Place>& places) = 0;
         /// A component of the palette goes here, see SetTool().
         ///
@@ -66,6 +68,8 @@ public:
     void Clear();
     /// Shows the page that the first one is on.
     void Select(const form::Components& components);
+    /// Marks an item on a bar and shows its page. Returns false if there is none, and nothing is marked then.
+    bool MarkItem(const form::Component* manager, const std::vector<std::pair<std::wstring, size_t>>& path);
     void SetEditable(bool editable) { editable_ = editable; }
     /// The mouse now shows where a new component goes, until SetTool(false).
     void SetTool(bool active);
@@ -97,7 +101,11 @@ private:
     void Scroll(int bar, int request);
     void ScrollTo(int x, int y);
     void Reveal(const form::Component& component);
+    void Reveal(const RECT& rect);
+    const form::ActionBox* Marked() const;
     void Redraw();
+    /// Turns to the pages that the component is on. Returns whether they were behind.
+    bool TurnTo(const form::Component* component);
     void Paint(HDC dc);
     void PaintHandles(HDC dc);
 
@@ -139,6 +147,8 @@ private:
     form::Pages pages_;
     form::Layout layout_;
     form::Components selected_;
+    const form::Component* manager_ = nullptr; ///< Of the marked item.
+    std::vector<std::pair<std::wstring, size_t>> marked_;
     bool editable_ = true;
     bool tool_ = false;
     int zoom_ = 100;

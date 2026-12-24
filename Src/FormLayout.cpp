@@ -53,6 +53,9 @@ RECT StoredBounds(const Component& component)
     rect.top    = static_cast<LONG>(component.Integer(L"Top", 0));
     rect.right  = rect.left + static_cast<LONG>(component.Integer(L"Width", standard.cx));
     rect.bottom = rect.top + static_cast<LONG>(component.Integer(L"Height", standard.cy));
+    if (component.Is(L"TCustomRibbon")) { // the VCL does not make it higher, whatever is stored
+        rect.bottom = std::min<LONG>(rect.bottom, rect.top + kRibbonHeight);
+    }
     return rect;
 }
 
@@ -66,11 +69,6 @@ RECT MarginsOf(const Component& component)
             static_cast<LONG>(component.Integer(L"Margins.Bottom", 3))};
 }
 
-bool IsPage(const Component& component)
-{
-    return component.Is(L"TTabSheet") && component.parent && component.parent->Is(L"TCustomTabControl");
-}
-
 /// The child that is there although its parent is not a control: only those directly on a form or a frame.
 bool ShowsIcon(const Component& component)
 {
@@ -80,6 +78,17 @@ bool ShowsIcon(const Component& component)
 }
 
 } // namespace
+
+bool HasPages(const Component& component)
+{
+    return component.Is(L"TCustomTabControl") || component.Is(L"TCustomRibbon");
+}
+
+bool IsPage(const Component& component)
+{
+    return (component.Is(L"TTabSheet") && component.parent && component.parent->Is(L"TCustomTabControl")) ||
+           IsRibbonPage(component);
+}
 
 std::wstring AlignOf(const Component& component)
 {
@@ -191,10 +200,38 @@ const Component* Layout::At(POINT point) const
     return boxes_.empty() ? nullptr : boxes_.front().component;
 }
 
+const ActionBox* Layout::ActionAt(POINT point) const
+{
+    const Component* at = At(point);
+    const auto it = std::ranges::find_if(actions_, [&](const ActionBox& action) {
+        return action.bar == at && PtInRect(&action.visible, point);
+    });
+    return it != actions_.end() ? &*it : nullptr;
+}
+
+const ActionBox* Layout::FindAction(const Component& manager, const std::vector<std::pair<std::wstring, size_t>>& path) const
+{
+    const auto it = std::ranges::find_if(actions_, [&](const ActionBox& action) {
+        return action.item.manager == &manager && action.item.path == path;
+    });
+    return it != actions_.end() ? &*it : nullptr;
+}
+
 const Component* Layout::ActivePage(const Component& control) const
 {
     const auto chosen = pages_ ? pages_->find(Model::PathOf(control)) : Pages::const_iterator();
-    const std::wstring name = pages_ && chosen != pages_->end() ? chosen->second : control.Name(L"ActivePage");
+    std::wstring name = pages_ && chosen != pages_->end() ? chosen->second : control.Name(L"ActivePage");
+    if (name.empty() && control.Is(L"TCustomRibbon")) {
+        const std::vector<RibbonTab> tabs = TabsOf(control);
+        const long long active = control.Integer(L"TabIndex", 0);
+        if (active >= 0 && active < std::ssize(tabs) && tabs[static_cast<size_t>(active)].page) {
+            return tabs[static_cast<size_t>(active)].page;
+        }
+        const auto shown = std::ranges::find_if(tabs, [](const RibbonTab& tab) { return tab.page != nullptr; });
+        if (shown != tabs.end()) {
+            return shown->page;
+        }
+    }
     const Component* first = nullptr;
     for (const auto& page : control.children) {
         if (!IsPage(*page)) {
@@ -213,6 +250,18 @@ std::vector<std::pair<const Component*, RECT>> Layout::Tabs(const Component& con
     std::vector<std::pair<const Component*, RECT>> tabs;
     const Box* box = Find(&control);
     if (!box || !measure_) {
+        return tabs;
+    }
+    if (control.Is(L"TCustomRibbon")) {
+        if (control.Boolean(L"HideTabs", false)) {
+            return tabs;
+        }
+        LONG x = box->bounds.left + kRibbonFirstTab;
+        for (const RibbonTab& tab : TabsOf(control)) {
+            const LONG width = measure_(control, tab.caption).cx;
+            tabs.emplace_back(tab.page, RECT{x, box->bounds.top + 28, x + width + 18, box->bounds.top + kRibbonHeader});
+            x += width + 23;
+        }
         return tabs;
     }
     const bool below = EqualNoCase(control.Name(L"TabPosition"), L"tpBottom");
@@ -314,6 +363,46 @@ void Layout::PlaceToolButtons(const Component& toolbar, const RECT& client,
     }
 }
 
+/// A ribbon has its bars in the title, and a page its groups side by side.
+void Layout::PlaceInRibbon(const Component& parent, const RECT& client, std::map<const Component*, RECT>& places)
+{
+    if (parent.Is(L"TCustomRibbon")) {
+        for (const auto& child : parent.children) {
+            if (child->Is(L"TRibbonApplicationMenuBar")) {
+                places[child.get()] = {client.left, client.top, client.left + 44, client.top + 44};
+            } else if (child->Is(L"TCustomRibbonQuickAccessToolbar")) {
+                const int width = WidthOf(*child, PlaceItems(*child, 0, measure_));
+                places[child.get()] = {client.left + 49, client.top + 1, client.left + 49 + width, client.top + 25};
+            }
+        }
+        return;
+    }
+    LONG x = client.left + 4;
+    for (const Component* group : GroupsOf(parent)) {
+        const int width = WidthOf(*group, PlaceItems(*group, 0, measure_));
+        places[group] = {x, client.top + kRibbonGroupTop, x + width, client.bottom - 4};
+        x += width + 2;
+    }
+}
+
+void Layout::PlaceActions(const Component& bar, const RECT& client, const RECT& visible, std::map<const Component*, RECT>& places)
+{
+    for (PlacedItem& placed : PlaceItems(bar, Width(client), measure_)) {
+        ActionBox box{std::move(placed.item), &bar, placed.bounds, {}};
+        OffsetRect(&box.bounds, client.left, client.top);
+        IntersectRect(&box.visible, &box.bounds, &visible);
+        if (const Component* control = box.item.control; control && control->parent == &bar) {
+            const int height = Height(StoredBounds(*control));
+            const int label  = box.item.labelWidth >= 0 ? box.item.labelWidth
+                               : measure_              ? static_cast<int>(measure_(bar, box.item.caption).cx) + 15
+                                                       : 0;
+            const LONG left = std::min(box.bounds.right, box.bounds.left + label);
+            places[control] = {left, box.bounds.top, box.bounds.right, box.bounds.top + height};
+        }
+        actions_.push_back(std::move(box));
+    }
+}
+
 /// Places the children as TWinControl.AlignControls does: top, bottom, left, right, then the rest.
 void Layout::Place(const Component& parent, const RECT& client, const RECT& visible)
 {
@@ -397,6 +486,11 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
             }
         }
     }
+    if (parent.Is(L"TCustomRibbon") || IsRibbonPage(parent)) {
+        PlaceInRibbon(parent, client, places);
+    } else if (IsActionBar(parent)) {
+        PlaceActions(parent, client, visible, places);
+    }
 
     const auto add = [&](const Component& child, const RECT& bounds, bool icon) {
         Box box{&child, bounds, icon ? bounds : ClientOf(child, bounds), {}, icon};
@@ -418,7 +512,11 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
             }
         }
     }
-    if (parent.Is(L"TCustomTabControl")) {
+    if (parent.Is(L"TCustomRibbon")) {
+        if (const Component* page = ActivePage(parent)) {
+            add(*page, {client.left, client.top + kRibbonHeader, client.right - 1, std::max(client.bottom, client.top + kRibbonHeader)}, false);
+        }
+    } else if (parent.Is(L"TCustomTabControl")) {
         if (const Component* page = ActivePage(parent)) {
             const bool below = EqualNoCase(parent.Name(L"TabPosition"), L"tpBottom");
             const int tabs   = (measure_ ? static_cast<int>(measure_(parent, L"X").cy) : 13) + 11;

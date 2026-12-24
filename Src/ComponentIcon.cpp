@@ -75,7 +75,7 @@ void DrawComponentIcon(Gdiplus::Graphics& g, const vcl::Class* type, bool dark)
     } else if (is({L"TCustomButton", L"TSpeedButton", L"TToolButton"})) {
         frame(4, 9, 20, 10);
         g.DrawLine(&accent, 9.F, 14.F, 19.F, 14.F);
-    } else if (is({L"TCustomLabel", L"TCustomStaticText", L"TCustomLinkLabel"})) { // an A
+    } else if (is({L"TCustomLabel", L"TSkLabel", L"TCustomStaticText", L"TCustomLinkLabel"})) { // an A
         const PointF points[]{{8, 21}, {14, 7}, {20, 21}};
         g.DrawLines(&accent, points, 3);
         g.DrawLine(&accent, 10.F, 16.F, 18.F, 16.F);
@@ -133,7 +133,7 @@ void DrawComponentIcon(Gdiplus::Graphics& g, const vcl::Class* type, bool dark)
         down(14, 19);
         const PointF points[]{{11, 10.5F}, {17, 10.5F}, {14, 7}};
         g.FillPolygon(&fill, points, 3);
-    } else if (is({L"TImage", L"TDBImage", L"TCustomImage", L"TVirtualImage"})) {
+    } else if (is({L"TImage", L"TDBImage", L"TCustomImage", L"TVirtualImage", L"TSkSvg", L"TSkAnimatedImage"})) {
         frame(5, 6, 18, 16);
         g.FillEllipse(&yellow, 16.F, 8.F, 4.F, 4.F);
         const PointF points[]{{6, 21}, {11, 13}, {15, 18}, {17, 16}, {22, 21}};
@@ -145,7 +145,7 @@ void DrawComponentIcon(Gdiplus::Graphics& g, const vcl::Class* type, bool dark)
         g.DrawLine(&line, 14.F, 5.F, 14.F, 23.F);
         g.DrawLine(&accent, 9.F, 14.F, 5.F, 14.F);
         g.DrawLine(&accent, 19.F, 14.F, 23.F, 14.F);
-    } else if (is({L"TPaintBox"})) {
+    } else if (is({L"TPaintBox", L"TSkPaintBox", L"TSkAnimatedPaintBox"})) {
         frame(5, 6, 18, 16);
         const PointF points[]{{8, 18}, {11, 10}, {15, 17}, {20, 9}};
         g.DrawCurve(&accent, points, 4);

@@ -424,6 +424,11 @@ void FormDesigner::MoveInto(const form::Component& wanted)
 void FormDesigner::OnViewCommand(FormView::Command command)
 {
     using enum FormView::Command;
+    if (model_ && !selection_.items.empty()) { // and not what the item belongs to
+        owner_->OnFormMessage(L"An item of a collection can only be changed here. View the form as text to delete, copy or add one.");
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
     if (command == Rename) {
         StartRename();
         return;
