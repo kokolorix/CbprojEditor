@@ -312,7 +312,13 @@ void FileView::SetFile(const std::wstring& path, TextFile file, std::string byte
     ShowWindow(message_, failed ? SW_SHOWNA : SW_HIDE);
     ShowWindow(editor_, failed ? SW_HIDE : SW_SHOWNA);
     ShowWindow(miniMap_.Handle(), !failed && miniMapVisible_ ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(hwnd_, SW_SHOWNA);
+    ShowWindow(hwnd_, hidden_ ? SW_HIDE : SW_SHOWNA);
+}
+
+void FileView::SetHidden(bool hidden)
+{
+    hidden_ = hidden;
+    ShowWindow(hwnd_, hidden || !Visible() ? SW_HIDE : SW_SHOWNA);
 }
 
 /// Moves the text of the file into the control.

@@ -1,0 +1,790 @@
+#include "FormView.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+#include <climits>
+#include <cstdlib>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "Project.h"
+#include "Theme.h"
+
+namespace {
+
+constexpr wchar_t kClassName[] = L"CbprojEditorFormView";
+constexpr int kMargin = 16; // at 96 DPI, around the form
+constexpr int kHandle = 7;  // at 96 DPI
+constexpr int kGrid   = 8;  // in the pixels of the form, as in C++Builder
+constexpr int kZooms[]{25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400};
+
+int Snap(int value)
+{
+    return static_cast<int>(std::floor(value / static_cast<double>(kGrid) + 0.5)) * kGrid;
+}
+
+bool Down(int key)
+{
+    return GetKeyState(key) < 0;
+}
+
+} // namespace
+
+bool FormView::Register(HINSTANCE instance)
+{
+    WNDCLASSEXW wc{};
+    wc.cbSize        = sizeof(wc);
+    wc.style         = CS_DBLCLKS;
+    wc.lpfnWndProc   = WndProc;
+    wc.hInstance     = instance;
+    wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = kClassName;
+    return RegisterClassExW(&wc) != 0;
+}
+
+bool FormView::Create(HWND parent, int id, Owner& owner)
+{
+    owner_ = &owner;
+    return CreateWindowExW(0, kClassName, nullptr, WS_CHILD | WS_TABSTOP | WS_HSCROLL | WS_VSCROLL, 0, 0, 0, 0, parent,
+                           reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr),
+                           this) != nullptr;
+}
+
+LRESULT CALLBACK FormView::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_NCCREATE) {
+        auto* self = static_cast<FormView*>(reinterpret_cast<const CREATESTRUCTW*>(lParam)->lpCreateParams);
+        self->hwnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<FormView*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    return self ? self->HandleMessage(msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    switch (msg) {
+    case WM_SIZE:
+        UpdateScrollBars();
+        Redraw();
+        return 0;
+    case WM_ERASEBKGND:
+        return TRUE;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(hwnd_, &ps);
+        Paint(dc);
+        EndPaint(hwnd_, &ps);
+        return 0;
+    }
+    case WM_GETDLGCODE: { // IsDialogMessageW would take Escape and Enter
+        const auto* message = reinterpret_cast<const MSG*>(lParam);
+        const bool wanted = message && (message->wParam == VK_ESCAPE || message->wParam == VK_RETURN);
+        return DLGC_WANTARROWS | DLGC_WANTCHARS | (wanted ? DLGC_WANTMESSAGE : 0);
+    }
+    case WM_SETFOCUS:
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return 0;
+    case WM_KILLFOCUS:
+        Finish(nudging_);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return 0;
+    case WM_KEYDOWN:
+        if (OnKey(wParam)) {
+            return 0;
+        }
+        break;
+    case WM_KEYUP:
+        if (nudging_ && (wParam == VK_CONTROL || wParam == VK_SHIFT ||
+                         !(Down(VK_LEFT) || Down(VK_RIGHT) || Down(VK_UP) || Down(VK_DOWN)))) {
+            Finish(true);
+        }
+        break;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+        SetFocus(hwnd_);
+        OnButtonDown(point);
+        return 0;
+    case WM_RBUTTONDOWN:
+        SetFocus(hwnd_);
+        if (model_) {
+            owner_->OnViewSelect(*layout_.At(ToForm(point)));
+        }
+        return 0;
+    case WM_CONTEXTMENU: {
+        POINT at = point;
+        if (at.x == -1 && at.y == -1) { // opened with the keyboard
+            const std::optional<RECT> rect = SelectedRect();
+            at = rect ? POINT{rect->left, rect->bottom} : POINT{};
+            ClientToScreen(hwnd_, &at);
+        }
+        if (model_) {
+            owner_->OnViewMenu(at);
+        }
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+        if (dragging_) {
+            OnMouseMove(point);
+        }
+        return 0;
+    case WM_LBUTTONUP:
+        if (dragging_) {
+            Finish(true);
+        }
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (dragging_) {
+            Finish(false);
+        }
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lParam) == HTCLIENT && !dragging_) {
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            ScreenToClient(hwnd_, &cursor);
+            const int edges = HandleAt(cursor);
+            const wchar_t* name = edges == (kLeft | kTop) || edges == (kRight | kBottom)   ? IDC_SIZENWSE
+                                  : edges == (kRight | kTop) || edges == (kLeft | kBottom) ? IDC_SIZENESW
+                                  : edges & (kLeft | kRight)                               ? IDC_SIZEWE
+                                  : edges & (kTop | kBottom)                               ? IDC_SIZENS
+                                                                                           : IDC_ARROW;
+            SetCursor(LoadCursorW(nullptr, name));
+            return TRUE;
+        }
+        break;
+    case WM_HSCROLL:
+        Scroll(SB_HORZ, LOWORD(wParam));
+        return 0;
+    case WM_VSCROLL:
+        Scroll(SB_VERT, LOWORD(wParam));
+        return 0;
+    case WM_MOUSEHWHEEL:
+        ScrollTo(scroll_.x + MulDiv(GET_WHEEL_DELTA_WPARAM(wParam), Scale(60), WHEEL_DELTA), scroll_.y);
+        return 0;
+    case WM_MOUSEWHEEL: {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        if (!(GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL)) {
+            const int way = MulDiv(-delta, Scale(60), WHEEL_DELTA);
+            const bool across = GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT;
+            ScrollTo(scroll_.x + (across ? way : 0), scroll_.y + (across ? 0 : way));
+            return 0;
+        }
+        wheel_ += delta;
+        for (; std::abs(wheel_) >= WHEEL_DELTA; wheel_ -= wheel_ > 0 ? WHEEL_DELTA : -WHEEL_DELTA) {
+            const auto larger = std::ranges::upper_bound(kZooms, zoom_);
+            const auto same   = std::ranges::lower_bound(kZooms, zoom_);
+            if (wheel_ > 0 && larger != std::end(kZooms)) {
+                SetZoom(*larger);
+            } else if (wheel_ < 0 && same != std::begin(kZooms)) {
+                SetZoom(*std::prev(same));
+            }
+        }
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (picture_) {
+            DeleteObject(std::exchange(picture_, nullptr));
+        }
+        break;
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd_, msg, wParam, lParam);
+}
+
+bool FormView::OnKey(WPARAM key)
+{
+    const bool control = Down(VK_CONTROL);
+    const bool shift   = Down(VK_SHIFT);
+    if (control && (key == VK_ADD || key == VK_OEM_PLUS || key == VK_SUBTRACT || key == VK_OEM_MINUS)) {
+        const bool in = key == VK_ADD || key == VK_OEM_PLUS;
+        const auto larger = std::ranges::upper_bound(kZooms, zoom_);
+        const auto same   = std::ranges::lower_bound(kZooms, zoom_);
+        SetZoom(in ? (larger != std::end(kZooms) ? *larger : zoom_) : same != std::begin(kZooms) ? *std::prev(same) : zoom_);
+        return true;
+    }
+    if (control && (key == '0' || key == VK_NUMPAD0)) {
+        SetZoom(100);
+        return true;
+    }
+    if (!model_) {
+        return false;
+    }
+    if (key == VK_ESCAPE) {
+        if (dragging_ || nudging_) {
+            Finish(false);
+        } else if (selected_ && selected_->parent) {
+            owner_->OnViewSelect(*selected_->parent);
+        }
+        return true;
+    }
+    if (key == VK_RETURN || key == VK_F11) {
+        owner_->OnViewEnter();
+        return true;
+    }
+    const int dx = key == VK_LEFT ? -1 : key == VK_RIGHT ? 1 : 0;
+    const int dy = key == VK_UP ? -1 : key == VK_DOWN ? 1 : 0;
+    if ((dx == 0 && dy == 0) || dragging_) {
+        return false;
+    }
+    if (control || shift) { // as in C++Builder
+        Nudge(dx, dy, !control, control && shift ? kGrid : 1);
+    } else {
+        SelectNeighbor(dx, dy);
+    }
+    return true;
+}
+
+// --- Content ---
+
+void FormView::Show(const form::Model& model, bool same)
+{
+    dragging_ = 0;
+    nudging_  = false;
+    moved_.reset();
+    model_    = &model;
+    selected_ = nullptr;
+    problem_.clear();
+    if (!same) {
+        pages_.clear();
+        scroll_ = {};
+    }
+    painter_.Reset();
+    Rebuild();
+}
+
+void FormView::ShowProblem(const std::wstring& problem)
+{
+    Clear();
+    problem_ = problem;
+}
+
+void FormView::Clear()
+{
+    dragging_ = 0;
+    nudging_  = false;
+    moved_.reset();
+    model_    = nullptr;
+    selected_ = nullptr;
+    layout_   = {};
+    problem_.clear();
+    painter_.Reset();
+    UpdateScrollBars();
+    Redraw();
+}
+
+void FormView::Rebuild()
+{
+    if (!model_) {
+        return;
+    }
+    const long long pixels = model_->root->Integer(L"PixelsPerInch", USER_DEFAULT_SCREEN_DPI);
+    painter_.SetScale(static_cast<double>(dpi_) / static_cast<double>(std::clamp(pixels, 48LL, 960LL)) * zoom_ / 100);
+    std::optional<std::pair<const form::Component*, RECT>> moved;
+    if (moved_ && selected_) {
+        moved.emplace(selected_, *moved_);
+    }
+    layout_ = form::Layout(*model_, pages_, [this](const form::Component& component, const std::wstring& text) {
+        return painter_.Measure(component, text);
+    }, moved);
+    UpdateScrollBars();
+    Redraw();
+}
+
+void FormView::Select(const form::Component* component)
+{
+    if (component == selected_) {
+        return;
+    }
+    Finish(false); // what was moved is applied before the model of the component exists
+    selected_ = component;
+    bool turned = false;
+    for (const form::Component* page = component; page && page->parent; page = page->parent) {
+        if (page->parent->Is(L"TCustomTabControl") && layout_.ActivePage(*page->parent) != page && page->Is(L"TTabSheet")) {
+            pages_[form::Model::PathOf(*page->parent)] = page->name;
+            turned = true;
+        }
+    }
+    if (turned) {
+        Rebuild();
+    }
+    if (component) {
+        Reveal(*component);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+std::optional<RECT> FormView::BoundsOf(const form::Component& component) const
+{
+    const form::Box* box = model_ ? layout_.Find(&component) : nullptr;
+    if (!box) {
+        return std::nullopt;
+    }
+    if (!component.parent) {
+        return RECT{0, 0, layout_.Client().cx, layout_.Client().cy};
+    }
+    return layout_.InParent(component);
+}
+
+// --- Size and place of the view ---
+
+void FormView::SetFont(HFONT font, UINT dpi)
+{
+    font_ = font;
+    dpi_  = dpi;
+    Rebuild();
+}
+
+void FormView::ApplyTheme()
+{
+    Theme::ApplyToControl(hwnd_);
+    Redraw();
+}
+
+void FormView::Move(const RECT& area)
+{
+    MoveWindow(hwnd_, area.left, area.top, std::max(0L, area.right - area.left), std::max(0L, area.bottom - area.top),
+               TRUE);
+}
+
+void FormView::SetZoom(int percent)
+{
+    percent = std::clamp(percent, kMinZoom, kMaxZoom);
+    if (percent == zoom_) {
+        return;
+    }
+    // What is in the middle stays there.
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const POINT middle{client.right / 2, client.bottom / 2};
+    const POINT place = model_ ? ToForm(middle) : POINT{};
+    zoom_ = percent;
+    Rebuild();
+    if (model_) {
+        const POINT origin = Origin();
+        ScrollTo(scroll_.x + origin.x + painter_.Scaled(place.x) - middle.x,
+                 scroll_.y + origin.y + painter_.Scaled(place.y) - middle.y);
+    }
+    owner_->OnViewStatus();
+}
+
+SIZE FormView::ContentSize() const
+{
+    if (!model_) {
+        return {};
+    }
+    const RECT frame = painter_.FrameSize(*model_, layout_);
+    return {painter_.Scaled(layout_.Client().cx) + frame.left + frame.right + 2 * Scale(kMargin),
+            painter_.Scaled(layout_.Client().cy) + frame.top + frame.bottom + 2 * Scale(kMargin)};
+}
+
+POINT FormView::Origin() const
+{
+    const RECT frame = model_ ? painter_.FrameSize(*model_, layout_) : RECT{};
+    return {Scale(kMargin) + frame.left - scroll_.x, Scale(kMargin) + frame.top - scroll_.y};
+}
+
+POINT FormView::ToForm(POINT point) const
+{
+    const POINT origin = Origin();
+    return {static_cast<LONG>(std::floor((point.x - origin.x) / painter_.Scale())),
+            static_cast<LONG>(std::floor((point.y - origin.y) / painter_.Scale()))};
+}
+
+void FormView::UpdateScrollBars()
+{
+    const SIZE content = ContentSize();
+    // One bar takes room from the other direction, so twice.
+    for (int i = 0; i < 2; ++i) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        for (const auto& [bar, size, page, place] : {std::tuple{SB_HORZ, content.cx, client.right, &scroll_.x},
+                                                     {SB_VERT, content.cy, client.bottom, &scroll_.y}}) {
+            *place = std::clamp(*place, 0L, std::max(0L, size - page));
+            SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
+            info.nMax  = std::max(0L, size - 1);
+            info.nPage = static_cast<UINT>(std::max(0L, page));
+            info.nPos  = *place;
+            SetScrollInfo(hwnd_, bar, &info, TRUE);
+        }
+    }
+}
+
+void FormView::Scroll(int bar, int request)
+{
+    SCROLLINFO info{sizeof(info), SIF_ALL};
+    GetScrollInfo(hwnd_, bar, &info);
+    int place = info.nPos;
+    switch (request) {
+    case SB_LINEUP: place -= Scale(20); break;
+    case SB_LINEDOWN: place += Scale(20); break;
+    case SB_PAGEUP: place -= static_cast<int>(info.nPage); break;
+    case SB_PAGEDOWN: place += static_cast<int>(info.nPage); break;
+    case SB_THUMBTRACK:
+    case SB_THUMBPOSITION: place = info.nTrackPos; break;
+    case SB_TOP: place = 0; break;
+    case SB_BOTTOM: place = info.nMax; break;
+    default: return;
+    }
+    ScrollTo(bar == SB_HORZ ? place : scroll_.x, bar == SB_VERT ? place : scroll_.y);
+}
+
+void FormView::ScrollTo(int x, int y)
+{
+    const POINT before = scroll_;
+    scroll_ = {x, y};
+    UpdateScrollBars(); // limits it
+    if (scroll_.x != before.x || scroll_.y != before.y) {
+        Redraw();
+    }
+}
+
+void FormView::Reveal(const form::Component& component)
+{
+    if (&component != selected_ || !component.parent) {
+        return;
+    }
+    const std::optional<RECT> rect = SelectedRect();
+    if (!rect) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const auto way = [this](int from, int to, int size) { // the start, if not all of it has room
+        const int space = Scale(kMargin);
+        if (to + space > size && to - from + 2 * space <= size) {
+            return to + space - size;
+        }
+        return from < space || from + space > size ? from - space : 0;
+    };
+    ScrollTo(scroll_.x + way(rect->left, rect->right, client.right),
+             scroll_.y + way(rect->top, rect->bottom, client.bottom));
+}
+
+// --- Drawing ---
+
+void FormView::Redraw()
+{
+    stale_ = true;
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void FormView::Paint(HDC dc)
+{
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    if (IsRectEmpty(&client)) {
+        return;
+    }
+    if (!picture_ || pictureSize_.cx != client.right || pictureSize_.cy != client.bottom) {
+        if (picture_) {
+            DeleteObject(picture_);
+        }
+        picture_     = CreateCompatibleBitmap(dc, client.right, client.bottom);
+        pictureSize_ = {client.right, client.bottom};
+        stale_       = true;
+    }
+    const HDC memory = CreateCompatibleDC(dc);
+    const HGDIOBJ previous = SelectObject(memory, picture_);
+    const Palette& colors = Theme::Colors();
+    if (std::exchange(stale_, false)) {
+        FillRect(memory, &client, Theme::Brush(problem_.empty() ? colors.face : colors.window));
+        if (model_) {
+            const POINT origin = Origin();
+            const int state = SaveDC(memory);
+            SetViewportOrgEx(memory, origin.x, origin.y, nullptr);
+            painter_.PaintFrame(memory, *model_, layout_);
+            const SIZE size = layout_.Client();
+            IntersectClipRect(memory, 0, 0, painter_.Scaled(size.cx), painter_.Scaled(size.cy));
+            painter_.Paint(memory, *model_, layout_);
+            RestoreDC(memory, state);
+            GdiFlush();
+        } else if (!problem_.empty()) {
+            const HGDIOBJ font = SelectObject(memory, font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));
+            SetBkMode(memory, TRANSPARENT);
+            SetTextColor(memory, colors.text);
+            RECT area = client;
+            InflateRect(&area, -Scale(kMargin), -Scale(kMargin));
+            DrawTextW(memory, problem_.c_str(), -1, &area, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+            SelectObject(memory, font);
+        }
+    }
+    // The handles come on a copy.
+    const HDC buffer = CreateCompatibleDC(dc);
+    const HBITMAP copy = CreateCompatibleBitmap(dc, client.right, client.bottom);
+    const HGDIOBJ before = SelectObject(buffer, copy);
+    BitBlt(buffer, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
+    PaintHandles(buffer);
+    BitBlt(dc, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
+    SelectObject(buffer, before);
+    DeleteObject(copy);
+    DeleteDC(buffer);
+    SelectObject(memory, previous);
+    DeleteDC(memory);
+}
+
+std::optional<RECT> FormView::SelectedRect() const
+{
+    const form::Box* box = model_ && selected_ ? layout_.Find(selected_) : nullptr;
+    if (!box) {
+        return std::nullopt;
+    }
+    RECT rect = painter_.Scaled(box->bounds);
+    const POINT origin = Origin();
+    OffsetRect(&rect, origin.x, origin.y);
+    if (!selected_->parent) { // around the title as well
+        const RECT frame = painter_.FrameSize(*model_, layout_);
+        rect = {rect.left - frame.left, rect.top - frame.top, rect.right + frame.right, rect.bottom + frame.bottom};
+    }
+    return rect;
+}
+
+RECT FormView::HandleRect(const RECT& rect, int edges) const
+{
+    const int size = Scale(kHandle);
+    const int x = edges & kLeft ? rect.left : edges & kRight ? rect.right : (rect.left + rect.right) / 2;
+    const int y = edges & kTop ? rect.top : edges & kBottom ? rect.bottom : (rect.top + rect.bottom) / 2;
+    return {x - size / 2, y - size / 2, x - size / 2 + size, y - size / 2 + size};
+}
+
+constexpr int kAllHandles[]{1 | 2, 2, 2 | 4, 4, 4 | 8, 8, 8 | 1, 1}; // clockwise from the left top
+
+void FormView::PaintHandles(HDC dc)
+{
+    const std::optional<RECT> rect = SelectedRect();
+    if (!rect) {
+        return;
+    }
+    const int possible = Possible(*selected_);
+    const COLORREF color = GetFocus() == hwnd_ ? RGB(0x00, 0x67, 0xC0) : RGB(0x70, 0x70, 0x70);
+    RECT frame = *rect;
+    InflateRect(&frame, 1, 1);
+    FrameRect(dc, &frame, Theme::Brush(color));
+    if (const form::Box* box = layout_.Find(selected_); box->icon) {
+        InflateRect(&frame, 1, 1);
+        FrameRect(dc, &frame, Theme::Brush(color));
+        return;
+    }
+    for (const int edges : kAllHandles) {
+        RECT handle = HandleRect(*rect, edges);
+        const bool active = (possible & edges) == edges;
+        FillRect(dc, &handle, Theme::Brush(active ? RGB(0xFF, 0xFF, 0xFF) : RGB(0xC8, 0xC8, 0xC8)));
+        FrameRect(dc, &handle, Theme::Brush(active ? color : RGB(0x90, 0x90, 0x90)));
+    }
+}
+
+// --- Changing place and size ---
+
+int FormView::Possible(const form::Component& component) const
+{
+    const form::Box* box = layout_.Find(&component);
+    if (!editable_ || !box) {
+        return 0;
+    }
+    if (!component.parent) {
+        return kRight | kBottom;
+    }
+    if (box->icon) {
+        return kMove;
+    }
+    const form::Component& parent = *component.parent;
+    if (parent.Is(L"TCustomTabControl") && component.Is(L"TTabSheet")) {
+        return 0;
+    }
+    if (parent.Is(L"TToolBar") || parent.Is(L"TCustomFlowPanel") || parent.Is(L"TCustomGridPanel") ||
+        parent.Is(L"TCoolBar") || parent.Is(L"TCustomCategoryPanelGroup")) { // which places its controls itself
+        return component.Is(L"TToolButton") ? 0 : kRight | (parent.Is(L"TToolBar") ? 0 : kBottom);
+    }
+    const std::wstring align = form::AlignOf(component);
+    int edges = EqualNoCase(align, L"alTop")      ? kBottom
+                : EqualNoCase(align, L"alBottom") ? kTop
+                : EqualNoCase(align, L"alLeft")   ? kRight
+                : EqualNoCase(align, L"alRight")  ? kLeft
+                : EqualNoCase(align, L"alClient") ? 0
+                                                  : kLeft | kTop | kRight | kBottom | kMove;
+    if (component.Is(L"TCustomLabel") && component.Boolean(L"AutoSize", true)) { // its text gives the size
+        edges &= kMove;
+    }
+    return edges;
+}
+
+int FormView::HandleAt(POINT point) const
+{
+    const std::optional<RECT> rect = SelectedRect();
+    const form::Box* box = rect ? layout_.Find(selected_) : nullptr;
+    if (!box || box->icon) {
+        return 0;
+    }
+    const int possible = Possible(*selected_);
+    for (const int edges : {1 | 2, 2 | 4, 4 | 8, 8 | 1, 2, 4, 8, 1}) { // the corners first
+        RECT handle = HandleRect(*rect, edges);
+        InflateRect(&handle, Scale(1), Scale(1));
+        if ((possible & edges) == edges && PtInRect(&handle, point)) {
+            return edges;
+        }
+    }
+    return 0;
+}
+
+void FormView::OnButtonDown(POINT point)
+{
+    if (!model_) {
+        return;
+    }
+    Finish(nudging_);
+    int edges = HandleAt(point);
+    if (!edges) {
+        const POINT at = ToForm(point);
+        const form::Component* component = layout_.At(at);
+        if (component->Is(L"TCustomTabControl")) {
+            for (const auto& [page, tab] : layout_.Tabs(*component)) {
+                if (PtInRect(&tab, at) && layout_.ActivePage(*component) != page) {
+                    pages_[form::Model::PathOf(*component)] = page->name;
+                    Rebuild();
+                    break;
+                }
+            }
+        }
+        owner_->OnViewSelect(*component);
+        edges = selected_ == component && Possible(*component) & kMove ? kMove : 0;
+    }
+    if (edges && selected_) {
+        dragging_ = edges;
+        started_  = false;
+        start_    = point;
+        before_   = *BoundsOf(*selected_);
+        SetCapture(hwnd_);
+    }
+}
+
+void FormView::OnMouseMove(POINT point)
+{
+    if (!started_) {
+        if (std::abs(point.x - start_.x) < GetSystemMetrics(SM_CXDRAG) &&
+            std::abs(point.y - start_.y) < GetSystemMetrics(SM_CYDRAG)) {
+            return;
+        }
+        started_ = true;
+    }
+    const int dx = static_cast<int>(std::lround((point.x - start_.x) / painter_.Scale()));
+    const int dy = static_cast<int>(std::lround((point.y - start_.y) / painter_.Scale()));
+    const bool free = Down(VK_MENU);
+    const auto place = [free](LONG from, int way) { return static_cast<LONG>(free ? from + way : Snap(from + way)); };
+    RECT now = before_;
+    if (dragging_ == kMove) {
+        if (dx != 0) { // the other direction stays, even off the grid
+            OffsetRect(&now, place(before_.left, dx) - before_.left, 0);
+        }
+        if (dy != 0) {
+            OffsetRect(&now, 0, place(before_.top, dy) - before_.top);
+        }
+    } else {
+        if (dragging_ & kLeft && dx != 0) {
+            now.left = std::min(place(before_.left, dx), now.right);
+        }
+        if (dragging_ & kRight && dx != 0) {
+            now.right = std::max(place(before_.right, dx), now.left);
+        }
+        if (dragging_ & kTop && dy != 0) {
+            now.top = std::min(place(before_.top, dy), now.bottom);
+        }
+        if (dragging_ & kBottom && dy != 0) {
+            now.bottom = std::max(place(before_.bottom, dy), now.top);
+        }
+    }
+    Preview(now);
+}
+
+void FormView::Preview(const RECT& bounds)
+{
+    if (moved_ && EqualRect(&*moved_, &bounds)) {
+        return;
+    }
+    moved_ = bounds;
+    Rebuild();
+    UpdateWindow(hwnd_);
+    owner_->OnViewStatus();
+}
+
+/// Ends moving, with or without the result.
+void FormView::Finish(bool apply)
+{
+    const bool active = dragging_ || nudging_;
+    if (std::exchange(dragging_, 0) && GetCapture() == hwnd_) {
+        ReleaseCapture();
+    }
+    nudging_ = false;
+    const std::optional<RECT> now = std::exchange(moved_, std::nullopt);
+    if (!active || !now) {
+        return;
+    }
+    if (apply && selected_ && !EqualRect(&*now, &before_)) {
+        owner_->OnViewPlace(*selected_, before_, *now); // which shows the changed form
+    }
+    if (model_) {
+        Rebuild();
+        owner_->OnViewStatus();
+    }
+}
+
+void FormView::Nudge(int dx, int dy, bool size, int step)
+{
+    const std::optional<RECT> bounds = selected_ ? BoundsOf(*selected_) : std::nullopt;
+    const int possible = bounds ? Possible(*selected_) : 0;
+    if (!size && !(possible & kMove)) {
+        return;
+    }
+    if (!nudging_) {
+        before_  = *bounds;
+        nudging_ = true;
+    }
+    RECT now = moved_ ? *moved_ : before_;
+    if (!size) {
+        OffsetRect(&now, dx * step, dy * step);
+    } else { // with an aligned control it is the edge that is free
+        if (possible & kRight) {
+            now.right = std::max(now.right + dx * step, now.left);
+        } else if (possible & kLeft) {
+            now.left = std::min(now.left - dx * step, now.right);
+        }
+        if (possible & kBottom) {
+            now.bottom = std::max(now.bottom + dy * step, now.top);
+        } else if (possible & kTop) {
+            now.top = std::min(now.top - dy * step, now.bottom);
+        }
+    }
+    Preview(now);
+}
+
+/// The nearest component of the same parent in a direction.
+void FormView::SelectNeighbor(int dx, int dy)
+{
+    const form::Box* from = selected_ ? layout_.Find(selected_) : nullptr;
+    if (!from || !selected_->parent) {
+        return;
+    }
+    const auto middle = [](const RECT& rect) { return POINT{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; };
+    const POINT start = middle(from->bounds);
+    const form::Component* best = nullptr;
+    long nearest = LONG_MAX;
+    for (const form::Box& box : layout_.Boxes()) {
+        if (box.component == selected_ || box.component->parent != selected_->parent) {
+            continue;
+        }
+        const POINT at = middle(box.bounds);
+        const long along  = (at.x - start.x) * dx + (at.y - start.y) * dy;
+        const long across = std::abs((at.x - start.x) * dy) + std::abs((at.y - start.y) * dx);
+        if (along > 0 && along + 3 * across < nearest) {
+            nearest = along + 3 * across;
+            best    = box.component;
+        }
+    }
+    if (best) {
+        owner_->OnViewSelect(*best);
+    }
+}

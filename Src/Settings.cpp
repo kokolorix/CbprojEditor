@@ -7,6 +7,7 @@
 #include <string>
 
 #include "FileView.h"
+#include "FormDesigner.h"
 #include "Project.h"
 
 #pragma comment(lib, "ole32.lib")
@@ -177,6 +178,9 @@ View LoadView()
     text.showSpaceTab     = ReadInt(kView, L"ShowSpaceTab", text.showSpaceTab, 0, 1) != 0;
     text.showLineEnds     = ReadInt(kView, L"ShowLineEnds", text.showLineEnds, 0, 1) != 0;
     text.showIndentGuides = ReadInt(kView, L"ShowIndentGuides", text.showIndentGuides, 0, 1) != 0;
+    view.designer        = ReadInt(kView, L"Designer", view.designer, 0, 1) != 0;
+    view.structureHeight = ReadInt(kView, L"StructureHeight", view.structureHeight, FormDesigner::kMinStructure,
+                                   FormDesigner::kMaxStructure);
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
@@ -194,6 +198,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"Zoom", view.zoom);
     WriteInt(kView, L"MiniMap", view.miniMap);
     WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);
+    WriteInt(kView, L"Designer", view.designer);
+    WriteInt(kView, L"StructureHeight", view.structureHeight);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);

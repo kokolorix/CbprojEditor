@@ -24,6 +24,8 @@
 ///     Zoom=0
 ///     MiniMap=1
 ///     MiniMapWidth=60
+///     Designer=1
+///     StructureHeight=35
 ///     WordWrap=0
 ///     TabWidth=4
 ///     ShowSpaceTab=0
@@ -47,7 +49,8 @@
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
 /// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
-/// font size of the file view. Filesystem is 1 if that tab is shown instead of the projects. The roots
+/// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
+/// StructureHeight is in percent. Filesystem is 1 if that tab is shown instead of the projects. The roots
 /// of the explorer are there only if the user has chosen some. BDSLIB is only read, never written;
 /// without it the folder is looked up, see BdsLibFolder().
 ///
@@ -68,6 +71,8 @@ struct View {
     int zoom = 0;
     bool miniMap = true;
     int miniMapWidth = 60;
+    bool designer = true;        ///< For form files; otherwise their text.
+    int structureHeight = 35;    ///< Of the panel beside the designer, in percent.
     TextOptions text;
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.

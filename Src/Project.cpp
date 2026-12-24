@@ -775,6 +775,12 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
 
     // A project from before there were platforms is for Win32.
     const std::wstring platform = project.activePlatform.empty() ? L"Win32" : project.activePlatform;
+    for (const std::wstring& folder : SplitList(ValueOf(
+             Evaluate(general.properties, settings, configurations, project.activeConfiguration, platform), L"IncludePath"))) {
+        if (folder.find(L"$(") == std::wstring::npos) {
+            project.includeFolders.push_back((directory / folder / L"").lexically_normal().parent_path().wstring());
+        }
+    }
     // A package names what it requires as items, the others as an option. A static library links nothing.
     if (extension != L".bpl" && extension != L".lib") {
         std::ranges::move(LinkedLibraries(directory, general.properties, settings, configurations,

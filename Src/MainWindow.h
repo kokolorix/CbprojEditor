@@ -15,6 +15,7 @@
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
+#include "FormDesigner.h"
 #include "Loader.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
@@ -25,7 +26,7 @@
 
 /// The application window: menu, toolbar, on the left the project tree or the explorer, then the file
 /// and the properties, and the status bar.
-class MainWindow : private FilterBar::Owner, private ExplorerView::Owner {
+class MainWindow : private FilterBar::Owner, private ExplorerView::Owner, private FormDesigner::Owner {
 public:
     MainWindow() = default;
     ~MainWindow();
@@ -55,6 +56,13 @@ private:
     void OnLeaveFilter() override;
     void OnExplorerSelection(bool focus) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
+    bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after) override;
+    std::optional<std::filesystem::path> OnFindHeader(const std::filesystem::path& from,
+                                                      const std::wstring& include) override;
+    bool OnReadForm(const std::filesystem::path& file, std::string& bytes) override;
+    void OnFormStatus() override;
+    void OnFormMessage(const std::wstring& text) override { SetStatus(text); }
+    void OnShowFormText() override;
 
     bool CreateControls();
     void ApplyDpi();
@@ -113,6 +121,11 @@ private:
     std::optional<size_t> LoadedHash(const std::filesystem::path& file) const;
     bool AffectsTree(const std::filesystem::path& file) const;
     void ShowFile(const std::filesystem::path& path, bool editable);
+    void RevealInFile(const TextPosition& position);
+    bool FormShown() const;
+    bool Designing() const { return view_.designer && FormShown(); }
+    void ShowDesigner();
+    void SwitchDesigner(bool designer);
     void UpdateTitle();
     void UndoRedo(bool undo);
     bool Save();
@@ -153,6 +166,10 @@ private:
     ExplorerView explorer_; ///< In place of these two while its tab is active.
     TabStrip tabs_;         ///< Below them.
     FileView file_; ///< In the middle; empty while the selected node has no file.
+    TabStrip fileTabs_;     ///< Below a form file: the designer or the text.
+    FormDesigner designer_; ///< In place of the text and of the properties.
+    bool fileEditable_ = true;  ///< The file shown can be changed.
+    std::wstring revealed_;     ///< The place that the designer has selected last because of the tree.
     PropertyPanel properties_;
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading.

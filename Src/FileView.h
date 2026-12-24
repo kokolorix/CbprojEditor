@@ -76,6 +76,10 @@ public:
     /// Hides the view.
     void Clear();
     bool Visible() const { return !path_.empty(); }
+    /// For a while, although a file is shown, since the designer takes its place.
+    void SetHidden(bool hidden);
+    /// In bytes from the start of the text.
+    size_t CaretPosition() const { return static_cast<size_t>(sci_(SCI_GETCURRENTPOS)); }
     /// False as well if the file cannot be shown.
     bool HasText() const { return Visible() && file_.error.empty(); }
     /// Language, encoding and line ends for the status bar; empty if there is no text.
@@ -171,6 +175,7 @@ private:
     bool setting_  = false;         ///< The text is changed here, not by the user.
     bool editable_ = false;
     bool locked_   = false;
+    bool hidden_   = false;
     bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
 
