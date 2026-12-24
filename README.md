@@ -197,6 +197,22 @@ forms above are looked up through the headers of the project.
   a method too. For the method of a form above, CbprojEditor asks whether to
   create an own one that calls it.
 
+A ribbon and the toolbars and menu bars of an action manager show what the manager
+stores for them in `ActionBars`: tabs, groups, large and small buttons with their
+pictures, check boxes, and controls in a group, in the colors of the styles Luna,
+Obsidian and Silver.
+
+- A click on a tab shows its page, a click on the caption of a group selects the
+  group. A click on a button selects its item in `ActionBars`, whose properties
+  the list shows, and Escape goes on to the group. A double click opens the
+  event handler of its action.
+- With another `CommandStyle`, the `CommandProperties` go that the new style does
+  not have, as C++Builder could not read the form otherwise.
+- New pages, groups and items come from the editor of the action manager in
+  C++Builder. An item is deleted there or in the text.
+- What would make a form that C++Builder cannot read is refused with the reason,
+  such as a second ribbon, or deleting the action manager of a ribbon.
+
 A change replaces only the lines concerned and writes them as C++Builder does; a
 value that equals the default is removed. The declaration in the header, the
 `#include` of the VCL and, after renaming, the source of the form change along, in
