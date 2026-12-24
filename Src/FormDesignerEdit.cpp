@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <iterator>
 #include <set>
@@ -209,10 +210,14 @@ void FormDesigner::Add(const vcl::Creation& component, const form::Component& wa
     } else { // in the middle, but not over another one that was put there
         bounds.left = bounds.right  = Snap(std::max(0L, client.cx / 2 - 40));
         bounds.top  = bounds.bottom = Snap(std::max(0L, client.cy / 2 - 16));
-        while (std::ranges::any_of(host.children, [&bounds](const auto& child) {
-            return child->Integer(L"Left", -1) == bounds.left && child->Integer(L"Top", -1) == bounds.top;
+        const vcl::Class* type = vcl::FindClass(component.className);
+        const bool icon = type && !type->Is(L"TControl");
+        const LONG space = icon ? 4 * kGrid : 1; // icons should not cover each other
+        while (std::ranges::any_of(host.children, [&](const auto& child) {
+            return child->control != icon && std::abs(child->Integer(L"Left", -space) - bounds.left) < space &&
+                   std::abs(child->Integer(L"Top", -space) - bounds.top) < space;
         })) {
-            OffsetRect(&bounds, kGrid, kGrid);
+            OffsetRect(&bounds, icon ? 8 * kGrid : kGrid, icon ? 0 : kGrid);
         }
     }
     const form::Changed changed =

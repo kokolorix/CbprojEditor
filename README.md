@@ -171,6 +171,17 @@ forms above are looked up through the headers of the project.
   Escape to its parent. A click on the tab of a page control shows the page. The
   tree on the right has all components, with the items of collections such as
   the columns of a grid.
+- **Several at once:** Shift+click adds a component to the selection or takes it
+  away, a frame drawn with the mouse selects what it touches, Ctrl+A everything.
+  In the tree, Ctrl+click and Shift+click do so. They are moved, resized and
+  deleted together, and the list shows the properties that all of them have.
+- **Add:** the tab *Palette* has the components of C++Builder on the pages of its
+  palette, with a search. Choose one and click on the form, or draw its
+  rectangle; with Shift for several. A double click puts it into the selected
+  component. *New Page* in the context menu of a page control adds a page.
+- **Delete, rename, copy:** Del deletes, F2 or the property *Name* renames, and
+  Ctrl+X, Ctrl+C and Ctrl+V use the text format of C++Builder. In the tree a
+  component can be dragged into another parent.
 - **Move and resize:** the mouse moves and resizes on a grid of 8 pixels, with
   Alt freely. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
@@ -179,16 +190,32 @@ forms above are looked up through the headers of the project.
   that the form does not set. Bold values are in this file, colored ones come
   from a form above. A click or F2 edits a value, with a list, a check box, the
   color dialog or a dialog for several lines where that fits. Del resets a
-  property to its default or to the inherited value. An event can be connected to
-  a method that the header of the form already has, or be cleared.
+  property to its default or to the inherited value.
+- **Event handlers:** a double click on an event creates its method in the header
+  and the source and goes there, or goes to the present one; so does a double
+  click on a component, for its most usual event. A name that is typed in creates
+  a method too. For the method of a form above, CbprojEditor asks whether to
+  create an own one that calls it.
 
 A change replaces only the lines concerned and writes them as C++Builder does; a
-value that equals the default is removed. Components cannot be added, deleted,
-renamed or moved to another parent yet, and only one can be selected at a time.
+value that equals the default is removed. The declaration in the header, the
+`#include` of the VCL and, after renaming, the source of the form change along, in
+one step to undo. Only whole identifiers are renamed, not those in strings and
+comments. Other files stay as they are; CbprojEditor lists the places in them that
+use a component before it renames or deletes it. Event handlers stay in the
+code. A header that is not understood for certain is not changed, with the
+reason.
 
-The properties and their defaults come from `Res/VclCatalog.txt`, which
-`Tools/VclCatalog.cpp` writes from the run-time type information of the packages
-that ship with C++Builder.
+Components of a form above or of a frame can only be deleted or renamed there, and
+a data module takes no controls. The form itself cannot be renamed here, and a
+cool bar takes new controls only in C++Builder. If a component comes from
+a package that the project does not require yet, such as `adortl`, it has to be
+added under *Requires* for the linker.
+
+The properties and their defaults come from `Res/VclCatalog.txt`, the palette and
+the parameters of the events from `Res/VclPalette.txt`. `Tools/VclCatalog.cpp` and
+`Tools/VclPalette.cpp` write them from the run-time type information, the packages
+and the headers of C++Builder.
 
 ## Display
 
