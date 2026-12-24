@@ -12,12 +12,14 @@
 #include <string>
 #include <utility>
 
+#include "AboutDialog.h"
 #include "CloneDialog.h"
 #include "ProjectEdit.h"
 #include "PropertyDialog.h"
 #include "TextFile.h"
 #include "Theme.h"
 #include "Unit.h"
+#include "Updater.h"
 #include "Xml.h"
 #include "resource.h"
 
@@ -244,6 +246,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
         ShowPage(view_.filesystem);
         UpdateState();
+        Updater::Start(view_.checkForUpdates, [this] { ShowUpdateState(); });
+        ShowUpdateState();
         return 0;
     case WM_DPICHANGED: {
         dpi_ = LOWORD(wParam);
@@ -352,6 +356,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             OnStatusClick(*reinterpret_cast<const NMMOUSE*>(lParam));
             return TRUE;
         }
+        if (header->hwndFrom == toolbar_ && header->code == TBN_DROPDOWN) {
+            ShowRecentMenu(); // only the button Open has an arrow
+            return TBDDRET_DEFAULT;
+        }
         if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
                 return result;
@@ -459,6 +467,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_DESTROY:
         loader_.Cancel();
+        Updater::Stop();
         PostQuitMessage(0);
         return 0;
     default:
@@ -493,7 +502,7 @@ bool MainWindow::CreateControls()
 
     SendMessageW(toolbar_, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
     // Buttons without BTNS_SHOWTEXT show their text as a tooltip instead.
-    SendMessageW(toolbar_, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS);
+    SendMessageW(toolbar_, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS);
 
     const auto button = [](Icon icon, int id, BYTE style, const wchar_t* text) {
         TBBUTTON b{};
@@ -507,7 +516,7 @@ bool MainWindow::CreateControls()
     TBBUTTON separator{};
     separator.fsStyle = BTNS_SEP;
     const TBBUTTON buttons[]{
-        button(Icon::Open, IDM_FILE_OPEN, BTNS_SHOWTEXT, L"Open"),
+        button(Icon::Open, IDM_FILE_OPEN, BTNS_SHOWTEXT | BTNS_DROPDOWN, L"Open"),
         button(Icon::Add, IDM_FILE_ADD, BTNS_SHOWTEXT, L"Add"),
         button(Icon::Save, IDM_FILE_SAVE, 0, L"Save (Ctrl+S)"),
         button(Icon::Reload, IDM_FILE_RELOAD, 0, L"Reload (F5)"),
@@ -521,6 +530,7 @@ bool MainWindow::CreateControls()
         button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
         separator,
         button(Icon::Configuration, IDM_FILE_SETTINGS, 0, L"Settings (Ctrl+,)"),
+        button(Icon::Update, IDM_HELP_UPDATES, BTNS_SHOWTEXT, L"Update"), // see ShowUpdateState()
     };
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
 }
@@ -557,6 +567,8 @@ void MainWindow::UpdateIcons()
 {
     HIMAGELIST icons = CreateIcons(Scale(16), Theme::IsDark());
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
+    // Only a font makes the toolbar measure its buttons again; larger icons alone would cut off the texts.
+    SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     if (icons_) {
         ImageList_Destroy(icons_);
@@ -626,6 +638,51 @@ void MainWindow::FillRecentMenu()
     }
     AppendMenuW(recentMenu_, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(recentMenu_, MF_STRING, IDM_RECENT_CLEAR, L"&Clear List");
+}
+
+/// Below the arrow of the button Open.
+void MainWindow::ShowRecentMenu()
+{
+    RECT button{};
+    SendMessageW(toolbar_, TB_GETRECT, IDM_FILE_OPEN, reinterpret_cast<LPARAM>(&button));
+    MapWindowPoints(toolbar_, nullptr, reinterpret_cast<POINT*>(&button), 2);
+    TPMPARAMS around{sizeof(around), button}; // if there is no room below, the menu opens above it
+    TrackPopupMenuEx(recentMenu_, TPM_LEFTBUTTON | TPM_VERTICAL, button.left, button.bottom, hwnd_, &around);
+}
+
+/// In the Help menu, and with a button in the toolbar that is there only for a newer version.
+void MainWindow::ShowUpdateState()
+{
+    HMENU menu = GetMenu(hwnd_);
+    std::wstring text = Updater::MenuText();
+    MENUITEMINFOW item{};
+    item.cbSize     = sizeof(item);
+    item.fMask      = MIIM_STRING;
+    item.dwTypeData = text.data();
+    SetMenuItemInfoW(menu, IDM_HELP_UPDATES, FALSE, &item);
+    CheckMenuItem(menu, IDM_HELP_UPDATES_AUTO, MF_BYCOMMAND | (view_.checkForUpdates ? MF_CHECKED : MF_UNCHECKED));
+    SendMessageW(toolbar_, TB_HIDEBUTTON, IDM_HELP_UPDATES, MAKELPARAM(!Updater::Available(), 0));
+}
+
+/// The update dialog, with the About dialog before it if that is asked for.
+void MainWindow::ShowUpdates(bool about)
+{
+    // Above the settings page, if the command comes from there. The menu bar must not work then either.
+    const HWND owner = GetLastActivePopup(hwnd_);
+    EnableWindow(hwnd_, FALSE);
+    const bool restart = (!about || ShowAbout(owner)) && Updater::ShowDialog(owner);
+    EnableWindow(hwnd_, TRUE);
+    SetForegroundWindow(owner);
+    if (view_.checkForUpdates != Updater::Automatic()) {
+        view_.checkForUpdates = Updater::Automatic();
+        ShowUpdateState();
+        SaveView();
+    }
+    if (restart) {
+        restart_ = true;
+        SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+        restart_ = !IsWindow(hwnd_); // otherwise the user has canceled that, to go on with changed files
+    }
 }
 
 RECT MainWindow::TreeSplitterRect() const
@@ -881,6 +938,16 @@ void MainWindow::OnCommand(int id)
     case IDM_EDIT_FIND_NEXT:
     case IDM_EDIT_FIND_PREVIOUS:
         file_.FindNext(id == IDM_EDIT_FIND_NEXT);
+        break;
+    case IDM_HELP_UPDATES:
+    case IDM_HELP_ABOUT:
+        ShowUpdates(id == IDM_HELP_ABOUT);
+        break;
+    case IDM_HELP_UPDATES_AUTO:
+        view_.checkForUpdates = !view_.checkForUpdates;
+        Updater::SetAutomatic(view_.checkForUpdates);
+        ShowUpdateState();
+        SaveView();
         break;
     case IDM_FILE_EXIT:
         SendMessageW(hwnd_, WM_CLOSE, 0, 0);

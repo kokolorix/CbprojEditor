@@ -244,6 +244,13 @@ void Draw(Graphics& g, Icon icon)
     case Icon::CopyJson:
         Badge(g, kBlue, L"{ }");
         break;
+    case Icon::Update: {
+        const PointF arrow[]{{8.0f, 1.0f}, {14.0f, 7.5f}, {10.5f, 7.5f}, {10.5f, 12.0f}, {5.5f, 12.0f}, {5.5f, 7.5f}, {2.0f, 7.5f}};
+        SolidBrush fill(kGreen);
+        g.FillPolygon(&fill, arrow, ARRAYSIZE(arrow));
+        Line(g, kGreen, 1.6f, 3.0f, 14.2f, 13.0f, 14.2f);
+        break;
+    }
     case Icon::Count:
         break;
     }

@@ -32,6 +32,7 @@
 ///     Filesystem=0
 ///     SearchContents=0
 ///     SearchRequires=1
+///     CheckForUpdates=1
 ///     [Explorer]
 ///     Root1=C:\Projects
 ///     FilterMatchCase=0
@@ -71,6 +72,7 @@ struct View {
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
+    bool checkForUpdates = true; ///< By itself, see Updater.
 };
 
 /// The tab with the folders, see ExplorerView.

@@ -76,6 +76,8 @@ ThemeMode ModeFromName(std::wstring_view name);
 void ApplyToWindow(HWND hwnd);
 /// A control and its tooltips.
 void ApplyToControl(HWND hwnd);
+/// A dialog and all its controls.
+void ApplyToDialog(HWND hwnd);
 
 /// For NM_CUSTOMDRAW of a toolbar and of a list view. Both return false if the control draws
 /// itself, as it always does in light mode.

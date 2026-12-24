@@ -180,6 +180,7 @@ View LoadView()
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
+    view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     return view;
 }
 
@@ -201,6 +202,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"Filesystem", view.filesystem);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
+    WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
 }
 
 Explorer LoadExplorer()

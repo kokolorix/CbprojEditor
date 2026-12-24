@@ -81,6 +81,12 @@ const std::vector<Card>& Cards()
          {IDM_SHOW_SPACE_TAB, IDM_SHOW_LINE_ENDS, IDM_SHOW_INDENT_GUIDES}},
         {L"Files", Kind::Action, L'\xE81C', L"Clear the list of recent files", L"File > Recent Files is empty then",
          {IDM_RECENT_CLEAR}},
+        {L"About", Kind::Action, L'\xE72C', L"Check for updates", L"Asks GitHub for the latest release",
+         {IDM_HELP_UPDATES}},
+        {nullptr, Kind::Toggle, L'\xE895', L"Check for updates automatically",
+         L"20 seconds after the start and every six hours", {IDM_HELP_UPDATES_AUTO}},
+        {nullptr, Kind::Action, L'\xE946', L"About CbprojEditor", L"Version and keyboard shortcuts",
+         {IDM_HELP_ABOUT}},
     };
     return cards;
 }

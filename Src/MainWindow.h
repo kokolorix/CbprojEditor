@@ -34,6 +34,10 @@ public:
     /// Shows the window as well, where it was the last time.
     bool Create(HINSTANCE instance, const Settings::View& view, int showCommand);
     HWND Handle() const { return hwnd_; }
+    /// After the window was closed: whether an update asks to start the program again.
+    bool RestartWanted() const { return restart_; }
+    /// What was open, for that.
+    const std::vector<std::filesystem::path>& OpenFiles() const { return open_.files; }
 
     /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
     /// temporary group. Until then, and on an error, the current content stays.
@@ -58,6 +62,9 @@ private:
     void SaveView();
     void ApplyTextOptions();
     void FillRecentMenu();
+    void ShowRecentMenu();
+    void ShowUpdateState();
+    void ShowUpdates(bool about);
     void Layout();
     void OnCommand(int id);
     std::vector<std::filesystem::path> AskForProjects(const wchar_t* title);
@@ -162,6 +169,7 @@ private:
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
     SettingsPage settingsPage_;
-    HMENU recentMenu_ = nullptr; ///< File > Recent Files.
+    HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
+    bool restart_ = false;
 };

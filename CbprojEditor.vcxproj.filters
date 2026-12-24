@@ -42,6 +42,9 @@
     <ClCompile Include="Hlp\ZipArchive.cpp">
       <Filter>Hlp</Filter>
     </ClCompile>
+    <ClCompile Include="Src\AboutDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\BdsLib.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -70,6 +73,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FindBar.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\GitHubRelease.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Icons.cpp">
@@ -115,6 +121,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\main.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Updater.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\TabStrip.cpp">
@@ -169,6 +178,9 @@
     <ClInclude Include="Hlp\ZipArchive.h">
       <Filter>Hlp</Filter>
     </ClInclude>
+    <ClInclude Include="Src\AboutDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\BdsLib.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -197,6 +209,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FindBar.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\GitHubRelease.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Icons.h">
@@ -236,6 +251,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SettingsPage.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Updater.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TabStrip.h">

@@ -7,7 +7,8 @@ command line does the same. The tree on the left shows the content the way the
 Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
 File → Recent Files has the last ten of them, the latest first, and asks before
-it clears the list. Files are read in the background; the status bar shows the
+it clears the list; the arrow next to *Open* in the toolbar opens the same list.
+Files are read in the background; the status bar shows the
 progress of a large group, and Escape cancels it.
 
 Each project has the nodes *Contains* and *Requires*, as C++Builder shows them
@@ -146,11 +147,30 @@ at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
 minimap, the tab size and visible spaces, line ends and indent guides. Escape or the back
 button closes the page.
 
+## About and updates
+Help → About CbprojEditor shows the version, the time of the build, the commit
+it was built from and all keyboard shortcuts.
+
+Help → Check for Updates asks GitHub for the latest release and compares its
+version with the running one. CbprojEditor also does this on its own, 20 seconds
+after the start and every six hours; Help → Check for Updates Automatically
+turns that off. A newer version shows as the button *Update* in the toolbar and
+in the Help menu. Nothing is downloaded before *Update and restart* is chosen.
+
+This downloads the ZIP of the release for the platform of the running program.
+The ZIP must match the size and the checksum that GitHub names, and the program
+in it the `CbprojEditor.version.json` next to it. The files in the folder of the
+program are then replaced, and CbprojEditor starts again with the files that
+were open. Before that it asks about unsaved changes; after *Cancel* the new
+version runs from the next start on. If something fails, the present version
+stays. The folder of the program must be writable for that.
+
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
 the theme, the widths of the panes, whether the properties are shown, the active
 tab, the options of the filters and the folders chosen for the explorer, the zoom
-and the options of the file view and the recent files. It is a plain INI file and can be edited
+and the options of the file view, the recent files and whether to look for
+updates. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys.
 
@@ -197,6 +217,9 @@ as well, and **building it publishes**: it builds CbprojEditor in Release for
 x64 and ARM64, packs each into `CbprojEditor.Version.<version>.<platform>.zip`
 in `Bin/Release`, creates the tag `Version<version>` on the built commit and the
 GitHub release with `Release/ReleaseNotes.md` as its text.
+
+The update check of CbprojEditor finds the new version there, by the tag and the
+names of the ZIPs. It does not see drafts.
 
 1. Write `Release/ReleaseNotes.md`, commit and push.
 2. Build the project **Release**.
