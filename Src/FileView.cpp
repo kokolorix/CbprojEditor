@@ -12,6 +12,7 @@
 
 #include "Clipboard.h"
 #include "Theme.h"
+#include "resource.h"
 
 namespace {
 
@@ -20,7 +21,8 @@ constexpr int kEditorId  = 100;
 constexpr int kMiniMapId = 101;
 constexpr int kFindId    = 102;
 constexpr UINT kToggleFilterMessage = WM_APP; // the line in wParam
-constexpr WORD kScintillaCopy = 13;           // of the context menu of Scintilla
+constexpr UINT_PTR kSearchTimer = 1;
+constexpr UINT kSearchDelay = 200; // ms after a change
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
@@ -30,6 +32,34 @@ constexpr size_t kMaxMatches   = 100000;
 constexpr size_t kNoMatch      = static_cast<size_t>(-1);
 constexpr sptr_t kMaxWordSearch = 8 * 1024 * 1024; // the selected word is not marked in larger files
 constexpr int kMaxWordMatches   = 5000;
+
+/// The bytes that are different: where they begin and how many there are in each text. It does not
+/// split a character.
+struct Difference {
+    size_t begin = 0;
+    size_t before = 0;
+    size_t after = 0;
+};
+
+Difference Compare(std::string_view a, std::string_view b)
+{
+    const auto inside = [](std::string_view text, size_t at) { // of a character in UTF-8
+        return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80;
+    };
+    size_t begin = static_cast<size_t>(std::ranges::mismatch(a, b).in1 - a.begin());
+    while (begin > 0 && (inside(a, begin) || inside(b, begin))) {
+        --begin;
+    }
+    const size_t most = std::min(a.size(), b.size()) - begin;
+    size_t end = 0;
+    while (end < most && a[a.size() - 1 - end] == b[b.size() - 1 - end]) {
+        ++end;
+    }
+    while (end > 0 && inside(a, a.size() - end)) {
+        --end;
+    }
+    return {begin, a.size() - end - begin, b.size() - end - begin};
+}
 
 } // namespace
 
@@ -109,6 +139,14 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kToggleFilterMessage:
         ToggleFilter(static_cast<sptr_t>(wParam));
         return 0;
+    case WM_TIMER:
+        if (wParam == kSearchTimer) {
+            KillTimer(hwnd_, kSearchTimer);
+            if (findVisible_ && searchStale_ && HasText()) {
+                Search();
+            }
+        }
+        return 0;
     case WM_CTLCOLORSTATIC: // the message
         return Theme::ColorText(wParam);
     case WM_ERASEBKGND: { // seen only as the line before the minimap
@@ -155,7 +193,7 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
 LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
 {
-    const auto& self = *reinterpret_cast<const FileView*>(data);
+    auto& self = *reinterpret_cast<FileView*>(data);
     switch (msg) {
     case WM_GETDLGCODE:
         // Scintilla wants all keys. While nothing can be typed, Tab goes to the next pane and Escape
@@ -164,8 +202,24 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             return DLGC_WANTARROWS | DLGC_WANTCHARS;
         }
         break;
+    case WM_CHAR: // Scintilla would insert the control character of a key that has no command
+        if (wParam < ' ' || wParam == 0x7F) {
+            return 0;
+        }
+        break;
+    case WM_CONTEXTMENU:
+        self.ShowEditMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+        return 0;
     // Scintilla would copy the hidden lines as well.
     case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE && !self.sci_(SCI_GETREADONLY)) { // as IsDialogMessageW does it otherwise
+            PostMessageW(GetParent(self.hwnd_), WM_COMMAND, IDCANCEL, 0);
+        }
+        if (wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0) { // as Tab itself belongs to the text
+            const HWND window = GetParent(self.hwnd_);
+            SetFocus(GetNextDlgTabItem(window, hwnd, GetKeyState(VK_SHIFT) < 0));
+            return 0;
+        }
         if (self.linesFiltered_ && (wParam == 'C' || wParam == VK_INSERT) && GetKeyState(VK_CONTROL) < 0 &&
             GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
             self.CopyVisibleLines();
@@ -174,12 +228,6 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         break;
     case WM_COPY:
         if (self.linesFiltered_) {
-            self.CopyVisibleLines();
-            return 0;
-        }
-        break;
-    case WM_COMMAND:
-        if (self.linesFiltered_ && LOWORD(wParam) == kScintillaCopy) {
             self.CopyVisibleLines();
             return 0;
         }
@@ -199,17 +247,15 @@ void FileView::Show(const std::wstring& path, const std::string& bytes)
     if (path == path_ && unsaved_ == hash) {
         return;
     }
-    const bool same = path == path_ && HasText();
-    const sptr_t line   = same ? sci_(SCI_GETFIRSTVISIBLELINE) : 0;
-    const sptr_t caret  = same ? sci_(SCI_GETCURRENTPOS) : 0;
-    const sptr_t offset = same ? sci_(SCI_GETXOFFSET) : 0;
-    SetFile(path, DecodeTextFile(bytes));
-    unsaved_ = hash;
-    if (same && HasText()) {
-        sci_(SCI_SETEMPTYSELECTION, static_cast<uptr_t>(std::min(caret, sci_(SCI_GETLENGTH))));
-        sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(line));
-        sci_(SCI_SETXOFFSET, static_cast<uptr_t>(offset));
+    TextFile file = DecodeTextFile(bytes);
+    if (path == path_ && HasText() && ReplaceText(file)) {
+        base_    = bytes;
+        changed_ = false;
+        step_.reset();
+    } else {
+        SetFile(path, std::move(file), bytes);
     }
+    unsaved_ = hash;
 }
 
 void FileView::Show(const std::wstring& path)
@@ -222,7 +268,13 @@ void FileView::Show(const std::wstring& path)
         return;
     }
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    SetFile(path, ReadTextFile(path));
+    std::string bytes;
+    if (std::wstring error = ReadFileBytes(path, bytes); error.empty()) {
+        TextFile file = DecodeTextFile(bytes);
+        SetFile(path, std::move(file), std::move(bytes));
+    } else {
+        ShowProblem(path, error);
+    }
     SetCursor(previous);
 }
 
@@ -230,15 +282,24 @@ void FileView::ShowProblem(const std::wstring& title, const std::wstring& proble
 {
     TextFile file;
     file.error = problem;
-    SetFile(title, std::move(file));
+    SetFile(title, std::move(file), {});
 }
 
-void FileView::SetFile(const std::wstring& path, TextFile file)
+void FileView::SetFile(const std::wstring& path, TextFile file, std::string bytes)
 {
     path_     = path;
     unsaved_.reset();
     file_     = std::move(file);
     language_ = LanguageOf(path);
+    base_     = std::move(bytes);
+    // C++Builder reads its sources as ANSI if nothing tells otherwise, so that is how to write the first
+    // letter beyond ASCII.
+    if ((language_ == Language::Cpp || language_ == Language::Pascal || language_ == Language::Form) &&
+        !file_.byteOrderMark &&
+        std::ranges::none_of(file_.text, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
+        file_.codePage = file_.codePage == CP_UTF8 ? GetACP() : file_.codePage;
+    }
+    exact_ = file_.error.empty() && EncodeTextFile(file_.text, file_) == base_;
     SetText();
 
     const bool failed = !file_.error.empty();
@@ -261,17 +322,32 @@ void FileView::SetText()
     current_       = kNoMatch;
     linesFiltered_ = false; // SCI_CLEARALL shows all lines
     filterPaused_  = false;
+    changed_       = false;
+    step_.reset();
+    KillTimer(hwnd_, kSearchTimer);
+    setting_ = true;
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_CLEARALL);
     ApplyLanguage(sci_, language_, pointSize_);
     miniMap_.Reset();
     sci_(SCI_ADDTEXT, file_.text.size(), file_.text.data());
+    // The Tab key indents with what the file has.
+    size_t tabs   = 0;
+    size_t spaces = 0;
+    for (size_t at = 0; at != std::string::npos && tabs + spaces < 500; at = file_.text.find('\n', at)) {
+        at += at > 0 || file_.text.starts_with('\n') ? 1 : 0;
+        const std::string_view line = std::string_view(file_.text).substr(at, 2);
+        tabs += line.starts_with('\t');
+        spaces += line == "  ";
+    }
+    sci_(SCI_SETUSETABS, tabs >= spaces);
     file_.text = {};
     sci_(SCI_SETEOLMODE, file_.lineEnds == LineEnds::Lf   ? SC_EOL_LF
                          : file_.lineEnds == LineEnds::Cr ? SC_EOL_CR
                                                           : SC_EOL_CRLF);
-    sci_(SCI_SETSAVEPOINT);
-    sci_(SCI_SETREADONLY, 1);
+    sci_(SCI_EMPTYUNDOBUFFER);
+    setting_ = false;
+    UpdateReadOnly();
 
     sci_(SCI_SETSCROLLWIDTH, 1); // grows with the lines that are shown
     sci_(SCI_GOTOPOS, 0);
@@ -280,6 +356,170 @@ void FileView::SetText()
     UpdateMargins();
     if (findVisible_) {
         Search();
+    }
+}
+
+/// Puts another text of the same file in place of the present one. Returns false if that needs more,
+/// as the encoding is another one.
+bool FileView::ReplaceText(const TextFile& file)
+{
+    const bool ascii = std::ranges::none_of(file.text, [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
+    if (!file.error.empty() || file.byteOrderMark != file_.byteOrderMark || (file.codePage != file_.codePage && !ascii)) {
+        return false;
+    }
+    const std::string present = Text();
+    const Difference difference = Compare(present, file.text);
+    file_.lineEnds = file.lineEnds;
+    if (difference.before == 0 && difference.after == 0) {
+        return true;
+    }
+    const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
+    setting_ = true;
+    sci_(SCI_SETREADONLY, 0);
+    sci_(SCI_SETTARGETRANGE, difference.begin, static_cast<sptr_t>(difference.begin + difference.before));
+    sci_(SCI_REPLACETARGET, difference.after, file.text.data() + difference.begin);
+    sci_(SCI_EMPTYUNDOBUFFER);
+    setting_ = false;
+    UpdateReadOnly();
+    if (GetFocus() == editor_) {
+        sci_(SCI_GOTOPOS, difference.begin + difference.after);
+    } else {
+        sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(line));
+    }
+    if (findVisible_) {
+        Search();
+    }
+    return true;
+}
+
+// --- Editing ---
+
+void FileView::SetEditable(bool editable)
+{
+    editable_ = editable;
+    UpdateReadOnly();
+}
+
+void FileView::SetLocked(bool locked)
+{
+    locked_ = locked;
+    UpdateReadOnly();
+}
+
+/// Hidden lines could be changed without being seen, so there is no editing while there are some.
+void FileView::UpdateReadOnly()
+{
+    sci_(SCI_SETREADONLY, !HasText() || !editable_ || locked_ || !exact_ || linesFiltered_);
+}
+
+std::wstring FileView::ReadOnlyReason() const
+{
+    return locked_          ? L"Wait until the files are loaded, or cancel that with Escape"
+           : !editable_     ? L"A file in an archive cannot be changed"
+           : !exact_        ? L"The file has characters that its encoding does not have, and cannot be changed"
+           : linesFiltered_ ? L"Only the lines with matches are shown; a double click shows all of them for editing"
+                            : L"";
+}
+
+std::optional<FileView::Edit> FileView::TakeEdit()
+{
+    if (!changed_) {
+        return std::nullopt;
+    }
+    std::string after = step_ ? std::move(*step_) : EncodeTextFile(Text(), file_);
+    step_.reset();
+    changed_ = false;
+    if (after == base_) {
+        return std::nullopt;
+    }
+    unsaved_ = std::hash<std::string>()(after);
+    Edit edit{std::move(base_), after};
+    base_ = std::move(after);
+    return edit;
+}
+
+/// Scintilla tells where a new step begins, such as after the caret was moved.
+void FileView::OnTyped(const SCNotification& change)
+{
+    if (changed_ && (change.modificationType & SC_STARTACTION)) {
+        std::string before = Text();
+        const auto at     = static_cast<size_t>(change.position);
+        const auto length = static_cast<size_t>(change.length);
+        if (change.modificationType & SC_MOD_INSERTTEXT) {
+            before.erase(at, length);
+        } else {
+            before.insert(at, change.text, length);
+        }
+        step_ = EncodeTextFile(before, file_);
+        Notify(kStepDone);
+        step_.reset();
+    }
+    changed_ = true;
+    if (findVisible_) {
+        SetTimer(hwnd_, kSearchTimer, kSearchDelay, nullptr);
+    }
+    Notify(kEdited);
+}
+
+/// What the encoding of the file does not have is a question mark at once, not only after saving.
+void FileView::OnInsertCheck(const SCNotification& change)
+{
+    const std::string_view text(change.text, static_cast<size_t>(change.length));
+    if (const std::string possible = Encodable(text, file_.codePage); possible != text) {
+        sci_(SCI_CHANGEINSERTION, possible.size(), possible.data());
+        MessageBeep(MB_OK);
+    }
+}
+
+/// Indents a new line like the one before.
+void FileView::OnNewLine()
+{
+    if (sci_(SCI_GETSELECTIONS) != 1) {
+        return;
+    }
+    const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+    const sptr_t line  = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret));
+    if (line == 0 || caret != sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line))) {
+        return;
+    }
+    const std::string above = TextOf(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line - 1)),
+                                     sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line - 1)));
+    const std::string indent = above.substr(0, std::min(above.find_first_not_of(" \t"), above.size()));
+    sci_(SCI_REPLACESEL, 0, indent.c_str());
+}
+
+void FileView::ShowEditMenu(POINT point)
+{
+    if (point.x == -1 && point.y == -1) { // opened with the keyboard
+        const auto caret = sci_(SCI_GETCURRENTPOS);
+        point = {static_cast<LONG>(sci_(SCI_POINTXFROMPOSITION, 0, caret)),
+                 static_cast<LONG>(sci_(SCI_POINTYFROMPOSITION, 0, caret) + sci_(SCI_TEXTHEIGHT))};
+        ClientToScreen(editor_, &point);
+    }
+    const bool writable = !sci_(SCI_GETREADONLY);
+    const bool selected = !sci_(SCI_GETSELECTIONEMPTY);
+    HMENU menu = CreatePopupMenu();
+    const auto add = [menu](UINT id, const wchar_t* text, bool enabled) {
+        AppendMenuW(menu, MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, text);
+    };
+    add(IDM_EDIT_UNDO, L"&Undo\tCtrl+Z", writable);
+    add(IDM_EDIT_REDO, L"&Redo\tCtrl+Y", writable);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(SCI_CUT, L"Cu&t\tCtrl+X", writable && selected);
+    add(SCI_COPY, L"&Copy\tCtrl+C", selected);
+    add(SCI_PASTE, L"&Paste\tCtrl+V", writable && sci_(SCI_CANPASTE));
+    add(SCI_CLEAR, L"&Delete\tDel", writable && selected);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
+    const auto command = static_cast<UINT>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO) {
+        SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
+    } else if (command == SCI_COPY) {
+        SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
+    } else if (command != 0) {
+        sci_(command);
     }
 }
 
@@ -315,6 +555,7 @@ void FileView::Clear()
     path_.clear();
     unsaved_.reset();
     file_ = {};
+    base_.clear();
     language_ = Language::None;
     SetText();
     ShowWindow(hwnd_, SW_HIDE);
@@ -332,9 +573,9 @@ std::wstring FileView::Description() const
     return std::wstring(LanguageName(language_)) + L"  |  " + EncodingName(file_) + L"  |  " + lineEnds;
 }
 
-void FileView::NotifyStatus() const
+void FileView::Notify(int code) const
 {
-    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kStatusChanged),
+    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), code),
                  reinterpret_cast<LPARAM>(hwnd_));
 }
 
@@ -508,7 +749,10 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
             HighlightBraces();
             HighlightSelectedWord();
-            NotifyStatus();
+            Notify(kStatusChanged);
+        }
+        if (notification.updated & SC_UPDATE_CONTENT) {
+            UpdateMargins();
         }
         break;
     case SCN_PAINTED: // after everything that changes the visible lines
@@ -517,7 +761,24 @@ void FileView::OnNotify(const NMHDR& header)
     case SCN_MODIFIED:
         if (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
             miniMap_.Reset();
+            searchStale_ = true;
+            if (!setting_) {
+                OnTyped(notification);
+            }
+        } else if ((notification.modificationType & SC_MOD_INSERTCHECK) && !setting_) {
+            OnInsertCheck(notification);
         }
+        break;
+    case SCN_CHARADDED:
+        if (notification.ch == (sci_(SCI_GETEOLMODE) == SC_EOL_CR ? '\r' : '\n')) {
+            OnNewLine();
+        }
+        break;
+    case SCN_MODIFYATTEMPTRO:
+        Notify(kReadOnly);
+        break;
+    case SCN_FOCUSOUT:
+        Notify(kLeft);
         break;
     case SCN_DOUBLECLICK:
         if (linesFiltered_ || filterPaused_) { // once Scintilla is done with the click
@@ -526,7 +787,7 @@ void FileView::OnNotify(const NMHDR& header)
         break;
     case SCN_ZOOM:
         UpdateMargins();
-        NotifyStatus();
+        Notify(kStatusChanged);
         break;
     default:
         break;
@@ -677,6 +938,7 @@ void FileView::ClearSearch()
 void FileView::Search()
 {
     ClearSearch();
+    searchStale_ = false;
     const std::string query = ToUtf8(find_.Text());
     const sptr_t length     = sci_(SCI_GETLENGTH);
     sci_(SCI_SETSEARCHFLAGS, (find_.MatchCase() ? SCFIND_MATCHCASE : 0) | (find_.WholeWord() ? SCFIND_WHOLEWORD : 0) |
@@ -718,7 +980,7 @@ void FileView::FindNext(bool forward)
         ShowFind();
         return;
     }
-    if (matches_.empty()) {
+    if (matches_.empty() || searchStale_) {
         Search();
     }
     if (matches_.empty()) {
@@ -785,12 +1047,14 @@ void FileView::UpdateLineFilter()
             sci_(SCI_COLOURISE, 0, -1);
             sci_(SCI_FOLDALL, SC_FOLDACTION_EXPAND);
             UpdateMargins();
+            UpdateReadOnly();
         }
         HideUnmatchedLines();
     } else if (linesFiltered_) {
         linesFiltered_ = false;
         sci_(SCI_SHOWLINES, 0, sci_(SCI_GETLINECOUNT) - 1);
         UpdateMargins();
+        UpdateReadOnly();
         sci_(SCI_SCROLLCARET);
     }
 }

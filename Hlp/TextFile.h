@@ -29,6 +29,11 @@ struct TextFile {
 TextFile ReadTextFile(const std::filesystem::path& file);
 /// Likewise for the content of a file.
 TextFile DecodeTextFile(std::string bytes);
+/// The bytes for a text in UTF-8, with the code page and the byte order mark of the file. A character
+/// that the code page does not have becomes a question mark, see Encodable().
+std::string EncodeTextFile(std::string_view text, const TextFile& file);
+/// The text with a question mark for each character that the code page does not have.
+std::string Encodable(std::string_view text, UINT codePage);
 
 /// Reads the bytes as they are. Returns the reason if that fails, otherwise an empty string.
 std::wstring ReadFileBytes(const std::filesystem::path& file, std::string& bytes);

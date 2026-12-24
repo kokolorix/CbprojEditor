@@ -202,6 +202,44 @@ TextFile DecodeTextFile(std::string bytes)
     return file;
 }
 
+std::string EncodeTextFile(std::string_view text, const TextFile& file)
+{
+    if (file.codePage == CP_UTF8) {
+        return (file.byteOrderMark ? "\xEF\xBB\xBF" : "") + std::string(text);
+    }
+    std::wstring wide = Decode(text, CP_UTF8);
+    std::string bytes;
+    if (file.codePage == kUtf16Le || file.codePage == kUtf16Be) {
+        if (file.byteOrderMark) {
+            wide.insert(0, 1, L'\xFEFF');
+        }
+        bytes.reserve(wide.size() * 2);
+        for (const wchar_t c : wide) {
+            const char low  = static_cast<char>(c & 0xFF);
+            const char high = static_cast<char>(c >> 8);
+            bytes += file.codePage == kUtf16Le ? low : high;
+            bytes += file.codePage == kUtf16Le ? high : low;
+        }
+        return bytes;
+    }
+    const int length = static_cast<int>(wide.size());
+    bytes.resize(static_cast<size_t>(WideCharToMultiByte(file.codePage, WC_NO_BEST_FIT_CHARS, wide.data(), length,
+                                                         nullptr, 0, nullptr, nullptr)));
+    WideCharToMultiByte(file.codePage, WC_NO_BEST_FIT_CHARS, wide.data(), length, bytes.data(),
+                        static_cast<int>(bytes.size()), nullptr, nullptr);
+    return bytes;
+}
+
+std::string Encodable(std::string_view text, UINT codePage)
+{
+    if (codePage == CP_UTF8 || codePage == kUtf16Le || codePage == kUtf16Be) {
+        return std::string(text);
+    }
+    TextFile file;
+    file.codePage = codePage;
+    return ToUtf8(Decode(EncodeTextFile(text, file), codePage));
+}
+
 std::wstring EncodingName(const TextFile& file)
 {
     switch (file.codePage) {

@@ -338,13 +338,19 @@ const wchar_t* LanguageName(Language language)
 void ConfigureEditor(const Sci& sci, int pointSize)
 {
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
-    sci(SCI_SETUNDOCOLLECTION, 0);
+    sci(SCI_USEPOPUP, SC_POPUP_NEVER); // the file view has its own
     sci(SCI_SETREADONLY, 1);
     sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
     sci(SCI_SETSCROLLWIDTHTRACKING, 1);
     sci(SCI_SETMULTIPLESELECTION, 1);
     sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
     sci(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF32); // counts a large selection at once
+
+    // The window undoes, as a step may change other files as well. These would do it here only.
+    for (const int key : {'Z' | SCMOD_CTRL << 16, 'Y' | SCMOD_CTRL << 16, 'Z' | (SCMOD_CTRL | SCMOD_SHIFT) << 16,
+                          SCK_BACK | SCMOD_ALT << 16}) {
+        sci(SCI_CLEARCMDKEY, static_cast<uptr_t>(key));
+    }
 
     // By itself Scintilla has only those of the numeric keypad.
     for (const auto& [key, command] : std::initializer_list<std::pair<int, int>>{

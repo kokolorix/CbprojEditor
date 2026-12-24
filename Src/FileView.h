@@ -12,8 +12,9 @@
 #include "MiniMap.h"
 #include "TextFile.h"
 
-/// Shows the content of a file with Scintilla, or the reason why it cannot be shown. Read-only for
-/// now; the encoding and the line ends of the file are kept for writing it back later.
+/// Shows the content of a file with Scintilla and lets the user change it, or shows the reason why
+/// there is none. It writes nothing: the parent takes the changed text, in the encoding of the file,
+/// and has the steps to undo.
 ///
 /// As in ClipWatch there is a search bar above the text, and a minimap on the right. Dragging the left
 /// edge of the minimap changes its width.
@@ -23,6 +24,14 @@ public:
     static constexpr int kFindToggled = 1;
     /// And with this one when the selection or the zoom has changed.
     static constexpr int kStatusChanged = 2;
+    /// The user has changed the text.
+    static constexpr int kEdited = 3;
+    /// Now TakeEdit() returns one step to undo, and another one has begun.
+    static constexpr int kStepDone = 4;
+    /// The user tries to change a text that cannot be changed now, see ReadOnlyReason().
+    static constexpr int kReadOnly = 5;
+    /// The text has lost the focus.
+    static constexpr int kLeft = 6;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -41,9 +50,25 @@ public:
     /// Reads the file and shows it, unless it is the one that is shown already. An open search goes
     /// on in the new file.
     void Show(const std::wstring& path);
-    /// Shows a text of the file that is not saved yet. If the file is shown already, the place in it
-    /// stays.
+    /// Shows a text of the file that is not saved yet. If the file is shown already, only what differs
+    /// is replaced, and the place in it stays; with the focus the caret goes to the change.
     void Show(const std::wstring& path, const std::string& bytes);
+    /// Whether the file can be changed at all; false for one in an archive.
+    void SetEditable(bool editable);
+    /// For a while, such as during loading.
+    void SetLocked(bool locked);
+    std::wstring ReadOnlyReason() const;
+
+    /// The bytes of the file before and after a change by the user.
+    struct Edit {
+        std::string before;
+        std::string after;
+    };
+    /// What has changed since the last call, or since the file is shown.
+    std::optional<Edit> TakeEdit();
+    /// Whether there is something to take.
+    bool Changed() const { return changed_; }
+    const std::wstring& Path() const { return path_; }
     /// Shows the reason why there is no file, under a title that stands for its path.
     void ShowProblem(const std::wstring& title, const std::wstring& problem);
     /// Selects the place and scrolls to it.
@@ -99,10 +124,17 @@ private:
 
     bool CreateControls();
     void Layout();
-    void SetFile(const std::wstring& path, TextFile file);
+    void SetFile(const std::wstring& path, TextFile file, std::string bytes);
     void SetText();
+    bool ReplaceText(const TextFile& file);
+    std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
+    void UpdateReadOnly();
+    void OnTyped(const SCNotification& change);
+    void OnInsertCheck(const SCNotification& change);
+    void OnNewLine();
+    void ShowEditMenu(POINT point);
+    void Notify(int code) const;
     void UpdateMargins();
-    void NotifyStatus() const;
     sptr_t CharactersBefore(sptr_t position) const;
     void HighlightBraces();
     void HighlightSelectedWord();
@@ -133,10 +165,18 @@ private:
     std::wstring path_; ///< Empty if nothing is shown.
     TextFile file_;     ///< Its text is only in the control.
     std::optional<size_t> unsaved_; ///< Hash of the text if it does not come from the disk.
+    std::string base_;              ///< The bytes of the file without what the user has changed since.
+    std::optional<std::string> step_; ///< The bytes at the end of a step, while the next one begins.
+    bool changed_  = false;         ///< The user has changed the text since base_.
+    bool setting_  = false;         ///< The text is changed here, not by the user.
+    bool editable_ = false;
+    bool locked_   = false;
+    bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
 
     bool findVisible_ = false;
     bool invalidRegex_ = false;
+    bool searchStale_ = false;   ///< The text has changed since the last search.
     bool linesFiltered_ = false; ///< Lines without a match are hidden.
     bool filterPaused_ = false;  ///< All lines are shown after a double click, although the filter is on.
     std::vector<Range> matches_; ///< In the order of the text.

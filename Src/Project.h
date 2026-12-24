@@ -4,6 +4,7 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -35,6 +36,7 @@ struct SourceFile {
     std::vector<PropertySection> sections;
     std::vector<size_t> items;       ///< Positions of its elements in the project file; none if it has no own.
     bool mainSource = false;         ///< The project cannot do without it.
+    bool modified = false;           ///< Differs from the file on the disk.
 };
 
 /// An .optset file, whose options a configuration imports before it sets its own.
@@ -42,6 +44,7 @@ struct OptionSet {
     std::filesystem::path path;
     std::wstring name;                     ///< File name without directory.
     std::wstring error;                    ///< Why the file could not be read; empty if it was.
+    bool modified = false;                 ///< Differs from the file on the disk.
     std::vector<PropertySection> options;  ///< As a section with an empty title, or the condition as title.
     std::vector<PropertySection> sections; ///< What the tree node shows.
 };
@@ -109,8 +112,10 @@ size_t TextHash(std::string_view text);
 
 /// Reads a .cbproj. Throws xml::Error.
 Project LoadProject(const std::filesystem::path& file);
-/// Likewise from a text that is not saved yet.
-Project LoadProject(const std::filesystem::path& file, std::string_view text);
+/// The text of a file that is not saved yet, or nullptr if there is none.
+using UnsavedText = std::function<const std::string*(const std::filesystem::path& file)>;
+/// Likewise from a text that is not saved yet, and with such option sets.
+Project LoadProject(const std::filesystem::path& file, std::string_view text, const UnsavedText& unsaved = {});
 /// Never throws; the error is in the project.
 Project LoadProjectOrError(const std::filesystem::path& file);
 

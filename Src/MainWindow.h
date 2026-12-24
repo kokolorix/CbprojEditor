@@ -94,6 +94,12 @@ private:
               const std::function<std::vector<EditedFiles::Edit>()>& others = {});
     void ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded = {});
     void FinishEditing();
+    void OnFileCommand(int code);
+    void CommitText();
+    void UpdateTree();
+    bool AffectsTree(const std::filesystem::path& file) const;
+    void ShowFile(const std::filesystem::path& path, bool editable);
+    void UpdateTitle();
     void UndoRedo(bool undo);
     bool Save();
     bool ConfirmDiscard();
@@ -140,6 +146,8 @@ private:
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
 
     EditedFiles edited_;
+    std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
+    std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.

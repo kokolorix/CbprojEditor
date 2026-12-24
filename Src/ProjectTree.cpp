@@ -88,7 +88,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeOptionSets(const std::vector<Opt
     std::vector<Node> nodes;
     for (const OptionSet& set : optionSets) {
         const std::wstring path = set.path.wstring();
-        Node& node = nodes.emplace_back(MakeNode(set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
+        Node& node = nodes.emplace_back(MakeNode(set.modified ? set.name + kModified : set.name, set.error.empty() ? Icon::OptionSet : Icon::ProjectError,
                                                  set.error.empty() ? path : path + L"\r\n" + set.error, &set.sections));
         node.file     = &set.path.native();
         node.searched = true;
@@ -112,7 +112,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeConfigurations(const std::vector
 
 ProjectTree::Node ProjectTree::MakeFile(const SourceFile& file)
 {
-    Node node = MakeNode(file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path, &file.sections);
+    Node node = MakeNode(file.modified ? file.name + kModified : file.name, file.members.empty() ? FileIcon(file.path) : Icon::Unit, file.path, &file.sections);
     node.file     = &file.path;
     node.searched = true;
     node.source   = &file;

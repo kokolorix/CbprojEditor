@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -24,11 +25,16 @@ public:
     /// Sets new texts, which are undone together.
     void Change(std::vector<Edit> edits);
 
-    bool CanUndo() const { return done_ > 0; }
-    bool CanRedo() const { return done_ < steps_.size(); }
-    /// Both return the files that have another text now.
-    std::vector<std::filesystem::path> Undo();
-    std::vector<std::filesystem::path> Redo();
+    /// With a file only the steps that have changed it count, otherwise all of them.
+    bool CanUndo(const std::filesystem::path& file = {}) const { return FindStep(file, true) != nullptr; }
+    bool CanRedo(const std::filesystem::path& file = {}) const { return FindStep(file, false) != nullptr; }
+    /// Both return the files that have another text now. They throw xml::Error if the step has changed
+    /// more files and one of those has a later change, which has to be undone first.
+    std::vector<std::filesystem::path> Undo(const std::filesystem::path& file = {});
+    std::vector<std::filesystem::path> Redo(const std::filesystem::path& file = {});
+
+    /// Takes over what another program has written, if the file is not changed here. The steps end there.
+    void Refresh(const std::filesystem::path& file);
 
     bool Modified(const std::filesystem::path& file) const;
     std::vector<std::filesystem::path> Modified() const;
@@ -47,10 +53,23 @@ private:
         std::optional<std::string> current; ///< Nothing if creating it was undone.
         bool Modified() const { return current && current != saved; }
     };
+    /// What a step has replaced in a file.
+    struct Part {
+        std::filesystem::path path;
+        size_t at = 0;
+        std::string before;
+        std::string after;
+        bool created = false; ///< The file did not exist before.
+    };
+    struct Step {
+        std::vector<Part> parts;
+        bool undone = false;
+    };
+    const Step* FindStep(const std::filesystem::path& file, bool undo) const;
+    std::vector<std::filesystem::path> Go(const std::filesystem::path& file, bool undo);
     const File* Find(const std::filesystem::path& path) const;
     File* Find(const std::filesystem::path& path);
 
     std::vector<File> files_;
-    std::vector<std::vector<Edit>> steps_;
-    size_t done_ = 0; ///< The steps from here on can be redone.
+    std::deque<Step> steps_; ///< In the order in which they were made.
 };

@@ -51,8 +51,8 @@ of a group show the number of its projects and the time it took to read them.
 
 The middle shows the file of the selected node, be it a project, a group, an
 option set, a source file, a form or a header; it is empty for a node without a
-file, such as a configuration or a temporary group. The text cannot be edited here; it has
-syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
+file, such as a configuration or a temporary group. The text can be edited, see
+*Editing*; it has syntax colors, line numbers and folding. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
 Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
 is selected with the number of characters and lines, then the language, the
 encoding and the line ends, and the zoom. A click on the zoom opens a menu, a
@@ -109,15 +109,27 @@ change. Without a change the file is not written at all.
 - **Main source:** a form that is added or cloned gets its `USEFORM` line there.
   With the unit this line is removed again, and so is the line
   `Application->CreateForm` for it, which would not compile any more.
+- **Text:** the file in the middle can be edited, in the filesystem tab as well.
+  What is typed into a project, a group or an option set shows in the tree and in
+  the properties after a short pause. While such a text has errors, the tree stays
+  as it was and the status bar names the error; saving is still possible. New
+  lines get the line end of the file and the indentation of the line above. The
+  encoding stays; a character that it does not have becomes a question mark at
+  once. The first letter beyond ASCII in a C++, Pascal or form file without a byte
+  order mark is written as ANSI, as C++Builder does it. Tab belongs to the text,
+  Ctrl+Tab leaves it. Files in archives cannot be edited, nor can any text while
+  only the lines with matches are shown.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
 
-The values of option sets and the target platforms cannot be edited.
+The properties of option sets and the target platforms cannot be edited in the
+list, only in the text.
 
 Changes are kept in memory until File → Save (Ctrl+S) writes all changed files.
-Until then the title and the projects concerned have a `*`, and the middle shows
+Until then the title and the files concerned have a `*`, and the middle shows
 the file as it will be saved. Edit → Undo (Ctrl+Z) and Redo (Ctrl+Y) go back and
-forth, also after saving. Before changes would get lost, CbprojEditor asks. It
+forth, also after saving. In the text they concern only its file, elsewhere the
+last change of all. Before changes would get lost, CbprojEditor asks. It
 also asks before it overwrites a file that another program has changed in the
 meantime.
 

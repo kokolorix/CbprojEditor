@@ -509,7 +509,7 @@ xml::Node LoadMsBuildFile(const fs::path& file)
 }
 
 /// Never throws xml::Error: a project is worth showing without its option set.
-OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include)
+OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include, const UnsavedText& unsaved)
 {
     const SourceFile file = MakeFile(directory, include);
     OptionSet set;
@@ -517,7 +517,9 @@ OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include)
     set.name = file.name;
     set.sections = file.sections;
     try {
-        for (const xml::Node& group : LoadMsBuildFile(set.path).children) {
+        const std::string* text = unsaved ? unsaved(set.path) : nullptr;
+        const xml::Node root    = text ? ParseMsBuildFile(*text) : LoadMsBuildFile(set.path);
+        for (const xml::Node& group : root.children) {
             if (group.name == L"PropertyGroup" && !group.children.empty()) {
                 set.options.push_back({std::wstring(group.Attribute(L"Condition")), ReadOnly(ReadProperties(group))});
             }
@@ -638,7 +640,7 @@ std::vector<fs::path> ProjectPaths(const fs::path& group, std::string_view text)
     return ProjectPaths(ParseMsBuildFile(text), group.parent_path());
 }
 
-Project LoadProject(const fs::path& file, std::string_view text)
+Project LoadProject(const fs::path& file, std::string_view text, const UnsavedText& unsaved)
 {
     const xml::Node root = ParseMsBuildFile(text);
     const fs::path directory = file.parent_path();
@@ -679,7 +681,7 @@ Project LoadProject(const fs::path& file, std::string_view text)
             if (EqualNoCase(fs::path(include).extension().wstring(), L".optset")) {
                 // Without a condition of the usual form it applies everywhere, like Base.
                 const std::wstring key = SettingsKey(group.Attribute(L"Condition")).value_or(L"Base");
-                settings.optionSets[key].push_back(LoadOptionSet(directory, include));
+                settings.optionSets[key].push_back(LoadOptionSet(directory, include, unsaved));
             }
         } else if (group.name == L"ItemGroup") {
             for (const xml::Node& node : group.children) {
