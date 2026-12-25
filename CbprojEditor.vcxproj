@@ -176,6 +176,8 @@
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
+    <ClCompile Include="Src\HistoryDialog.cpp" />
+    <ClCompile Include="Src\NavigationHistory.cpp" />
     <ClCompile Include="Src\PaletteView.cpp" />
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
@@ -234,6 +236,8 @@
     <ClInclude Include="Src\Guidelines.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PaletteView.h" />
+    <ClInclude Include="Src\HistoryDialog.h" />
+    <ClInclude Include="Src\NavigationHistory.h" />
     <ClInclude Include="Src\Places.h" />
     <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
