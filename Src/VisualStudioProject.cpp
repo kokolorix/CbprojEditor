@@ -901,6 +901,11 @@ std::wstring Maker::ToolsetProject()
     for (const std::wstring& import : settings.imports) {
         text += L"  <Import Project=\"" + xml::Escape(FromSettings(import)) + L"\" />\r\n";
     }
+    if (text.find(L"<BcbBpiOutDir>") != std::wstring::npos) { // the linker does not make the folder, and the toolset only for Delphi units
+        text += L"  <Target Name=\"MakeBpiFolder\" BeforeTargets=\"PrepareForBuild\">\r\n"
+                L"    <MakeDir Directories=\"$(BcbBpiOutDir)\" />\r\n"
+                L"  </Target>\r\n";
+    }
     return text + L"  <ImportGroup Label=\"ExtensionTargets\" />\r\n</Project>\r\n";
 }
 
