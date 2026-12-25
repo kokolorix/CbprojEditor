@@ -47,8 +47,8 @@ std::vector<FormDesigner::ItemCommand> FormDesigner::AddCommands()
         } else if (component.Is(L"TMenuItem") && component.parent) {
             const size_t place = PlaceOf(component);
             menuItem(L"&Add Item", *component.parent, place + 1, false);
-            menuItem(L"&Insert Item Before", *component.parent, place, false);
-            menuItem(L"Add Su&bmenu Item", component, component.children.size(), false);
+            menuItem(L"Insert Item &Before", *component.parent, place, false);
+            menuItem(L"Add S&ubmenu Item", component, component.children.size(), false);
             menuItem(L"Add &Separator", *component.parent, place + 1, true);
         }
         const form::Component* list = component.Is(L"TContainedAction") ? component.parent : &component;
@@ -57,7 +57,7 @@ std::vector<FormDesigner::ItemCommand> FormDesigner::AddCommands()
             for (const vcl::ActionCategory& category : vcl::StandardActions()) {
                 for (const vcl::StandardAction& action : category.actions) {
                     commands.push_back({action.creation->className,
-                                        L"Add S&tandard Action\t" + (category.name.empty() ? L"(No Category)" : category.name),
+                                        L"Add Standa&rd Action\t" + (category.name.empty() ? L"(No Category)" : category.name),
                                         [this, list, &action] { AddAction(*list, &action); }});
                 }
             }

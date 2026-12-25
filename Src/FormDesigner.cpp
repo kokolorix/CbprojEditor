@@ -1034,7 +1034,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         }
         const bool movable = items || (component && (component->Is(L"TMenuItem") || component->Is(L"TContainedAction")));
         if (movable) {
-            append(kMoveUp, CanMoveItems(true), L"Move &Up\tCtrl+Up");
+            append(kMoveUp, CanMoveItems(true), L"Mo&ve Up\tCtrl+Up");
             append(kMoveDown, CanMoveItems(false), L"Move Do&wn\tCtrl+Down");
         }
         if (movable || !adding.empty()) {
@@ -1048,7 +1048,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         if (pages) {
             append(kNewPage, editable_, L"New Pa&ge");
         }
-        append(kParent, component && component->parent, L"Select P&arent\tEsc");
+        append(kParent, component && component->parent, L"Se&lect Parent\tEsc");
     }
     separate();
     append(kText, SelectedPosition().has_value(), L"View as Te&xt\tAlt+F12");

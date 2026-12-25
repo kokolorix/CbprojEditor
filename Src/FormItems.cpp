@@ -91,9 +91,8 @@ std::vector<std::string> TextsOf(const Model& model, const Content& content, con
     return texts;
 }
 
-std::string Join(const std::vector<std::string>& items, std::string_view indent, std::string_view lineEnd)
+std::string Join(const std::vector<std::string>& items, const std::string& inner, std::string_view lineEnd)
 {
-    const std::string inner = std::string(indent) + std::string(kStep);
     std::string text = "<";
     for (const std::string& item : items) {
         text += std::string(lineEnd) + inner + Reindent(item, {}, inner, lineEnd);
@@ -101,18 +100,46 @@ std::string Join(const std::vector<std::string>& items, std::string_view indent,
     return text + ">";
 }
 
+/// Without the component if the file has nothing of it any more, as it is only inherited. Likewise with those around it.
+std::string WithoutEmpty(std::string text, Path path)
+{
+    for (; !path.empty(); path.pop_back()) {
+        const std::unique_ptr<dfm::Object> root = dfm::Parse(text);
+        const dfm::Object* at = root.get();
+        for (const std::wstring& name : path) {
+            const auto it = std::ranges::find_if(at->children, [&name](const auto& child) { return EqualNoCase(child->name, name); });
+            if (it == at->children.end()) {
+                return text;
+            }
+            at = it->get();
+        }
+        if (at->kind != dfm::Object::Kind::Inherited || at->index || !at->properties.empty() || !at->children.empty()) {
+            return text;
+        }
+        const dfm::Span lines = Lines(text, at->span);
+        text.erase(lines.begin, lines.end - lines.begin);
+    }
+    return text;
+}
+
 /// The text of the form with other items. What is again as in the ancestor is not stored.
 std::string WithItems(const Model& model, const Collection& collection, const Content& content,
                       const std::vector<std::string>& items, std::vector<Change> changes = {})
 {
-    std::optional<dfm::MakeValue> value = [items](std::string_view indent, std::string_view lineEnd) {
-        return Join(items, indent, lineEnd);
+    std::optional<std::string> present; // someone may have indented them in another way
+    if (content.own && !content.own->value.items.empty()) {
+        present = IndentOf(model.document->file.text, content.own->value.items.front().span.begin);
+    }
+    std::optional<dfm::MakeValue> value = [items, present](std::string_view indent, std::string_view lineEnd) {
+        return Join(items, present.value_or(std::string(indent) + std::string(kStep)), lineEnd);
     };
     if (content.inherited && TextsOf(model, content, content.inherited) == items) {
         value.reset();
     }
+    const bool stored = value.has_value();
     changes.push_back({collection.owner, {{collection.name, std::move(value)}}});
-    return Apply(model, std::move(changes));
+    std::string text = Apply(model, std::move(changes));
+    return stored ? text : WithoutEmpty(std::move(text), collection.owner.path);
 }
 
 /// The first number from one on that no other item has in the same property.
