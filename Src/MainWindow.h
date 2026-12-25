@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "CommandLine.h"
 #include "ContentSearch.h"
 #include "EditedFiles.h"
 #include "ExplorerView.h"
@@ -17,6 +18,7 @@
 #include "FilterBar.h"
 #include "FormDesigner.h"
 #include "Loader.h"
+#include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
 #include "Settings.h"
@@ -43,10 +45,24 @@ public:
 
     /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
     /// temporary group. Until then, and on an error, the current content stays.
-    void Open(std::vector<std::filesystem::path> files);
+    ///
+    /// @param place  Where to go then.
+    void Open(std::vector<std::filesystem::path> files, std::optional<Place> place = std::nullopt);
     /// Likewise, but adds their projects to the current content: to the group that is open, otherwise
     /// to a temporary group that is made from it.
     void Add(std::vector<std::filesystem::path> files);
+    /// Shows a place in what is open, whatever its group is. A file that belongs to no project is shown
+    /// as well.
+    ///
+    /// @param focus  Whether the file gets the focus.
+    /// @return False if the file is not there; the status bar says so then.
+    bool GoTo(const Place& place, bool focus = true);
+
+    /// What the program was started with.
+    void Open(const CommandLine& line);
+    /// Lets a window that has the group and the projects open already go to the file, also one of
+    /// another process. Returns false if there is none.
+    static bool HandOver(const CommandLine& line);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -88,6 +104,9 @@ private:
     void ShowPropertyMenu(POINT point);
     void CloseFile();
     void OnLoaded(WPARAM run);
+    bool OnHandedOver(const COPYDATASTRUCT& data);
+    bool HasOpen(const CommandLine& line) const;
+    void GoToHandedOver();
     void CancelLoading();
     void ShowProgress();
     void HideProgress();
@@ -197,12 +216,14 @@ private:
 
     EditedFiles edited_;
     std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
+    std::filesystem::path loose_; ///< The file shown instead of the selected one, as the page on the left does not have it.
     std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
     int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.
     bool zoomReset_ = false;     ///< By a double click, whose second click must not open the menu.
     Loader loader_;
+    std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
     SettingsPage settingsPage_;

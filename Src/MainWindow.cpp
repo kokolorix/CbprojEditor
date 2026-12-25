@@ -63,6 +63,9 @@ constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, s
 constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
 constexpr UINT kTextMessage    = WM_APP + 3; // the text in the editor differs from the file now
 constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
+constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
+constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
+constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
 constexpr UINT kTreeDelay      = 700; // ms after the last key, until the tree follows the text
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
@@ -369,6 +372,16 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         CommitText();
         UpdateTree();
         return 0;
+    case WM_COPYDATA:
+        return OnHandedOver(*reinterpret_cast<const COPYDATASTRUCT*>(lParam));
+    case kHandOverMessage:
+        GoToHandedOver();
+        return 0;
+    case WM_ENABLE:
+        if (wParam && handedOver_) { // a dialog was closed
+            PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+        }
+        break;
     case WM_TIMER:
         if (wParam == kTreeTimer) {
             CommitText();
@@ -421,6 +434,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
+            loose_.clear();
             ShowSelection();
             return 0;
         }
@@ -1279,14 +1293,16 @@ std::vector<std::filesystem::path> MainWindow::AskForProjects(const wchar_t* tit
                        {});
 }
 
-void MainWindow::Open(std::vector<std::filesystem::path> files)
+void MainWindow::Open(std::vector<std::filesystem::path> files, std::optional<Place> place)
 {
     FinishEditing();
     if (files.empty() || !ConfirmDiscard()) {
         return;
     }
     const bool temporary = files.size() > 1;
-    Load({std::move(files), temporary, false});
+    LoadRequest request{std::move(files), temporary};
+    request.place = std::move(place);
+    Load(std::move(request));
 }
 
 void MainWindow::Add(std::vector<std::filesystem::path> files)
@@ -1309,6 +1325,14 @@ void MainWindow::Load(LoadRequest request)
     if (request.files.empty()) {
         return;
     }
+    if (request.place) {
+        std::error_code error;
+        for (std::filesystem::path* path : {&request.place->project, &request.place->file}) {
+            if (std::filesystem::path full = std::filesystem::absolute(*path, error); !path->empty() && !error) {
+                *path = std::move(full);
+            }
+        }
+    }
     for (std::filesystem::path& file : request.files) {
         std::error_code error;
         if (std::filesystem::path full = std::filesystem::absolute(file, error); !error) {
@@ -1329,9 +1353,11 @@ void MainWindow::OnLoaded(WPARAM run)
         return;
     }
     HideProgress();
+    PostMessageW(hwnd_, kHandOverMessage, 0, 0);
     file_.SetLocked(false);
     FinishEditing();
     LoadRequest& request = result->request;
+    const std::optional<Place> place = std::exchange(request.place, std::nullopt);
     if (!request.reload && result->error.empty()) {
         ShowPage(false); // what was opened is there
     }
@@ -1368,6 +1394,7 @@ void MainWindow::OnLoaded(WPARAM run)
             MarkModified(); // of a project that was changed, removed and is back again
         }
     } else {
+        loose_.clear();
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
         edited_.Clear();
@@ -1391,6 +1418,9 @@ void MainWindow::OnLoaded(WPARAM run)
     UpdateSummary();
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
+    if (place) {
+        GoTo(*place);
+    }
 }
 
 /// The status text about the group.
@@ -1412,6 +1442,132 @@ void MainWindow::CancelLoading()
         loader_.Cancel();
         file_.SetLocked(false);
         HideProgress();
+        PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+    }
+}
+
+// --- Started again with the same files ---
+
+namespace {
+
+/// Where the command line wants to go; nothing if it only names what to open.
+std::optional<Place> PlaceOf(const CommandLine& line)
+{
+    if (line.file.empty() && line.project.empty()) {
+        return std::nullopt;
+    }
+    Place place;
+    place.project = line.project;
+    place.file    = line.file;
+    if (line.line) {
+        place.position = TextPosition{*line.line - 1, line.column.value_or(1) - 1, 0};
+    }
+    return place;
+}
+
+} // namespace
+
+void MainWindow::Open(const CommandLine& line)
+{
+    const std::optional<Place> place = PlaceOf(line);
+    if (!line.files.empty()) {
+        Open(line.files, place);
+    } else if (place) {
+        GoTo(*place);
+    }
+}
+
+bool MainWindow::HandOver(const CommandLine& line)
+{
+    if (line.Empty()) {
+        return false;
+    }
+    std::wstring text;
+    for (const std::wstring& argument : line.Arguments()) {
+        text.append(argument).push_back(L'\0');
+    }
+    COPYDATASTRUCT data{kHandOverData, static_cast<DWORD>(text.size() * sizeof(wchar_t)), text.data()};
+
+    std::vector<HWND> windows; // the last one used comes first
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kClassName, nullptr)) != nullptr;) {
+        windows.push_back(window);
+    }
+    return std::ranges::any_of(windows, [&data](HWND window) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        AllowSetForegroundWindow(process); // this process may do that, as the user has just started it
+        DWORD_PTR taken = FALSE;
+        return SendMessageTimeoutW(window, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                                   kHandOverTimeout, &taken) &&
+               taken == TRUE;
+    });
+}
+
+/// Returns whether this window has open what the other process was started with. It does not wait for more.
+bool MainWindow::OnHandedOver(const COPYDATASTRUCT& data)
+{
+    if (data.dwData != kHandOverData || !data.lpData || data.cbData % sizeof(wchar_t) != 0) {
+        return false;
+    }
+    const std::wstring_view text(static_cast<const wchar_t*>(data.lpData), data.cbData / sizeof(wchar_t));
+    std::vector<std::wstring> arguments;
+    for (size_t start = 0; start < text.size();) {
+        const size_t end = std::min(text.find(L'\0', start), text.size());
+        arguments.emplace_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    CommandLine line = CommandLine::Parse(arguments);
+    if (!line.error.empty() || !HasOpen(line)) {
+        return false;
+    }
+    handedOver_ = std::move(line);
+    PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+    return true;
+}
+
+/// Whether the group and the projects are open here, or are just being read. A file alone has to belong to
+/// one of the projects.
+bool MainWindow::HasOpen(const CommandLine& line) const
+{
+    const bool replacing = loader_.Running() && !loader_.Request().add && !loader_.Request().reload;
+    std::vector<std::filesystem::path> open = replacing ? loader_.Request().files : open_.files;
+    if (!replacing) {
+        for (const Project& project : tree_.Content().projects) {
+            open.push_back(project.path);
+        }
+    }
+    const auto contains = [](const std::vector<std::filesystem::path>& files, const std::filesystem::path& file) {
+        return std::ranges::any_of(files, [&file](const auto& present) { return SamePath(present, file); });
+    };
+    if (line.files.empty()) {
+        return contains(open, line.file) || (!replacing && contains(ProjectFiles(), line.file));
+    }
+    return std::ranges::all_of(line.files, [&](const auto& file) { return contains(open, file); });
+}
+
+/// Comes to the front and goes to the place, but not while a file is read or a dialog is open; then this is
+/// called again afterwards.
+void MainWindow::GoToHandedOver()
+{
+    if (!handedOver_) {
+        return;
+    }
+    if (IsIconic(hwnd_)) {
+        ShowWindow(hwnd_, SW_RESTORE);
+    }
+    if (loader_.Running() || !IsWindowEnabled(hwnd_)) {
+        SetForegroundWindow(GetLastActivePopup(hwnd_));
+        return;
+    }
+    settingsPage_.Close(); // it covers the file
+    SetForegroundWindow(hwnd_);
+    const CommandLine line = *std::exchange(handedOver_, std::nullopt);
+    const std::optional<Place> place = PlaceOf(line);
+    if (!place || !HasOpen(line)) { // something else was opened in the meantime
+        return;
+    }
+    if (!GoTo(*place) && place->file.empty()) {
+        SetStatus(L"The group does not show " + place->project.wstring());
     }
 }
 
@@ -1502,6 +1658,7 @@ void MainWindow::CloseFile()
 {
     CancelLoading();
     contentSearch_.Cancel();
+    loose_.clear();
     edited_.Clear();
     tree_.Clear();
     ShowFilterStatus();
@@ -1561,6 +1718,10 @@ void MainWindow::ShowProjectSelection()
 {
     const std::optional<PropertyFile> owner = SelectedPropertyFile();
     properties_.Show(tree_.SelectedSections(), owner ? owner->path : std::filesystem::path());
+    if (!loose_.empty()) {
+        ShowFile(loose_, true);
+        return;
+    }
     const std::wstring& path = tree_.SelectedFile();
     if (path.empty()) {
         file_.Clear();
@@ -1725,22 +1886,53 @@ void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
     if (!OnReadForm(file, bytes)) {
         return;
     }
-    if (view_.filesystem) {
-        explorer_.Select(file);
-        ShowSelection();
-    } else {
-        tree_.SelectFile(file);
+    Place place;
+    if (const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject()) {
+        place.project = project->path;
     }
-    if (!SamePath(file, file_.Path())) { // the tree does not show it, such as with a filter
-        ShowFile(file, fileEditable_);
-        ShowDesigner();
-        ShowFileStatus();
-        UpdateFindCommands();
-    }
+    place.file       = file;
+    place.filesystem = view_.filesystem;
     const std::string before = bytes.substr(0, std::min(position, bytes.size()));
     const size_t line = before.rfind('\n') + 1; // npos + 1 is 0
-    file_.Reveal({static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0});
-    SetFocus(file_.Handle());
+    place.position = TextPosition{static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0};
+    GoTo(place);
+}
+
+bool MainWindow::GoTo(const Place& place, bool focus)
+{
+    std::error_code error;
+    if (!place.file.empty() && !edited_.Text(place.file) && !std::filesystem::is_regular_file(place.file, error)) {
+        SetStatus(L"Cannot find " + place.file.wstring());
+        return false;
+    }
+    FinishEditing();
+    ShowPage(place.filesystem);
+    loose_.clear();
+    const bool selected = place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
+    if (place.file.empty()) {
+        return selected;
+    }
+    if (!selected) { // it belongs to no project, or a filter hides it
+        loose_ = place.file;
+    }
+    if (place.filesystem || !SamePath(place.file, file_.Path())) { // the explorer does not tell
+        ShowSelection();
+    }
+    if (place.designer && FormShown() && *place.designer != view_.designer) {
+        SwitchDesigner(*place.designer);
+        SaveView();
+    }
+    if (place.position) {
+        file_.Reveal(*place.position);
+        if (Designing()) {
+            designer_.Reveal(*place.position);
+        }
+    }
+    ShowFileStatus();
+    if (focus) {
+        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    }
+    return true;
 }
 
 /// The header with the ancestor of a form: beside the form, among the files of the projects or where their
@@ -1795,6 +1987,11 @@ void MainWindow::OnFormStatus()
 void MainWindow::ShowExplorerSelection()
 {
     const std::vector<ExplorerItem> selection = explorer_.Selection();
+    if (!loose_.empty()) {
+        properties_.Show({});
+        ShowFile(loose_, true);
+        return;
+    }
     if (selection.size() != 1) {
         properties_.Show(selection.empty() ? std::vector<PropertySection>()
                                            : std::vector<PropertySection>{
@@ -1831,6 +2028,9 @@ void MainWindow::ShowPage(bool filesystem)
                                    IsChild(explorer_.Handle(), focus));
     const bool changed = view_.filesystem != filesystem;
     view_.filesystem = filesystem;
+    if (changed) {
+        loose_.clear();
+    }
     tabs_.SetActive(filesystem ? 1 : 0);
     explorer_.Show(filesystem);
     ShowWindow(filter_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
@@ -1855,6 +2055,7 @@ void MainWindow::OnExplorerSelection(bool focus)
     if (!view_.filesystem) {
         return;
     }
+    loose_.clear();
     ShowSelection();
     if (focus && (Designing() || file_.HasText())) {
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
@@ -1886,6 +2087,7 @@ void MainWindow::FilterProjects(ContentHits contents)
 {
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     if (tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)})) {
+        loose_.clear();
         ShowSelection();
     }
     SetCursor(previous);
