@@ -790,6 +790,10 @@ void FormDesigner::OnViewOpen(const form::Component& component)
 /// Of the selected component or item.
 void FormDesigner::OpenDefaultEvent()
 {
+    if (SelectedImages()) {
+        Try([this] { EditSelectedImages(); });
+        return;
+    }
     const form::Target target = model_ ? form::Resolve(*model_, selection_) : form::Target();
     if (!target.component) {
         return;

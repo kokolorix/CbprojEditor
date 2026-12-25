@@ -175,6 +175,8 @@
     <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyGrid.cpp" />
+    <ClCompile Include="Src\ImageStrip.cpp" />
+    <ClCompile Include="Src\ImagesDialog.cpp" />
     <ClCompile Include="Src\StringsDialog.cpp" />
     <ClCompile Include="Src\Unit.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
@@ -259,6 +261,8 @@
     <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyGrid.h" />
+    <ClInclude Include="Src\ImageStrip.h" />
+    <ClInclude Include="Src\ImagesDialog.h" />
     <ClInclude Include="Src\StringsDialog.h" />
     <ClInclude Include="Src\Unit.h" />
     <ClInclude Include="Src\PropertyPanel.h" />

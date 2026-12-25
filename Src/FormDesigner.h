@@ -197,6 +197,9 @@ private:
     };
     /// What can be added at the selection. The first one is for Ins.
     std::vector<ItemCommand> AddCommands();
+    /// The selected component if it has images that EditSelectedImages() can change.
+    const form::Component* SelectedImages() const;
+    void EditSelectedImages();
     void AddMenuItem(const form::Component& host, size_t place, bool separator);
     void AddAction(const form::Component& list, const vcl::StandardAction* standard);
     void AddEntry(const form::Entry& entry, const form::Component& host, size_t place);

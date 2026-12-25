@@ -17,6 +17,7 @@ using std::min;
 #include <gdiplus.h>
 
 #include "ComponentIcon.h"
+#include "ImageStrip.h"
 #include "Project.h"
 
 #pragma comment(lib, "uxtheme.lib")
@@ -341,15 +342,8 @@ HIMAGELIST Painter::Images(const Component& component)
 {
     const auto [it, added] = images_.try_emplace(&component);
     const dfm::Property* bitmap = component.Find(L"Bitmap");
-    if (added && bitmap && !bitmap->value.binary.empty()) {
-        const std::string& data = bitmap->value.binary;
-        const size_t begin = std::string_view(data).substr(0, 16).find("IL"); // after a length, if there is one
-        if (begin != std::string::npos) {
-            ComPtr<IStream> stream;
-            stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(data.data() + begin),
-                                            static_cast<UINT>(data.size() - begin)));
-            it->second = stream ? ImageList_Read(stream.Get()) : nullptr;
-        }
+    if (added && bitmap) {
+        it->second = images::Read(bitmap->value.binary).release();
     }
     return it->second;
 }

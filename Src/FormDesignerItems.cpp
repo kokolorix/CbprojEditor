@@ -7,6 +7,7 @@
 #include <iterator>
 #include <utility>
 
+#include "ImagesDialog.h"
 #include "Project.h"
 #include "resource.h"
 
@@ -161,6 +162,52 @@ bool FormDesigner::NameByCaption(const form::Row& row, const std::wstring& capti
     changed.text = form::Apply(model, {{{changed.selection.front(), {}}, {{L"Caption", dfm::Quoted(caption)}}}});
     Commit(changed, code, code::Rename(code.headerBytes, code.className, code.variable, from, ToUtf8(name)), code.sourceBytes);
     return true;
+}
+
+// --- Images ---
+
+/// Classes that are derived from it may store their images in another way.
+const form::Component* FormDesigner::SelectedImages() const
+{
+    if (!model_ || !editable_ || Several() || !selection_.items.empty()) {
+        return nullptr;
+    }
+    const form::Components selected = Selected();
+    return !selected.empty() && EqualNoCase(selected.front()->className, L"TImageList") ? selected.front() : nullptr;
+}
+
+void FormDesigner::EditSelectedImages()
+{
+    const form::Component* component = SelectedImages();
+    if (!component) {
+        return;
+    }
+    const dfm::Property* present = component->Find(L"Bitmap");
+    const std::string before = present ? present->value.binary : std::string();
+    images::Format format;
+    format.size    = {static_cast<LONG>(component->Integer(L"Width", format.size.cx)), static_cast<LONG>(component->Integer(L"Height", format.size.cy))};
+    format.masked  = component->Boolean(L"Masked", format.masked);
+    format.allocBy = static_cast<int>(component->Integer(L"AllocBy", format.allocBy));
+    if (const std::wstring depth = component->Name(L"ColorDepth"); !depth.empty()) {
+        format.depth = depth;
+    }
+    const bool inherited = component->Inherited(L"Bitmap") != nullptr;
+    const form::Selection selection = selection_;
+    std::optional<images::Strip> known(std::in_place, before, format);
+    const auto apply = [&](const images::Strip& strip) {
+        if (strip.HasSameImages(*known)) {
+            return true;
+        }
+        const std::string bytes = strip.Count() == 0 && !inherited ? std::string() : strip.Write();
+        const std::string former = bytes_;
+        Change({{selection, {{L"Bitmap", bytes.empty() ? std::nullopt : std::optional(dfm::Binary(bytes))}}}});
+        if (bytes_ == former) {
+            return false;
+        }
+        known.emplace(bytes, format);
+        return true;
+    };
+    EditImages(GetAncestor(panel_, GA_ROOT), model_->root->name + L"." + component->name + L" - Images", images::Strip(before, format), apply);
 }
 
 // --- Items of collections, and the order ---

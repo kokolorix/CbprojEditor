@@ -985,7 +985,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     if (!model_) {
         return;
     }
-    enum : UINT { kText = 1, kParent, kReset, kOpen, kCut, kCopy, kPaste, kDelete, kRename, kNewPage, kMoveUp, kMoveDown };
+    enum : UINT { kText = 1, kParent, kReset, kOpen, kCut, kCopy, kPaste, kDelete, kRename, kNewPage, kMoveUp, kMoveDown, kImages };
     const form::Components selected = Selected();
     const form::Component* component = selected.empty() ? nullptr : selected.front();
     const form::Row* row = property ? grid_.Selected() : nullptr;
@@ -1014,6 +1014,10 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         append(kDelete, mine || (items && editable_), L"&Delete\tDel");
         append(kRename, mine && !Several(), L"Re&name\tF2");
         separate();
+        if (SelectedImages()) {
+            append(kImages, true, L"&Edit Images...");
+            separate();
+        }
         std::vector<std::pair<std::wstring, HMENU>> menus;
         for (size_t i = 0; i < adding.size(); ++i) {
             // Those of a menu in a menu have the names of both, with a tab between them.
@@ -1067,6 +1071,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     switch (command) {
     case kMoveUp:
     case kMoveDown: Try([&] { MoveItems(command == kMoveUp); }); break;
+    case kImages: Try([this] { EditSelectedImages(); }); break;
     case kText: owner_->OnShowFormText(); break;
     case kParent: OnViewSelect({component->parent}); break;
     case kCut: OnViewCommand(FormView::Command::Cut); break;

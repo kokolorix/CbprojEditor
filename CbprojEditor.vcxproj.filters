@@ -195,6 +195,12 @@
     <ClCompile Include="Src\PropertyGrid.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ImageStrip.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ImagesDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\StringsDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -464,6 +470,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyGrid.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ImageStrip.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ImagesDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\StringsDialog.h">
