@@ -11,14 +11,21 @@
 //
 //   page <name, which may have spaces>
 //    <class>                                  one of its components
+//   actions <category, which may be empty>
+//    <class> <base>                           one of the standard actions, and what its name begins with
+//   elsewhere <class> <property>              a collection that is stored under another name
 //   class <name> <unit> <component | graphic | window | container>
 //     <property> = <value>                    what a new one stores; @ stands for its name
+//   item <collection> <class of the item>
+//     <property> = <value>                    what a new item stores. @ and a number stands for the first one from
+//                                             there on that no other item has, @name for that of the component
 //   event <type> <unit> <result> (<parameters as C++Builder writes them>)
 //
 // A container is a window that takes other controls.
 
 #include <vcl.h>
 #include <System.Actions.hpp>
+#include <Vcl.ActnList.hpp>
 #include <System.Rtti.hpp>
 #include <System.SysUtils.hpp>
 #include <System.TypInfo.hpp>
@@ -69,7 +76,23 @@ void __fastcall TakeHidden(TComponentClass const*, const System::NativeInt) {}
 
 void __fastcall TakeNonActiveX(TComponentClass const*, const System::NativeInt, TActiveXRegType) {}
 
-void __fastcall TakeActions(const System::UnicodeString, TBasicActionClass const*, const System::NativeInt, TComponentClass) {}
+struct StandardAction {
+    std::string category;
+    std::string name;
+    TMetaClass* type;
+    TComponentClass resource; // a data module that has one with its caption and so on; may be nullptr
+};
+std::vector<StandardAction> actions;
+
+void __fastcall TakeActions(const System::UnicodeString category, TBasicActionClass const* classes,
+                            const System::NativeInt high, TComponentClass resource)
+{
+    for (System::NativeInt i = 0; i <= high; ++i) {
+        if (Narrow(classes[i]->UnitName()).rfind("FMX.", 0) != 0) {
+            actions.push_back({Narrow(category), Narrow(classes[i]->ClassName()), classes[i], resource});
+        }
+    }
+}
 
 /// The names of the pages and some values are resources, which a C++Builder in another language translates. The
 /// packages themselves have the English ones.
@@ -130,22 +153,126 @@ struct DesignAccess : TComponent {
     static void Design(TComponent* component) { static_cast<DesignAccess*>(component)->SetDesigning(true, true); }
 };
 
-/// What a component that was just put on a form stores.
-std::vector<std::string> Stored(TComponent* component)
+std::vector<std::string> LinesOf(TComponent* component)
 {
     const std::unique_ptr<TMemoryStream> binary(new TMemoryStream);
     const std::unique_ptr<TStringStream> text(new TStringStream);
     binary->WriteComponent(component);
     binary->Position = 0;
     ObjectBinaryToText(binary.get(), text.get());
-    std::istringstream lines(Narrow(text->DataString));
+    std::istringstream stream(Narrow(text->DataString));
     std::vector<std::string> result;
-    std::string line;
-    bool first = true;
-    while (std::getline(lines, line)) {
+    for (std::string line; std::getline(stream, line);) {
         while (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
+        result.push_back(line);
+    }
+    return result;
+}
+
+struct Item {
+    std::string type;
+    std::vector<std::string> lines;
+};
+std::map<std::string, Item> items; // by the class of the collection
+std::vector<std::string> elsewhere;
+
+/// The lines of the items in a collection that a component stores.
+std::vector<std::vector<std::string>> ItemsIn(const std::vector<std::string>& lines, const std::string& name, const std::string& indent)
+{
+    std::vector<std::vector<std::string>> result;
+    auto line = std::find(lines.begin(), lines.end(), indent + name + " = <");
+    while (line != lines.end() && ++line != lines.end() && *line == indent + "  item") {
+        result.emplace_back();
+        for (++line; line != lines.end() && line->rfind(indent + "  end", 0) != 0; ++line) {
+            result.back().push_back(line->substr(indent.size() + 2));
+        }
+    }
+    return result;
+}
+
+/// Marks the number that counts the items. The next item has the same line with the next one.
+std::string Numbered(const std::string& line, const std::string& next)
+{
+    const std::regex pattern(R"((.*?)(\d+)('?))");
+    std::smatch first, second;
+    if (line != next && std::regex_match(line, first, pattern) && std::regex_match(next, second, pattern) &&
+        first[1] == second[1] && std::stoi(second[2]) == std::stoi(first[2]) + 1) {
+        return first[1].str() + "@" + first[2].str() + first[3].str();
+    }
+    return line;
+}
+
+/// What a new item stores, also one in a new item.
+void TakeItems(TComponent* component, TPersistent* owner, const std::string& path, int level)
+{
+    PPropList list = nullptr; // not freed, as nothing here
+    const int count = GetPropList(static_cast<PTypeInfo>(owner->ClassInfo()), list);
+    for (int i = 0; i < count; ++i) {
+        const PPropInfo property = (*list)[i];
+        if ((*property->PropType)->Kind != tkClass) {
+            continue;
+        }
+        TCollection* const collection = dynamic_cast<TCollection*>(GetObjectProp(owner, property));
+        if (!collection) {
+            continue;
+        }
+        const std::string type = Narrow(collection->ClassName());
+        const std::string name = Narrow(GetPropName(property));
+        if (level > 0 && items.count(type)) {
+            continue;
+        }
+        try {
+            collection->Clear();
+            TCollectionItem* const item = collection->Add();
+            const std::string indent(static_cast<size_t>(level) * 4 + 2, ' ');
+            const auto alone = ItemsIn(LinesOf(component), name, indent);
+            if (alone.empty()) {
+                fprintf(stderr, "%s.%s: a new item is not stored\n", path.c_str(), name.c_str());
+                if (level == 0) {
+                    elsewhere.push_back(path + " " + name);
+                }
+                continue;
+            }
+            if (items.count(type)) {
+                continue;
+            }
+            Item& entry = items[type];
+            entry.type  = Narrow(item->ClassName());
+            entry.lines = alone.front();
+            try {
+                TCollectionItem* const second = collection->Add();
+                const auto both = ItemsIn(LinesOf(component), name, indent);
+                if (both.size() == 2 && both[1].size() == entry.lines.size()) {
+                    for (size_t j = 0; j < entry.lines.size(); ++j) {
+                        entry.lines[j] = Numbered(entry.lines[j], both[1][j]);
+                    }
+                }
+                delete second;
+            } catch (...) { // some take only one
+            }
+            for (std::string& line : entry.lines) {
+                const size_t at = line.find("NewName1");
+                if (at != std::string::npos) {
+                    line.replace(at, 8, "@name");
+                }
+            }
+            TakeItems(component, item, path + "." + name, level + 1);
+        } catch (const System::Sysutils::Exception& error) {
+            fprintf(stderr, "%s.%s: %ls\n", path.c_str(), name.c_str(), error.Message.c_str());
+        } catch (...) {
+            fprintf(stderr, "%s.%s: unknown error\n", path.c_str(), name.c_str());
+        }
+    }
+}
+
+/// What a component that was just put on a form stores.
+std::vector<std::string> Stored(TComponent* component)
+{
+    std::vector<std::string> result;
+    bool first = true;
+    for (const std::string& line : LinesOf(component)) {
         if (line == "end" || line.rfind("  object ", 0) == 0) { // its parts are made again
             break;
         }
@@ -287,6 +414,15 @@ int wmain(int argc, wchar_t** argv)
     append("Additional", {"TActionManager", "TActionMainMenuBar", "TActionToolBar", "TXPColorMap", "TStandardColorMap",
                           "TTwilightColorMap", "TCustomizeDlg"});
 
+    // These too.
+    actions.push_back({"List", "TStaticListAction", __classid(TObject), nullptr});
+    actions.push_back({"List", "TVirtualListAction", __classid(TObject), nullptr});
+    actions.push_back({"Tools", "TCustomizeActionBars", __classid(TObject), nullptr});
+    std::map<std::string, std::vector<std::string>> actionLines{
+        {"TStaticListAction", {"  Category = 'List'", "  Caption = '@'", "  Items = <>"}},
+        {"TVirtualListAction", {"  Category = 'List'", "  Caption = '@'"}},
+        {"TCustomizeActionBars", {"  Category = 'Tools'", "  Caption = '&Customize...'", "  CustomizeDlg.StayOnTop = False"}}};
+
     FILE* const file = _wfopen(argv[3], L"wb");
     if (!file) {
         return 1;
@@ -308,6 +444,51 @@ int wmain(int argc, wchar_t** argv)
         for (const std::string& type : list) {
             fprintf(file, " %s\n", type.c_str());
             shown.insert(type);
+        }
+    }
+
+    // The IDE gives a new standard action what the one in the data module has, and its picture.
+    std::vector<std::string> categories;
+    for (const StandardAction& action : actions) {
+        if (known.count(action.name) && std::find(categories.begin(), categories.end(), action.category) == categories.end()) {
+            categories.push_back(action.category);
+        }
+    }
+    std::map<TComponentClass, TComponent*> modules;
+    for (const std::string& category : categories) {
+        fprintf(file, "actions %s\n", category.c_str());
+        for (const StandardAction& action : actions) {
+            if (action.category != category || !known.count(action.name)) {
+                continue;
+            }
+            std::string base = action.name.substr(1);
+            try {
+                TComponent* module = nullptr;
+                if (action.resource) {
+                    TComponent*& known = modules[action.resource];
+                    if (!known) {
+                        Application->CreateForm(action.resource, &known);
+                    }
+                    module = known;
+                }
+                for (int i = 0; module && i < module->ComponentCount; ++i) {
+                    if (module->Components[i]->ClassType() == action.type) {
+                        if (TContainedAction* contained = dynamic_cast<TContainedAction*>(module->Components[i])) {
+                            const std::string own = Narrow(contained->Category);
+                            base = own + (_strnicmp(base.c_str(), own.c_str(), own.size()) == 0 ? base.substr(own.size()) : base);
+                            base.erase(std::remove(base.begin(), base.end(), ' '), base.end());
+                        }
+                        std::vector<std::string>& lines = actionLines[action.name] = Stored(module->Components[i]);
+                        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const std::string& line) {
+                            return line.rfind("  Image", 0) == 0; // the pictures are only in C++Builder
+                        }), lines.end());
+                        break;
+                    }
+                }
+            } catch (const System::Sysutils::Exception& error) {
+                fprintf(stderr, "%s: %ls\n", action.name.c_str(), error.Message.c_str());
+            }
+            fprintf(file, " %s %s\n", action.name.c_str(), base.c_str());
         }
     }
 
@@ -348,6 +529,7 @@ int wmain(int argc, wchar_t** argv)
                     component->Name = L"NewName1";
                     lines = Stored(component);
                 }
+                TakeItems(component, component, name, 0);
             } catch (const System::Sysutils::Exception& error) {
                 fprintf(stderr, "%s: %ls\n", name.c_str(), error.Message.c_str());
             } catch (...) {
@@ -355,6 +537,9 @@ int wmain(int argc, wchar_t** argv)
             }
         }
         fprintf(file, "class %s %s %s\n", name.c_str(), unit.c_str(), kind.c_str());
+        if (lines.empty()) {
+            lines = actionLines[name];
+        }
         for (std::string line : lines) {
             if (std::regex_search(line, std::regex(R"(^  (Left|Top|TabOrder|Explicit\w+|Date|Time) = )"))) {
                 continue;
@@ -365,6 +550,18 @@ int wmain(int argc, wchar_t** argv)
             }
             fprintf(file, "%s\n", line.c_str());
         }
+    }
+
+    items["TWebActionItems"] = {"TWebActionItem", {"  Name = 'WebActionItem@1'"}}; // only a web module has them
+    for (const auto& entry : items) {
+        fprintf(file, "item %s %s\n", entry.first.c_str(), entry.second.type.c_str());
+        for (const std::string& line : entry.second.lines) {
+            fprintf(file, "%s\n", line.c_str());
+        }
+    }
+
+    for (const std::string& line : elsewhere) {
+        fprintf(file, "elsewhere %s\n", line.c_str());
     }
 
     const std::string folder = Narrow(root);

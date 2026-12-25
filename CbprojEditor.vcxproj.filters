@@ -108,6 +108,9 @@
     <ClCompile Include="Src\FormDesignerEdit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FormDesignerItems.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FormLayout.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -166,6 +169,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FormEdit.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormItems.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\NewFileDialog.cpp">
@@ -370,6 +376,9 @@
     <ClInclude Include="Src\FormProperties.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\FormText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\FormView.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -416,6 +425,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FormEdit.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormItems.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\NewFileDialog.h">

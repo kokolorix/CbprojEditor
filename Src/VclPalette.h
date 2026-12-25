@@ -26,6 +26,28 @@ struct Creation {
 /// nullptr if the class is not one of the VCL.
 const Creation* FindCreation(std::wstring_view className);
 
+/// What a new item of a collection stores.
+struct ItemCreation {
+    std::wstring className;
+    std::vector<std::string> stored; ///< Its lines, see the item lines in Tools/VclPalette.cpp.
+};
+
+/// By the class of the collection; nullptr if it is unknown.
+const ItemCreation* FindItemCreation(std::wstring_view collectionClass);
+/// Whether a form has the collection under the name of the property. Some are stored in another way.
+bool IsStoredByName(std::wstring_view className, std::wstring_view property);
+
+struct StandardAction {
+    const Creation* creation = nullptr;
+    std::wstring name; ///< What the name of a new one begins with.
+};
+struct ActionCategory {
+    std::wstring name; ///< May be empty.
+    std::vector<StandardAction> actions;
+};
+/// Those of the VCL, in the order of C++Builder.
+const std::vector<ActionCategory>& StandardActions();
+
 struct PalettePage {
     std::wstring name;
     std::vector<const Creation*> classes;

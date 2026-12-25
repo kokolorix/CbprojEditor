@@ -9,6 +9,7 @@
 #include "DfmEdit.h"
 #include "FormPainter.h"
 #include "FormProperties.h"
+#include "FormText.h"
 #include "Project.h"
 #include "TextFile.h"
 
@@ -18,7 +19,6 @@ namespace {
 using Kind   = dfm::Value::Kind;
 using TypeOf = vcl::Type::Kind;
 
-constexpr std::string_view kStep = "  ";
 constexpr int kAway = 8; ///< How far a copy is from its original.
 
 [[noreturn]] void Refuse(const std::wstring& reason)
@@ -55,61 +55,6 @@ private:
     };
     std::vector<Splice> all_;
 };
-
-std::string LineEndOf(std::string_view text)
-{
-    const size_t end = text.find('\n');
-    return end == std::string_view::npos || (end > 0 && text[end - 1] == '\r') ? "\r\n" : "\n";
-}
-
-size_t LineStart(std::string_view text, size_t at)
-{
-    return at == 0 ? 0 : text.rfind('\n', at - 1) + 1; // npos + 1 is 0
-}
-
-std::string IndentOf(std::string_view text, size_t at)
-{
-    const size_t start = LineStart(text, at);
-    const size_t end   = std::min(text.find_first_not_of(" \t", start), text.size());
-    return std::string(text.substr(start, std::min(end, at) - start));
-}
-
-/// Whole lines if nothing else is on them.
-dfm::Span Lines(std::string_view text, dfm::Span span)
-{
-    const size_t start = LineStart(text, span.begin);
-    const size_t rest  = std::min(text.find_first_not_of(" \t", span.end), text.size());
-    if (text.find_first_not_of(" \t", start) != span.begin || (rest < text.size() && text[rest] != '\r' && text[rest] != '\n')) {
-        return span;
-    }
-    const size_t end = text.find('\n', rest);
-    return {start, end == std::string_view::npos ? text.size() : end + 1};
-}
-
-/// The text of an object or a value with another indentation and other line ends, without the first indentation.
-std::string Reindent(std::string_view piece, std::string_view from, std::string_view to, std::string_view lineEnd)
-{
-    std::string result;
-    for (size_t at = 0; at <= piece.size();) {
-        const size_t end = std::min(piece.find('\n', at), piece.size());
-        std::string_view line = piece.substr(at, end - at);
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
-        }
-        if (at > 0) {
-            result += lineEnd;
-            if (line.starts_with(from)) {
-                line.remove_prefix(from.size());
-            } else {
-                line.remove_prefix(std::min({line.find_first_not_of(" \t"), line.size(), from.size()}));
-            }
-            result += line.empty() ? "" : to;
-        }
-        result += line;
-        at = end + 1;
-    }
-    return result;
-}
 
 vcl::Role RoleOf(const vcl::Class* like, bool control)
 {
@@ -383,6 +328,42 @@ void Insert(const Model& model, const Component& host, std::vector<Piece> pieces
     }
 }
 
+/// What has lost its action keeps what it had from it, as in C++Builder.
+std::string KeepFromActions(const Model& model, std::string text, const std::set<std::wstring>& names)
+{
+    ForEach(*model.root, [&](const Component& user) {
+        const dfm::Property* reference = user.own ? user.own->Find(L"Action") : nullptr;
+        if (!reference || !user.like || names.contains(user.name) || !names.contains(reference->value.text)) {
+            return;
+        }
+        const Component* action = nullptr;
+        ForEach(*model.root, [&](const Component& other) {
+            action = other.name == reference->value.text && other.Is(L"TContainedAction") ? &other : action;
+        });
+        if (!action) {
+            return;
+        }
+        for (const wchar_t* name : {L"AutoCheck", L"Caption", L"Checked", L"Enabled", L"GroupIndex", L"HelpContext", L"HelpKeyword",
+                                    L"HelpType", L"Hint", L"ImageIndex", L"ImageName", L"ShortCut", L"Visible", L"OnExecute"}) {
+            const wchar_t* target = std::wstring_view(name) == L"OnExecute" ? L"OnClick" : name;
+            const dfm::Property* value = action->Find(name);
+            if (!value || !user.like->Find(target) || user.Find(target)) {
+                continue;
+            }
+            const std::unique_ptr<dfm::Object> root = dfm::Parse(text);
+            const dfm::Object* object = Locate(*root, Model::PathOf(user));
+            if (!object) {
+                return;
+            }
+            const dfm::MakeValue make = value->value.kind == Kind::String ? dfm::Quoted(value->value.text)
+                                                                          : dfm::Text(ToUtf8(value->value.text));
+            text = dfm::SetProperty(text, *object, target, make,
+                                    [&user](std::wstring_view property) { return vcl::PlaceOf(*user.like, property); });
+        }
+    });
+    return text;
+}
+
 /// Removes components with their lines. The numbers of those behind them follow.
 void Remove(const Model& model, const Components& components, Splices& splices)
 {
@@ -505,20 +486,6 @@ void CheckCells(const Component& host)
     if (host.Is(L"TCustomGridPanel") && !(host.own && host.own->Find(L"ControlCollection"))) {
         Refuse(L"The cells of " + host.name + L" are in an ancestor, so that nothing can be added to them here.");
     }
-}
-
-/// Of a component of an ancestor: the text of the file that a layer is from.
-const std::string& TextOf(const Model& model, const dfm::Object& layer)
-{
-    const auto contains = [&layer](const dfm::Object& object, const auto& self) -> bool {
-        return &object == &layer || std::ranges::any_of(object.children, [&self](const auto& child) { return self(*child, self); });
-    };
-    for (const std::shared_ptr<Document>& document : model.ancestors) {
-        if (contains(*document->root, contains)) {
-            return document->file.text;
-        }
-    }
-    return model.document->file.text;
 }
 
 std::string WithoutIndex(std::string text)
@@ -819,6 +786,51 @@ Changed Create(const Model& model, std::wstring_view className, const Component&
     return changed;
 }
 
+Changed Create(const Model& model, const Entry& entry, const Component& host)
+{
+    const vcl::Creation* creation = vcl::FindCreation(entry.className);
+    const vcl::Class* type = vcl::FindClass(entry.className);
+    if (!creation || !type) {
+        Refuse(L"The class " + entry.className + L" is unknown.");
+    }
+    HostFor(model, host, entry.className); // only to be sure
+    const std::string lineEnd = LineEndOf(model.document->file.text);
+    std::string text = "object " + ToUtf8(entry.name) + ": " + ToUtf8(creation->className) + lineEnd;
+    for (std::string line : creation->stored) {
+        if (line.ends_with("'@'")) {
+            line.replace(line.size() - 2, 1, ToUtf8(entry.name));
+        }
+        text += line + lineEnd;
+    }
+    Loose loose(text + "end", type);
+    for (const auto& [property, value] : entry.strings) {
+        loose.Set(property, dfm::Quoted(value));
+    }
+    Changed changed;
+    Splices splices;
+    Insert(model, host, {{creation->role, loose.Text()}}, {}, splices);
+    changed.text = splices.Apply(model.document->file.text);
+    dfm::Parse(changed.text);
+    Path path = Model::PathOf(host);
+    path.push_back(entry.name);
+    changed.selection.push_back(std::move(path));
+    changed.added.push_back({ToUtf8(creation->className), ToUtf8(entry.name)});
+    changed.units.push_back(creation->unit);
+    return changed;
+}
+
+std::wstring NameByCaption(const std::wstring& caption, const Taken& taken)
+{
+    std::wstring base;
+    std::ranges::copy_if(caption, std::back_inserter(base), [](wchar_t c) {
+        return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9');
+    });
+    if (base.empty() || (base.front() >= L'0' && base.front() <= L'9')) {
+        base.insert(0, 1, L'N');
+    }
+    return NewName(base.starts_with(L'T') || base.starts_with(L't') ? L"T" + base : base, taken);
+}
+
 vcl::Role RoleOf(const Component& component)
 {
     const vcl::Role role = RoleOf(component.like, component.control);
@@ -1003,7 +1015,7 @@ Changed Delete(const Model& model, const Components& components)
     Splices splices;
     Remove(model, outermost, splices);
     RemoveReferences(model, names, false, splices);
-    changed.text = splices.Apply(model.document->file.text);
+    changed.text = KeepFromActions(model, splices.Apply(model.document->file.text), names);
     dfm::Parse(changed.text);
     if (!outermost.empty()) {
         changed.selection.push_back(Model::PathOf(*outermost.front()->parent));

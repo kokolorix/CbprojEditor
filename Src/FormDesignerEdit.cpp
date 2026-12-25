@@ -91,7 +91,7 @@ void AddUses(std::vector<code::FileUses>& files, const std::filesystem::path& pa
 std::wstring EventOwner(const form::Component& component)
 {
     if (!component.parent) {
-        return component.Is(L"TDataModule") ? L"DataModule" : component.Is(L"TCustomFrame") ? L"Frame" : L"Form";
+        return component.Is(L"TWebModule") ? L"WebModule" : component.Is(L"TDataModule") ? L"DataModule" : component.Is(L"TCustomFrame") ? L"Frame" : L"Form";
     }
     std::wstring name = component.name;
     for (const form::Component* at = component.parent; at && at->parent; at = at->parent) {
@@ -100,6 +100,25 @@ std::wstring EventOwner(const form::Component& component)
         });
         name = frame ? at->name + name : name;
     }
+    return name;
+}
+
+/// Likewise of an item: an action of a web module has a name, others go by their place.
+std::wstring EventOwner(const form::Model& model, const form::Selection& selection)
+{
+    const form::Component& component = *model.FindPath(selection.path);
+    if (selection.items.empty()) {
+        return EventOwner(component);
+    }
+    std::wstring name = component.parent ? EventOwner(component) : component.name;
+    form::Selection at{selection.path, {}};
+    for (const auto& item : selection.items) {
+        at.items.push_back(item);
+        const form::Target target = form::Resolve(model, at);
+        const dfm::Property* own  = target.like && target.like->Is(L"TWebActionItem") && target.shown ? target.shown->Find(L"Name") : nullptr;
+        name += own ? own->value.text : item.first + std::to_wstring(item.second);
+    }
+    std::erase_if(name, [](wchar_t c) { return !form::IsIdentifier(std::wstring(L"x") + c); });
     return name;
 }
 
@@ -159,13 +178,16 @@ bool FormDesigner::Commit(const form::Changed& changed, const Code& code, const 
     const std::string after = EncodeTextFile(changed.text, model_->document->file);
     const form::Selection selection = selection_;
     const std::vector<form::Path> more = others_;
+    const std::set<size_t> items = otherItems_;
     if (!changed.selection.empty()) { // the form comes back changed before OnFormEdit() returns
-        selection_ = {changed.selection.front(), {}};
+        selection_ = {changed.selection.front(), changed.items};
         others_.assign(changed.selection.begin() + 1, changed.selection.end());
+        otherItems_ = changed.otherItems;
     }
     if ((after == bytes_ && others.empty()) || !owner_->OnFormEdit(path_, std::string(bytes_), after, others)) {
-        selection_ = selection;
-        others_    = more;
+        selection_  = selection;
+        others_     = more;
+        otherItems_ = items;
         return false;
     }
     return true;
@@ -362,6 +384,7 @@ void FormDesigner::StartRename()
         return;
     }
     selection_.items.clear();
+    otherItems_.clear();
     tabs_.SetActive(kPropertiesTab);
     ShowPage();
     SetFocus(grid_.Handle());
@@ -429,7 +452,11 @@ void FormDesigner::OnViewCommand(FormView::Command command)
         return;
     }
     if (model_ && !selection_.items.empty()) { // and not what the item belongs to
-        owner_->OnFormMessage(L"An item of a collection can only be changed here. View the form as text to delete, copy or add one.");
+        if (command == Delete) {
+            Try([&] { ChangeItems([this] { return form::DeleteItems(*model_, form::CollectionOf(selection_), SelectedItems()); }); });
+            return;
+        }
+        owner_->OnFormMessage(L"An item of a collection can only be added, moved or deleted here. View the form as text to copy one.");
         MessageBeep(MB_ICONWARNING);
         return;
     }
@@ -710,7 +737,7 @@ void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
             event.erase(on, 2);
         }
         std::erase(event, L'.');
-        name = EventOwner(*Selected().front()) + event;
+        name = EventOwner(*model_, selection_) + event;
     }
     if (!form::IsIdentifier(name)) {
         throw xml::Error(L"\"" + name + L"\" is no name for a method.");
@@ -757,8 +784,18 @@ void FormDesigner::OnViewOpen(const form::Component& component)
     if (Several() || !model_ || selection_.path != form::Model::PathOf(component)) {
         SelectComponents({&component});
     }
-    if (!component.type) {
-        owner_->OnFormMessage(L"The events of " + component.className + L" are unknown.");
+    OpenDefaultEvent();
+}
+
+/// Of the selected component or item.
+void FormDesigner::OpenDefaultEvent()
+{
+    const form::Target target = model_ ? form::Resolve(*model_, selection_) : form::Target();
+    if (!target.component) {
+        return;
+    }
+    if (!target.type) {
+        owner_->OnFormMessage(L"The events of " + target.className + L" are unknown.");
         return;
     }
     const std::vector<form::Row> rows =
