@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <utility>
 
 #include "CppText.h"
 #include "TextFile.h"
@@ -536,6 +537,42 @@ std::optional<Lines> FindEmptyBody(std::string_view source, std::string_view mas
     return Lines{LineStart(source, begin), NextLine(source, end)};
 }
 
+/// Where the text ends without the empty and the separating lines behind it, and without the line end.
+size_t EndOfCode(std::string_view text)
+{
+    for (size_t end = text.size(); end > 0;) {
+        const size_t last = text.find_last_not_of(" \t\r\n", end - 1);
+        if (last == std::string_view::npos) {
+            break;
+        }
+        const size_t start = LineStart(text, last);
+        if (!IsSeparator(TrimmedLine(text, start))) {
+            return last + 1;
+        }
+        end = start;
+    }
+    return 0;
+}
+
+/// What tells whether two versions of a source end with the same function: its head, and all code behind its body.
+std::string LastFunction(std::string_view text)
+{
+    const std::string masked = cpp::Masked(text);
+    std::string head;   // since the last body
+    std::string before; // the one of the last body
+    int depth = 0;
+    for (const Token& token : cpp::Tokens(masked)) {
+        if (token.text == "{" && depth++ == 0) {
+            before = std::exchange(head, {});
+        } else if (token.text == "}") {
+            --depth;
+        } else if (depth == 0) {
+            (head += token.text) += ' ';
+        }
+    }
+    return before + '{' + head;
+}
+
 // --- Uses ---
 
 std::string LineText(std::string_view text, size_t at)
@@ -951,7 +988,7 @@ std::string RemoveDeclaration(const std::string& header, std::string_view classN
     return header.substr(0, begin) + header.substr(NextLine(header, member->end));
 }
 
-std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method)
+std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method, const std::string* saved)
 {
     const std::string masked = cpp::Masked(source);
     const std::optional<Lines> body =
@@ -970,7 +1007,11 @@ std::string RemoveBody(const std::string& source, std::string_view className, st
     } else if (!above.empty() || end == source.size()) { // otherwise one of two gaps goes
         end = body->end;
     }
-    return source.substr(0, body->begin) + source.substr(end);
+    std::string result = source.substr(0, body->begin) + source.substr(end);
+    if (saved && EndOfCode(source) < body->end && LastFunction(result) == LastFunction(*saved)) {
+        result = result.substr(0, EndOfCode(result)) + saved->substr(EndOfCode(*saved));
+    }
+    return result;
 }
 
 std::optional<size_t> FindDeclaration(std::string_view header, std::string_view className, std::string_view method)

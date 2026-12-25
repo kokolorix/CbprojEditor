@@ -2250,7 +2250,8 @@ std::vector<MainWindow::Emptied> MainWindow::RemoveEmptyHandlers()
             const handlers::Unit before{edited_.Open(files[0]), edited_.Open(files[1]), edited_.Open(files[2])};
             handlers::Unit after = before;
             std::vector<std::string> methods = handlers::RemoveEmpty(
-                after, [&](const std::string& className, const std::string& variable, const std::vector<std::string>& names) {
+                after, edited_.Saved(files[2]),
+                [&](const std::string& className, const std::string& variable, const std::vector<std::string>& names) {
                     return code::FindUsedMethods(
                         others, [this](const std::filesystem::path& file, std::string& bytes) { return OnReadForm(file, bytes); },
                         className, variable, names);

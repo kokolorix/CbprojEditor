@@ -200,7 +200,9 @@ forms above are looked up through the headers of the project.
   handlers without content from the form, the header and the source, also those that
   were empty before. Only white space is no content: a comment, a directive or a
   single `;` keeps the method. This is one step to undo, and the status bar
-  names the methods. Unlike in C++Builder, a method stays that is still used in the
+  names the methods. A handler that was added since the last save and is still empty
+  leaves no trace: the source is the same as before, to the byte. Unlike in
+  C++Builder, a method stays that is still used in the
   open projects: in the code, by a form that is derived from this one or
   contains it, or by name in a string. So does one with a comment above it or on
   its lines, and everything in a unit that is not understood for certain, that has

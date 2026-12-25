@@ -60,7 +60,11 @@ std::vector<EmptyMethod> FindEmptyMethods(std::string_view header, std::string_v
 /// Removes the declaration of such a method.
 std::string RemoveDeclaration(const std::string& header, std::string_view className, std::string_view method);
 /// Removes such a method, with the separating line behind it.
-std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method);
+///
+/// @param saved  The source as it was before the method was made, if that is known. AddBody() may have added an empty
+///               or a separating line at the end, which then goes as well.
+std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method,
+                       const std::string* saved = nullptr);
 
 /// A place in a text.
 struct Use {

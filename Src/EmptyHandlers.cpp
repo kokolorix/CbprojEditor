@@ -67,7 +67,7 @@ bool IsEvent(const code::EmptyMethod& method)
 
 } // namespace
 
-std::vector<std::string> RemoveEmpty(Unit& unit, const FindUsed& findUsed)
+std::vector<std::string> RemoveEmpty(Unit& unit, const std::string* saved, const FindUsed& findUsed)
 {
     if (dfm::IsBinary(unit.form)) {
         return {};
@@ -100,7 +100,7 @@ std::vector<std::string> RemoveEmpty(Unit& unit, const FindUsed& findUsed)
     Unit result{EncodeTextFile(dfm::RemoveMethods(form.text, *root, names), form), unit.header, unit.source};
     for (const std::string& name : names) {
         result.header = code::RemoveDeclaration(result.header, className, name);
-        result.source = code::RemoveBody(result.source, className, name);
+        result.source = code::RemoveBody(result.source, className, name, saved && !code::HasWord(*saved, name) ? saved : nullptr);
     }
     unit = std::move(result);
     return names;

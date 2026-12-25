@@ -59,6 +59,12 @@ const std::string* EditedFiles::Text(const std::filesystem::path& path) const
     return file && file->current ? &*file->current : nullptr;
 }
 
+const std::string* EditedFiles::Saved(const std::filesystem::path& path) const
+{
+    const File* file = Find(path);
+    return file && file->saved ? &*file->saved : nullptr;
+}
+
 void EditedFiles::Change(std::vector<Edit> edits)
 {
     Step step;
