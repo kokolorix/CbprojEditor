@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "CommandLine.h"
 #include "ContentSearch.h"
 #include "EditedFiles.h"
 #include "ExplorerView.h"
@@ -58,6 +59,12 @@ public:
     /// @return False if the file is not there; the status bar says so then.
     bool GoTo(const Place& place, bool focus = true);
 
+    /// What the program was started with.
+    void Open(const CommandLine& line);
+    /// Lets a window that has the group and the projects open already go to the file, also one of
+    /// another process. Returns false if there is none.
+    static bool HandOver(const CommandLine& line);
+
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -98,6 +105,9 @@ private:
     void ShowPropertyMenu(POINT point);
     void CloseFile();
     void OnLoaded(WPARAM run);
+    bool OnHandedOver(const COPYDATASTRUCT& data);
+    bool HasOpen(const CommandLine& line) const;
+    void GoToHandedOver();
     void CancelLoading();
     void ShowProgress();
     void HideProgress();
@@ -220,6 +230,7 @@ private:
     int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.
     bool zoomReset_ = false;     ///< By a double click, whose second click must not open the menu.
     Loader loader_;
+    std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
     SettingsPage settingsPage_;

@@ -6,6 +6,7 @@ File → Open (Ctrl+O) reads a `.cbproj` or a `.groupproj`; a file name on the
 command line does the same. The tree on the left shows the content the way the
 Projects window of C++Builder does, with the active project, configuration and
 platform in bold and the full path as a tooltip. F5 reads the file again.
+See *Command line* for going to a file and a line.
 File → Recent Files has the last ten of them, the latest first, and asks before
 it clears the list; the arrow next to *Open* in the toolbar opens the same list.
 Files are read in the background; the status bar shows the
@@ -102,6 +103,25 @@ imports them, and their values are listed there as well.
 A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
+
+## Command line
+```
+CbprojEditor [group or projects] [file] [--group <file>] [--project <file>] [--file <file>] [--line <number>] [--column <number>]
+```
+
+    CbprojEditor --group All.groupproj --project Main\Main.cbproj --file Main\Unit1.cpp --line 120 --column 5
+
+opens the group, selects the file in the project and goes to the line and the
+column, which count from 1 as in the status bar. Everything is optional: without a
+file the project is selected, without a project the first one with the file.
+Without a group the project is opened itself. A `.groupproj`, a `.cbproj` or
+another file may also stand there without its option, and `--line=120` is the same
+as `--line 120`.
+
+If the group and the projects are open in a running CbprojEditor already, that window comes
+to the front and goes there, and no other one is started. A project counts as open in a
+group as well, and a file without a group and a project where it belongs to an open one. While
+a dialog is open or files are read, the window goes there afterwards. `--help` shows the options.
 
 ## Editing
 Only the places that really change are written. The order of the elements, the

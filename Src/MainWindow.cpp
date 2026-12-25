@@ -64,6 +64,9 @@ constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, s
 constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
 constexpr UINT kTextMessage    = WM_APP + 3; // the text in the editor differs from the file now
 constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
+constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
+constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
+constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
 constexpr UINT kTreeDelay      = 700; // ms after the last key, until the tree follows the text
 constexpr UINT_PTR kPlaceTimer = 4;
@@ -377,6 +380,16 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         CommitText();
         UpdateTree();
         return 0;
+    case WM_COPYDATA:
+        return OnHandedOver(*reinterpret_cast<const COPYDATASTRUCT*>(lParam));
+    case kHandOverMessage:
+        GoToHandedOver();
+        return 0;
+    case WM_ENABLE:
+        if (wParam && handedOver_) { // a dialog was closed
+            PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+        }
+        break;
     case WM_TIMER:
         if (wParam == kTreeTimer) {
             CommitText();
@@ -1384,6 +1397,7 @@ void MainWindow::OnLoaded(WPARAM run)
         return;
     }
     HideProgress();
+    PostMessageW(hwnd_, kHandOverMessage, 0, 0);
     file_.SetLocked(false);
     FinishEditing();
     LoadRequest& request = result->request;
@@ -1488,6 +1502,132 @@ void MainWindow::CancelLoading()
         loader_.Cancel();
         file_.SetLocked(false);
         HideProgress();
+        PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+    }
+}
+
+// --- Started again with the same files ---
+
+namespace {
+
+/// Where the command line wants to go; nothing if it only names what to open.
+std::optional<Place> PlaceOf(const CommandLine& line)
+{
+    if (line.file.empty() && line.project.empty()) {
+        return std::nullopt;
+    }
+    Place place;
+    place.project = line.project;
+    place.file    = line.file;
+    if (line.line) {
+        place.position = TextPosition{*line.line - 1, line.column.value_or(1) - 1, 0};
+    }
+    return place;
+}
+
+} // namespace
+
+void MainWindow::Open(const CommandLine& line)
+{
+    const std::optional<Place> place = PlaceOf(line);
+    if (!line.files.empty()) {
+        Open(line.files, place);
+    } else if (place) {
+        GoTo(*place);
+    }
+}
+
+bool MainWindow::HandOver(const CommandLine& line)
+{
+    if (line.Empty()) {
+        return false;
+    }
+    std::wstring text;
+    for (const std::wstring& argument : line.Arguments()) {
+        text.append(argument).push_back(L'\0');
+    }
+    COPYDATASTRUCT data{kHandOverData, static_cast<DWORD>(text.size() * sizeof(wchar_t)), text.data()};
+
+    std::vector<HWND> windows; // the last one used comes first
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kClassName, nullptr)) != nullptr;) {
+        windows.push_back(window);
+    }
+    return std::ranges::any_of(windows, [&data](HWND window) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        AllowSetForegroundWindow(process); // this process may do that, as the user has just started it
+        DWORD_PTR taken = FALSE;
+        return SendMessageTimeoutW(window, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                                   kHandOverTimeout, &taken) &&
+               taken == TRUE;
+    });
+}
+
+/// Returns whether this window has open what the other process was started with. It does not wait for more.
+bool MainWindow::OnHandedOver(const COPYDATASTRUCT& data)
+{
+    if (data.dwData != kHandOverData || !data.lpData || data.cbData % sizeof(wchar_t) != 0) {
+        return false;
+    }
+    const std::wstring_view text(static_cast<const wchar_t*>(data.lpData), data.cbData / sizeof(wchar_t));
+    std::vector<std::wstring> arguments;
+    for (size_t start = 0; start < text.size();) {
+        const size_t end = std::min(text.find(L'\0', start), text.size());
+        arguments.emplace_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    CommandLine line = CommandLine::Parse(arguments);
+    if (!line.error.empty() || !HasOpen(line)) {
+        return false;
+    }
+    handedOver_ = std::move(line);
+    PostMessageW(hwnd_, kHandOverMessage, 0, 0);
+    return true;
+}
+
+/// Whether the group and the projects are open here, or are just being read. A file alone has to belong to
+/// one of the projects.
+bool MainWindow::HasOpen(const CommandLine& line) const
+{
+    const bool replacing = loader_.Running() && !loader_.Request().add && !loader_.Request().reload;
+    std::vector<std::filesystem::path> open = replacing ? loader_.Request().files : open_.files;
+    if (!replacing) {
+        for (const Project& project : tree_.Content().projects) {
+            open.push_back(project.path);
+        }
+    }
+    const auto contains = [](const std::vector<std::filesystem::path>& files, const std::filesystem::path& file) {
+        return std::ranges::any_of(files, [&file](const auto& present) { return SamePath(present, file); });
+    };
+    if (line.files.empty()) {
+        return contains(open, line.file) || (!replacing && contains(ProjectFiles(), line.file));
+    }
+    return std::ranges::all_of(line.files, [&](const auto& file) { return contains(open, file); });
+}
+
+/// Comes to the front and goes to the place, but not while a file is read or a dialog is open; then this is
+/// called again afterwards.
+void MainWindow::GoToHandedOver()
+{
+    if (!handedOver_) {
+        return;
+    }
+    if (IsIconic(hwnd_)) {
+        ShowWindow(hwnd_, SW_RESTORE);
+    }
+    if (loader_.Running() || !IsWindowEnabled(hwnd_)) {
+        SetForegroundWindow(GetLastActivePopup(hwnd_));
+        return;
+    }
+    settingsPage_.Close(); // it covers the file
+    SetForegroundWindow(hwnd_);
+    const CommandLine line = *std::exchange(handedOver_, std::nullopt);
+    const std::optional<Place> place = PlaceOf(line);
+    if (!place || !HasOpen(line)) { // something else was opened in the meantime
+        return;
+    }
+    if (!GoTo(*place) && place->file.empty()) {
+        SetStatus(L"The group does not show " + place->project.wstring());
     }
 }
 
