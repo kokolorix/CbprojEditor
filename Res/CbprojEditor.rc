@@ -90,6 +90,9 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Add Property...",          IDM_PROPERTY_ADD
         MENUITEM "Remove Pr&operty\tDel",     IDM_PROPERTY_REMOVE
+        MENUITEM SEPARATOR
+        MENUITEM "Generate &Visual Studio Solution", IDM_GENERATE_SOLUTION
+        MENUITEM "&Generate Visual Studio Project",  IDM_GENERATE_PROJECT
     END
     POPUP "&View"
     BEGIN

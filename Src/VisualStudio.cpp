@@ -1,0 +1,907 @@
+#include "VisualStudio.h"
+
+#include <algorithm>
+#include <cwctype>
+#include <exception>
+#include <format>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string_view>
+
+#include "BdsLib.h"
+#include "Json.h"
+#include "Parallel.h"
+#include "TextFile.h"
+#include "VisualStudioProject.h"
+#include "Xml.h"
+
+namespace fs = std::filesystem;
+
+namespace vs {
+namespace {
+
+constexpr wchar_t kSettingsFile[] = L"CbprojEditor.VisualStudio.json";
+constexpr size_t kNone = static_cast<size_t>(-1);
+
+std::vector<std::wstring> Texts(const json::Value* value)
+{
+    std::vector<std::wstring> result;
+    if (value) {
+        std::ranges::transform(value->members, std::back_inserter(result),
+                               [](const auto& member) { return member.second.text; });
+    }
+    return result;
+}
+
+/// The settings from the folder or the nearest one above it that has some.
+Settings LoadSettings(const fs::path& folder)
+{
+    Settings settings;
+    settings.folder = folder;
+    std::error_code error;
+    fs::path at = folder;
+    while (!fs::exists(at / kSettingsFile, error)) {
+        if (!at.has_relative_path()) {
+            return settings;
+        }
+        at = at.parent_path();
+    }
+    const fs::path file = at / kSettingsFile;
+    std::string bytes;
+    if (const std::wstring problem = ReadFileBytes(file, bytes); !problem.empty()) {
+        throw xml::Error(L"Cannot read " + file.wstring() + L"\n" + problem);
+    }
+    const std::string_view text = std::string_view(bytes).substr(bytes.starts_with("\xEF\xBB\xBF") ? 3 : 0);
+    const std::optional<json::Value> root = json::Parse(FromUtf8(text));
+    if (!root || root->type != json::Value::Type::Object) {
+        throw xml::Error(file.wstring() + L" is not valid JSON.");
+    }
+    const auto path = [&](const wchar_t* name) {
+        const std::wstring value = root->Text(name);
+        return value.empty() ? fs::path() : (at / value).lexically_normal();
+    };
+    settings.folder             = at;
+    settings.toolset            = root->Text(L"toolset");
+    settings.platforms          = Texts(root->Find(L"platforms"));
+    settings.allProjects        = path(L"allProjects");
+    settings.solutionTemplate   = path(L"solutionTemplate");
+    settings.makefileTemplate   = path(L"makefileTemplate");
+    settings.userTemplate       = path(L"userTemplate");
+    settings.intermediateFolder = root->Text(L"intermediateFolder");
+    settings.buildLog           = root->Text(L"buildLog");
+    settings.debuggerArguments  = root->Text(L"debuggerArguments");
+    settings.imports            = Texts(root->Find(L"imports"));
+    settings.buildFirst         = path(L"buildFirst");
+    settings.buildLast          = path(L"buildLast");
+    settings.solutionFolderRoot = root->Text(L"solutionFolderRoot");
+    if (const json::Value* properties = root->Find(L"properties")) {
+        for (const auto& [name, value] : properties->members) {
+            settings.properties.emplace_back(name, value.text);
+        }
+    }
+    if (const json::Value* folders = root->Find(L"solutionFolders")) {
+        for (const auto& [name, value] : folders->members) {
+            settings.solutionFolders.emplace_back(name, Texts(&value));
+        }
+    }
+    if (const json::Value* dependencies = root->Find(L"dependencies")) {
+        for (const auto& [name, value] : dependencies->members) {
+            settings.dependencies.insert_or_assign(name, Texts(&value));
+        }
+    }
+    return settings;
+}
+
+/// Calls take for each element of that name, however deep it is.
+template <typename Take>
+void ForEach(const xml::Node& parent, std::wstring_view name, const Take& take)
+{
+    for (const xml::Node& node : parent.children) {
+        if (node.name == name) {
+            take(node);
+        }
+        ForEach(node, name, take);
+    }
+}
+
+std::wstring Trimmed(std::wstring_view text)
+{
+    const std::vector<std::wstring> parts = msbuild::SplitList(text, L'\0');
+    return parts.empty() ? std::wstring() : parts.front();
+}
+
+std::shared_ptr<const xml::Node> Read(msbuild::Files& files, const fs::path& file)
+{
+    std::shared_ptr<const xml::Node> root = files.Get(file);
+    if (!root) {
+        xml::Load(file); // tells why
+        throw xml::Error(L"The file could not be read.");
+    }
+    return root;
+}
+
+/// Name and GUID of a project of Visual Studio or C++Builder.
+Source ReadSource(msbuild::Files& files, const fs::path& file)
+{
+    Source source;
+    source.path = file;
+    source.root = Read(files, file);
+    for (const xml::Node& group : source.root->children) {
+        if (group.name != L"PropertyGroup") {
+            continue;
+        }
+        if (std::wstring name = Trimmed(group.ChildText(L"SanitizedProjectName")); !name.empty()) {
+            source.name = std::move(name);
+        }
+        if (std::wstring guid = Trimmed(group.ChildText(L"ProjectGuid")); !guid.empty()) {
+            std::ranges::transform(guid, guid.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towupper(c)); });
+            source.guid = std::move(guid);
+        }
+    }
+    if (source.name.empty()) {
+        source.name = file.stem().wstring();
+    }
+    if (source.guid.empty()) {
+        throw xml::Error(L"The project has no ProjectGuid.");
+    }
+    return source;
+}
+
+/// A project in a run.
+struct Entry {
+    Source source;
+    std::vector<fs::path> scanned; ///< Its sources and headers.
+    std::wstring error;
+    bool wanted = false;           ///< It is to be generated.
+};
+
+using Indices = std::map<std::wstring, size_t, msbuild::LessNoCase>;
+
+std::vector<fs::path> SourcesOf(const Source& source)
+{
+    std::vector<fs::path> result;
+    std::set<std::wstring, msbuild::LessNoCase> known;
+    const auto add = [&](fs::path path) {
+        path = (source.path.parent_path() / path).lexically_normal();
+        if (known.insert(path.native()).second) {
+            result.push_back(std::move(path));
+        }
+    };
+    ForEach(*source.root, L"ItemGroup", [&](const xml::Node& group) {
+        for (const xml::Node& item : group.children) {
+            const fs::path include(item.Attribute(L"Include"));
+            const std::vector<std::wstring> sources{L".cpp", L".cxx", L".cc", L".c"};
+            const std::wstring extension = include.extension().wstring();
+            if (item.name != L"CppCompile" && item.name != L"PCHCompile" && item.name != L"None") {
+                continue;
+            }
+            if (Contains(sources, extension)) {
+                add(include);
+                add(fs::path(include).replace_extension(L".h"));
+            } else if (Contains({L".h", L".hpp"}, extension)) {
+                add(include);
+            }
+        }
+    });
+    return result;
+}
+
+/// The names in "#pragma comment(lib, "x.lib")", without the extension.
+std::vector<std::wstring> PragmaLibraries(std::string_view text)
+{
+    std::vector<std::wstring> result;
+    const auto space = [&](size_t at) { return std::min(text.find_first_not_of(" \t", at), text.size()); };
+    for (size_t at = text.find('#'); at != std::string_view::npos; at = text.find('#', at + 1)) {
+        size_t position = at + 1;
+        bool matches = true;
+        for (const std::string_view token : {"pragma", "comment", "(", "lib", ",", "\""}) {
+            position = space(position);
+            matches  = matches && text.size() - position >= token.size() &&
+                      _strnicmp(text.data() + position, token.data(), token.size()) == 0;
+            if (!matches) {
+                break;
+            }
+            position += token.size();
+        }
+        const size_t end = matches ? text.find_first_of("\"\r\n", position) : std::string_view::npos;
+        if (end != std::string_view::npos && text[end] == '"') {
+            result.push_back(fs::path(std::string(text.substr(position, end - position))).stem().wstring());
+        }
+    }
+    return result;
+}
+
+/// Whether a build event calls the program, as "...\Debug\Tool.exe".
+bool Calls(std::wstring_view events, std::wstring_view program)
+{
+    for (size_t at = events.find_first_of(L"\\/"); at != std::wstring_view::npos;
+         at = events.find_first_of(L"\\/", at + 1)) {
+        if (!EqualNoCase(events.substr(at + 1, program.size()), program)) {
+            continue;
+        }
+        size_t end = at + 1 + program.size();
+        end += EqualNoCase(events.substr(std::min(end, events.size()), 4), L".exe") ? 4 : 0;
+        if (end >= events.size() || std::wstring_view(L" \t\r\n\"'").find(events[end]) != std::wstring_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The projects that have to be built before: the packages it is linked with, the libraries in its
+/// sources, those in the settings and the programs that its build events call.
+std::vector<size_t> DependenciesOf(const Source& source, const std::vector<fs::path>& sources, const Indices& projects,
+                                   const Settings& settings)
+{
+    std::vector<size_t> result;
+    const auto add = [&](std::wstring_view name) {
+        const auto known = projects.find(name);
+        if (known != projects.end() && !EqualNoCase(name, source.name) &&
+            std::ranges::find(result, known->second) == result.end()) {
+            result.push_back(known->second);
+        }
+    };
+    std::wstring type;
+    ForEach(*source.root, L"ProjectType", [&](const xml::Node& node) { type = type.empty() ? Trimmed(node.text) : type; });
+    if (EqualNoCase(type, L"CppPackage")) { // its property with the same purpose names all packages of the IDE
+        ForEach(*source.root, L"PackageImport", [&](const xml::Node& node) {
+            add(fs::path(node.Attribute(L"Include")).stem().native());
+        });
+    } else {
+        ForEach(*source.root, L"LinkPackageImports", [&](const xml::Node& node) {
+            for (const std::wstring& name : msbuild::SplitList(node.text)) {
+                add(fs::path(name).stem().native());
+            }
+        });
+    }
+    for (const fs::path& file : sources) {
+        std::string text;
+        if (ReadFileBytes(file, text).empty()) {
+            std::ranges::for_each(PragmaLibraries(text), add);
+        }
+    }
+    if (const auto more = settings.dependencies.find(source.name); more != settings.dependencies.end()) {
+        std::ranges::for_each(more->second, add);
+    }
+    std::wstring events;
+    for (const wchar_t* event : {L"PreBuildEvent", L"PreLinkEvent", L"PostBuildEvent"}) {
+        ForEach(*source.root, event, [&events](const xml::Node& node) { events += node.text + L'\n'; });
+    }
+    for (const auto& [name, index] : projects) {
+        if (Calls(events, name)) {
+            add(name);
+        }
+    }
+    return result;
+}
+
+/// Visual Studio does not load projects that depend on each other, so the last link of a circle is left out.
+void RemoveCycles(std::vector<Entry>& entries, const Indices& projects, std::vector<std::wstring>& notes)
+{
+    enum class State { New, Open, Done };
+    std::vector<State> states(entries.size(), State::New);
+    std::vector<size_t> path;
+    const auto visit = [&](const auto& self, size_t index) -> void {
+        states[index] = State::Open;
+        path.push_back(index);
+        std::erase_if(entries[index].source.dependencies, [&](size_t next) {
+            if (states[next] == State::New) {
+                self(self, next);
+            } else if (states[next] == State::Open) {
+                std::wstring circle;
+                for (auto it = std::ranges::find(path, next); it != path.end(); ++it) {
+                    circle += entries[*it].source.name + L" \u2192 ";
+                }
+                notes.push_back(L"Circular dependency " + circle + entries[next].source.name +
+                                L", the last link is left out");
+                return true;
+            }
+            return false;
+        });
+        path.pop_back();
+        states[index] = State::Done;
+    };
+    for (const auto& [name, index] : projects) { // by name, so that it is always the same link
+        if (states[index] == State::New) {
+            visit(visit, index);
+        }
+    }
+}
+
+/// For comparing solutions: without what Visual Studio adds, leaves out or sorts in another way when it saves one.
+void Normalize(xml::Node& node)
+{
+    if (node.name == L"Project") {
+        std::erase_if(node.attributes, [](const auto& attribute) { return attribute.first == L"Id"; });
+    }
+    for (xml::Node& child : node.children) {
+        Normalize(child);
+    }
+    if (node.name == L"Configurations") { // Debug and Release are there without being named
+        const auto isDefault = [](const xml::Node& child) {
+            return child.name == L"BuildType" && child.children.empty() &&
+                   (child.Attribute(L"Name") == L"Debug" || child.Attribute(L"Name") == L"Release");
+        };
+        if (std::ranges::count(node.children, L"BuildType", &xml::Node::name) == 2 &&
+            std::ranges::count_if(node.children, isDefault) == 2) {
+            std::erase_if(node.children, isDefault);
+        }
+    }
+    std::ranges::sort(node.children, {}, xml::Write);
+}
+
+bool SameFile(const std::string& a, const std::string& b)
+{
+    xml::Node x = xml::Parse(a);
+    xml::Node y = xml::Parse(b);
+    if (x.name == L"Solution" && y.name == L"Solution") {
+        Normalize(x);
+        Normalize(y);
+    }
+    return xml::SameContent(x, y);
+}
+
+/// Whether the file is there, but without the comment that this program puts at the beginning of its own.
+bool IsForeign(const fs::path& file)
+{
+    std::string text;
+    return ReadFileBytes(file, text).empty() && std::string_view(text).substr(0, 500).find(kGeneratedBy) ==
+                                                    std::string_view::npos;
+}
+
+/// Writes the file unless it has the content already. Comments, the byte order mark and the formatting do
+/// not count.
+///
+/// @param owner  Not empty: the generated file that has the comment. The file is only written if that is
+///               not a foreign one.
+void WriteIfChanged(const fs::path& file, const std::string& text, const fs::path& owner, Report& report, std::mutex& mutex)
+{
+    std::string present;
+    bool same = false;
+    if (ReadFileBytes(file, present).empty()) {
+        same = present == text;
+        if (!same) {
+            try {
+                same = SameFile(present, text);
+            } catch (const xml::Error&) {
+                // It is damaged, so it is replaced.
+            }
+        }
+    }
+    if (!same && !owner.empty() && IsForeign(owner)) {
+        const std::lock_guard lock(mutex);
+        report.foreign.push_back(owner);
+        return;
+    }
+    const std::wstring error = same ? std::wstring() : WriteFileBytes(file, text);
+    const std::lock_guard lock(mutex);
+    if (!error.empty()) {
+        report.errors.push_back(L"Cannot write " + file.wstring() + L": " + error);
+    } else if (same) {
+        ++report.unchanged;
+    } else {
+        report.written.push_back(file);
+    }
+}
+
+std::wstring SolutionPath(const fs::path& folder, const fs::path& path)
+{
+    return Replace(RelativePath(folder, path), L"\\", L"/");
+}
+
+/// The solution folder of a project; empty for none.
+std::wstring SolutionFolder(const Source& source, const Settings& settings)
+{
+    for (const auto& [folder, names] : settings.solutionFolders) {
+        if (Contains(names, source.name)) {
+            return folder;
+        }
+    }
+    if (settings.solutionFolderRoot.empty()) {
+        return {};
+    }
+    // The folder on the disk right below the root, if it is one of those.
+    const std::vector<std::wstring> parts =
+        msbuild::SplitList(RelativePath(settings.folder / settings.solutionFolderRoot, source.path), L'\\');
+    for (const auto& [folder, names] : settings.solutionFolders) {
+        if (EqualNoCase(folder, parts.front())) {
+            return folder;
+        }
+    }
+    return {};
+}
+
+/// Such a list is sorted by name as people do it.
+bool LessByName(std::wstring_view a, std::wstring_view b)
+{
+    return CompareStringEx(LOCALE_NAME_INVARIANT, NORM_IGNORECASE | SORT_STRINGSORT, a.data(),
+                           static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), nullptr, nullptr,
+                           0) == CSTR_LESS_THAN;
+}
+
+/// What a solution holds besides the projects of the group.
+xml::Node SolutionBase(const Settings& settings, const std::vector<Configuration>& configurations,
+                       const fs::path& folder)
+{
+    if (settings.solutionTemplate.empty()) {
+        xml::Node solution{L"Solution", {}, {}, {}, {}};
+        xml::Node all{L"Configurations", {}, {}, {}, {}};
+        for (const auto& [element, member] : {std::pair{L"BuildType", &Configuration::name},
+                                              std::pair{L"Platform", &Configuration::platform}}) {
+            for (const Configuration& configuration : configurations) {
+                xml::Node node{element, {}, {{L"Name", configuration.*member}}, {}, {}};
+                if (std::ranges::none_of(all.children,
+                                         [&node](const xml::Node& other) { return xml::SameContent(node, other); })) {
+                    all.children.push_back(std::move(node));
+                }
+            }
+        }
+        solution.children.push_back(std::move(all));
+        return solution;
+    }
+    xml::Node solution = xml::Load(settings.solutionTemplate);
+    for (xml::Node& node : solution.children) {
+        if (node.name == L"Configurations") {
+            std::erase_if(node.children, [&](const xml::Node& child) {
+                return child.name == L"Platform" &&
+                       std::ranges::none_of(configurations, [&child](const Configuration& configuration) {
+                           return EqualNoCase(configuration.platform, child.Attribute(L"Name"));
+                       });
+            });
+        }
+    }
+    // The paths of the template begin at the settings, those of the solution at its own folder.
+    const auto rebase = [&](const auto& self, xml::Node& parent) -> void {
+        for (xml::Node& node : parent.children) {
+            for (auto& [name, value] : node.attributes) {
+                if ((node.name == L"Project" && name == L"Path") ||
+                    (node.name == L"BuildDependency" && name == L"Project")) {
+                    value = SolutionPath(folder, settings.folder / value);
+                }
+            }
+            self(self, node);
+        }
+    };
+    rebase(rebase, solution);
+    return solution;
+}
+
+xml::Node* FindProject(xml::Node& parent, std::wstring_view path)
+{
+    for (xml::Node& node : parent.children) {
+        if (node.name == L"Project" && EqualNoCase(node.Attribute(L"Path"), path)) {
+            return &node;
+        }
+        if (xml::Node* below = FindProject(node, path)) {
+            return below;
+        }
+    }
+    return nullptr;
+}
+
+/// @param projects  Those of the solution.
+/// @param own       What the group itself says about their dependencies, by project.
+std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> projects,
+                         const std::map<size_t, std::vector<size_t>>& own, const Settings& settings,
+                         const std::vector<Configuration>& configurations, const fs::path& file)
+{
+    const fs::path folder = file.parent_path();
+    const auto pathOf = [&](size_t index) { return SolutionPath(folder, entries[index].source.AsReference().path); };
+    std::ranges::stable_sort(projects, [&](size_t a, size_t b) {
+        return LessByName(entries[a].source.name, entries[b].source.name);
+    });
+
+    xml::Node solution = SolutionBase(settings, configurations, folder);
+    std::vector<xml::Node>& nodes = solution.children;
+    const auto firstOf = [&nodes](std::wstring_view name) { return std::ranges::find(nodes, name, &xml::Node::name); };
+    for (const size_t index : projects) {
+        xml::Node project{L"Project", {}, {{L"Path", pathOf(index)}}, {}, {}};
+        if (const auto more = own.find(index); more != own.end()) {
+            for (const size_t dependency : more->second) {
+                project.children.push_back({L"BuildDependency", {}, {{L"Project", pathOf(dependency)}}, {}, {}});
+            }
+        }
+        const std::wstring group = SolutionFolder(entries[index].source, settings);
+        if (group.empty()) {
+            const auto before = firstOf(L"Folder");
+            nodes.insert(before != nodes.end() ? before : firstOf(L"Properties"), std::move(project));
+            continue;
+        }
+        const std::wstring name = L'/' + group + L'/';
+        auto at = std::ranges::find_if(nodes, [&name](const xml::Node& node) {
+            return node.name == L"Folder" && EqualNoCase(node.Attribute(L"Name"), name);
+        });
+        if (at == nodes.end()) {
+            at = std::ranges::find_if(nodes, [&name](const xml::Node& node) {
+                return node.name == L"Folder" && LessByName(name, node.Attribute(L"Name"));
+            });
+            at = nodes.insert(at != nodes.end() ? at : firstOf(L"Properties"),
+                              xml::Node{L"Folder", {}, {{L"Name", name}}, {}, {}});
+        }
+        at->children.push_back(std::move(project));
+    }
+
+    if (!settings.buildLast.empty()) {
+        const std::wstring path = SolutionPath(folder, settings.buildLast);
+        xml::Node* last = FindProject(solution, path);
+        if (!last) {
+            const auto before = firstOf(L"Folder");
+            last = &*nodes.insert(before != nodes.end() ? before : firstOf(L"Properties"),
+                                  xml::Node{L"Project", {}, {{L"Path", path}}, {}, {}});
+        }
+        for (const size_t index : projects) {
+            last->children.push_back({L"BuildDependency", {}, {{L"Project", pathOf(index)}}, {}, {}});
+        }
+    }
+    if (!settings.buildFirst.empty()) {
+        const std::wstring path = SolutionPath(folder, settings.buildFirst);
+        if (!FindProject(solution, path)) {
+            const auto before = firstOf(L"Folder");
+            nodes.insert(before != nodes.end() ? before : firstOf(L"Properties"),
+                         xml::Node{L"Project", {}, {{L"Path", path}}, {}, {}});
+        }
+    }
+    return std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution);
+}
+
+/// Debug and Release for the platforms in the settings, or for those that one of the projects has enabled.
+std::vector<Configuration> ConfigurationsFor(const std::vector<Entry>& entries, const Settings& settings)
+{
+    std::vector<std::wstring> platforms = settings.platforms;
+    if (platforms.empty()) {
+        for (const Entry& entry : entries) {
+            if (!entry.wanted || !entry.source.root) {
+                continue;
+            }
+            ForEach(*entry.source.root, L"Platforms", [&](const xml::Node& node) {
+                for (const xml::Node& platform : node.children) {
+                    if (const std::wstring name(platform.Attribute(L"value"));
+                        EqualNoCase(Trimmed(platform.text), L"True") && !Contains(platforms, name)) {
+                        platforms.push_back(name);
+                    }
+                }
+            });
+        }
+    }
+    const bool modern = Contains(platforms, L"Win64x") || Contains(platforms, L"x64");
+    std::vector<Configuration> result;
+    if (Contains(platforms, L"Win32") || (!modern && !Contains(platforms, L"Win64"))) {
+        result = {{L"Debug", L"Win32", L"Win32"}, {L"Release", L"Win32", L"Win32"}};
+    }
+    if (modern || Contains(platforms, L"Win64")) {
+        const wchar_t* platform = modern ? L"Win64x" : L"Win64";
+        result.push_back({L"Debug", L"x64", platform});
+        result.push_back({L"Release", L"x64", platform});
+    }
+    return result;
+}
+
+class Run {
+public:
+    Run(const Request& request, LoadProgress& progress, const std::stop_token& stop)
+        : request_(request), progress_(progress), stop_(stop)
+    {
+    }
+
+    Report Execute();
+
+private:
+    bool Canceled()
+    {
+        report_.canceled = report_.canceled || stop_.stop_requested();
+        return report_.canceled;
+    }
+    void AddProjects(const std::vector<fs::path>& paths, bool ofGroup);
+    void ReadProjects();
+    void FindDependencies();
+    std::map<size_t, std::vector<size_t>> GroupDependencies() const;
+    void WriteProjects(const std::vector<Configuration>& configurations);
+
+    const Request& request_;
+    LoadProgress& progress_;
+    const std::stop_token& stop_;
+    Report report_;
+    std::mutex mutex_; ///< For the report.
+    msbuild::Files files_;
+    Settings settings_;
+    std::vector<Entry> entries_;
+    std::vector<size_t> group_; ///< Those of the solution.
+    Indices byName_;
+};
+
+void Run::AddProjects(const std::vector<fs::path>& paths, bool ofGroup)
+{
+    for (const fs::path& path : paths) {
+        auto known = std::ranges::find_if(entries_, [&path](const Entry& entry) {
+            return EqualNoCase(entry.source.path.native(), path.native());
+        });
+        if (known == entries_.end()) {
+            known = entries_.emplace(entries_.end());
+            known->source.path = path;
+        }
+        const size_t index = static_cast<size_t>(known - entries_.begin());
+        if (ofGroup && std::ranges::find(group_, index) == group_.end()) {
+            group_.push_back(index);
+        }
+        known->wanted = known->wanted || (request_.only.empty() ? ofGroup : EqualNoCase(path.native(), request_.only.native()));
+    }
+}
+
+void Run::ReadProjects()
+{
+    ParallelFor(entries_.size(), stop_, [this](size_t i) {
+        Entry& entry = entries_[i];
+        try {
+            entry.source  = ReadSource(files_, fs::path(entry.source.path));
+            entry.scanned = SourcesOf(entry.source);
+        } catch (const xml::Error& error) {
+            entry.error = error.Message();
+        } catch (const std::exception&) {
+            entry.error = L"The project could not be read.";
+        }
+        ++progress_.done;
+    });
+    for (size_t i = 0; i < entries_.size() && !Canceled(); ++i) {
+        Entry& entry = entries_[i];
+        if (!entry.error.empty()) {
+            (entry.wanted ? report_.errors : report_.notes)
+                .push_back(L"Cannot read " + entry.source.path.wstring() + L": " + entry.error);
+        } else if (const auto [known, added] = byName_.emplace(entry.source.name, i); !added) {
+            report_.notes.push_back(std::format(L"There are two projects {}. {} is left out, {} is used", entry.source.name,
+                                                entry.source.path.wstring(),
+                                                entries_[known->second].source.path.wstring()));
+            entries_[known->second].wanted = entries_[known->second].wanted || entry.wanted;
+            entry.wanted = false;
+            const auto listed = std::ranges::find(group_, i);
+            if (listed != group_.end()) {
+                *listed = known->second;
+            }
+        }
+    }
+    std::vector<size_t> once;
+    std::ranges::copy_if(group_, std::back_inserter(once), [&once](size_t index) {
+        return std::ranges::find(once, index) == once.end();
+    });
+    group_ = std::move(once);
+}
+
+void Run::FindDependencies()
+{
+    ParallelFor(entries_.size(), stop_, [this](size_t i) {
+        Entry& entry = entries_[i];
+        try {
+            if (entry.error.empty()) {
+                entry.source.dependencies = DependenciesOf(entry.source, entry.scanned, byName_, settings_);
+            }
+        } catch (const std::exception&) {
+            const std::lock_guard lock(mutex_);
+            report_.errors.push_back(L"The dependencies of " + entry.source.name + L" could not be found.");
+        }
+        ++progress_.done;
+    });
+    if (!settings_.allProjects.empty()) { // otherwise it may well be in another group
+        for (const Entry& entry : entries_) {
+            const auto more = settings_.dependencies.find(entry.source.name);
+            if (!entry.wanted || more == settings_.dependencies.end()) {
+                continue;
+            }
+            for (const std::wstring& name : more->second) {
+                if (!byName_.contains(name)) {
+                    report_.notes.push_back(std::format(L"{} depends on {} in the settings, but {} does not have that",
+                                                        entry.source.name, name,
+                                                        settings_.allProjects.filename().wstring()));
+                }
+            }
+        }
+    }
+    if (!Canceled()) {
+        RemoveCycles(entries_, byName_, report_.notes);
+    }
+}
+
+/// The dependencies in the group itself. They apply to this solution only, so they do not belong into
+/// the projects. Those that the projects have anyway are left out.
+std::map<size_t, std::vector<size_t>> Run::GroupDependencies() const
+{
+    std::map<size_t, std::vector<size_t>> result;
+    if (request_.group.empty()) {
+        return result;
+    }
+    const fs::path folder = request_.group.parent_path();
+    const auto find = [&](std::wstring_view include) {
+        const fs::path path = (folder / include).lexically_normal();
+        const auto entry = std::ranges::find_if(group_, [&](size_t index) {
+            return EqualNoCase(entries_[index].source.path.native(), path.native());
+        });
+        return entry != group_.end() ? *entry : kNone;
+    };
+    // Whether the first one is built after the second one already, also by way of others.
+    const auto reaches = [&](const auto& self, size_t from, size_t to, std::vector<bool>& seen) -> bool {
+        if (from == to) {
+            return true;
+        }
+        if (seen[from]) {
+            return false;
+        }
+        seen[from] = true;
+        const auto next = [&](size_t index) { return self(self, index, to, seen); };
+        const auto more = result.find(from);
+        return std::ranges::any_of(entries_[from].source.dependencies, next) ||
+               (more != result.end() && std::ranges::any_of(more->second, next));
+    };
+    const xml::Node root = xml::Load(request_.group);
+    ForEach(root, L"Projects", [&](const xml::Node& node) {
+        const size_t project = find(node.Attribute(L"Include"));
+        for (const std::wstring& include : msbuild::SplitList(node.ChildText(L"Dependencies"))) {
+            const size_t dependency = find(include);
+            if (project == kNone || dependency == kNone) {
+                continue;
+            }
+            std::vector<bool> there(entries_.size());
+            std::vector<bool> back(entries_.size());
+            if (!reaches(reaches, project, dependency, there) && !reaches(reaches, dependency, project, back)) {
+                result[project].push_back(dependency);
+            }
+        }
+    });
+    return result;
+}
+
+void Run::WriteProjects(const std::vector<Configuration>& configurations)
+{
+    const fs::path root = BdsLibFolder().parent_path();
+    bcb::SwitchReader switches(files_, root);
+    std::vector<std::wstring> tools;
+    std::ranges::transform(byName_, std::back_inserter(tools), [](const auto& entry) { return entry.first; });
+    const Context context{settings_, configurations, tools, files_, switches, root.filename().wstring()};
+
+    std::optional<Reference> first;
+    if (!settings_.buildFirst.empty()) {
+        try {
+            first = ReadSource(files_, settings_.buildFirst).AsReference();
+        } catch (const xml::Error& error) {
+            throw xml::Error(L"Cannot read " + settings_.buildFirst.wstring() + L"\n" + error.Message());
+        }
+    }
+    std::vector<size_t> wanted;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        if (entries_[i].wanted && entries_[i].error.empty()) {
+            wanted.push_back(i);
+        }
+    }
+    ParallelFor(wanted.size(), stop_, [&](size_t i) {
+        const Source& source = entries_[wanted[i]].source;
+        std::wstring error;
+        try {
+            std::vector<Reference> references;
+            if (first) {
+                references.push_back(*first);
+            }
+            for (const size_t dependency : source.dependencies) {
+                references.push_back(entries_[dependency].source.AsReference());
+            }
+            const ProjectFiles files = MakeProject(context, source, references);
+            const fs::path file = source.AsReference().path;
+            const fs::path owner = request_.replace ? fs::path() : file;
+            // The filters first, as the project gets the comment.
+            WriteIfChanged(fs::path(file) += L".filters", files.filters, owner, report_, mutex_);
+            WriteIfChanged(file, files.project, owner, report_, mutex_);
+            // Visual Studio keeps the settings of the user in this one, so it is only made once.
+            std::error_code ignored;
+            if (const fs::path user = fs::path(file) += L".user"; !files.user.empty() && !fs::exists(user, ignored)) {
+                WriteIfChanged(user, files.user, {}, report_, mutex_);
+            }
+            const std::lock_guard lock(mutex_);
+            ++report_.projects;
+            if (!files.makefileReason.empty() && !settings_.toolset.empty()) { // without one, all of them are
+                report_.makefiles.push_back(source.name + L": " + files.makefileReason);
+            }
+            for (const std::wstring& note : files.notes) {
+                report_.notes.push_back(source.name + L": " + note);
+            }
+        } catch (const xml::Error& problem) {
+            error = problem.Message();
+        } catch (const std::exception&) {
+            error = L"The project could not be generated.";
+        }
+        if (!error.empty()) {
+            const std::lock_guard lock(mutex_);
+            report_.errors.push_back(source.name + L": " + error);
+        }
+        ++progress_.done;
+    });
+}
+
+Report Run::Execute()
+{
+    try {
+        const fs::path& start = request_.group.empty() ? request_.projects.front() : request_.group;
+        settings_ = LoadSettings(start.parent_path());
+        AddProjects(request_.projects, true);
+        if (!settings_.allProjects.empty()) {
+            std::string text;
+            if (const std::wstring error = ReadFileBytes(settings_.allProjects, text); !error.empty()) {
+                throw xml::Error(L"Cannot read " + settings_.allProjects.wstring() + L"\n" + error);
+            }
+            AddProjects(ProjectPaths(settings_.allProjects, text), false);
+        }
+        progress_.total = 2 * entries_.size() +
+                          static_cast<size_t>(std::ranges::count_if(entries_, [](const Entry& e) { return e.wanted; }));
+
+        ReadProjects();
+        if (Canceled()) {
+            return std::move(report_);
+        }
+        FindDependencies();
+        if (Canceled()) {
+            return std::move(report_);
+        }
+        const std::vector<Configuration> configurations = ConfigurationsFor(entries_, settings_);
+        WriteProjects(configurations);
+        // A solution without one of its projects would be worse than the old one.
+        if (!Canceled() && request_.only.empty() && report_.errors.empty()) {
+            WriteIfChanged(request_.solution,
+                           MakeSolution(entries_, group_, GroupDependencies(), settings_, configurations,
+                                        request_.solution),
+                           request_.replace ? fs::path() : request_.solution, report_, mutex_);
+        }
+    } catch (const xml::Error& error) {
+        report_.errors.push_back(error.Message());
+    } catch (const std::exception&) { // such as no memory; it must not end the process
+        report_.errors.push_back(L"The files could not be generated.");
+    }
+    for (std::vector<std::wstring>* lines : {&report_.makefiles, &report_.notes, &report_.errors}) {
+        std::ranges::stable_sort(*lines, LessByName); // the threads finish in any order
+    }
+    std::ranges::sort(report_.written);
+    std::ranges::sort(report_.foreign);
+    report_.foreign.erase(std::ranges::unique(report_.foreign).begin(), report_.foreign.end());
+    return std::move(report_);
+}
+
+} // namespace
+
+Report Generate(const Request& request, LoadProgress& progress, const std::stop_token& stop)
+{
+    if (request.projects.empty()) {
+        Report report;
+        report.errors.push_back(L"There is no project.");
+        return report;
+    }
+    return Run(request, progress, stop).Execute();
+}
+
+void Generator::Start(Request request, HWND window, UINT message)
+{
+    Cancel();
+    progress_.done  = 0;
+    progress_.total = 0;
+    thread_ = std::jthread([this, window, message, run = run_, request = std::move(request)](std::stop_token stop) {
+        report_ = std::make_unique<Report>(Generate(request, progress_, stop));
+        PostMessageW(window, message, run, 0);
+    });
+}
+
+void Generator::Cancel()
+{
+    if (Running()) {
+        thread_.request_stop();
+        thread_.join();
+    }
+    report_.reset();
+    ++run_;
+}
+
+std::unique_ptr<Report> Generator::Take(WPARAM run)
+{
+    if (run != run_ || !Running()) {
+        return nullptr;
+    }
+    thread_.join();
+    return std::move(report_);
+}
+
+} // namespace vs

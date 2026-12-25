@@ -27,6 +27,7 @@
 #include "TabStrip.h"
 #include "ToolCommand.h"
 #include "Unit.h"
+#include "VisualStudio.h"
 
 /// The application window: menu, toolbar, on the left the project tree or the explorer, then the file
 /// and the properties, and the status bar.
@@ -195,6 +196,11 @@ private:
     size_t AddToGroup(ProjectGroup more);
     bool CanRemoveSelected() const;
     void RemoveSelected();
+    bool CanGenerate(bool solution) const;
+    void GenerateVisualStudio(bool solution);
+    void StartGenerating(vs::Request request);
+    void OnGenerated(WPARAM run);
+    void ShowGenerated(const vs::Report& report);
     bool CanActivateSelected() const;
     void ActivateSelected();
     std::optional<size_t> SelectedBuildPlace() const;
@@ -226,7 +232,7 @@ private:
     std::wstring revealed_;     ///< The place that the designer has selected last because of the tree.
     PropertyPanel properties_;
     HWND status_ = nullptr;
-    HWND progress_ = nullptr; ///< In the status bar, visible while loading.
+    HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
     std::vector<HBITMAP> menuBitmaps_;
     bool iconsHidden_ = false; ///< The components that are not visual, in the designer; not kept.
@@ -249,6 +255,9 @@ private:
     int selectionWidth_ = 0;     ///< Of the part of the status bar with the selection, in pixels.
     bool zoomReset_ = false;     ///< By a double click, whose second click must not open the menu.
     Loader loader_;
+    vs::Generator generator_;
+    vs::Request generated_; ///< What the generator does or did last.
+    std::wstring generatedDetails_; ///< What was said about its result, so that it is said only once.
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
