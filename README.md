@@ -152,8 +152,8 @@ change. Without a change the file is not written at all.
   removes the selected one from it, with its targets.
 - **Active project:** Project → Activate Project makes the project of the selected node the
   active one. As in C++Builder that is not in the group but in the `.groupproj.local` next
-  to it, which is made if it is missing. If C++Builder has the group open, it does not notice and
-  writes its own active project there later.
+  to it, which is made if it is missing. If C++Builder has the group open at
+  the same time, it may write its own active project there later.
 - **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
   shows all of them in a list, to be moved with buttons or the mouse. The `.groupproj` then has
   its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.

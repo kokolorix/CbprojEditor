@@ -122,13 +122,21 @@ std::wstring NameOf(std::wstring path)
 
 bool ShowInFileExplorer(const fs::path& path)
 {
-    const PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str());
-    if (!item) {
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         return false;
     }
-    const bool shown = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
-    ILFree(item);
-    return shown;
+    // The call returns only after the window is there, which can take until its timeout of many seconds.
+    std::thread([path] {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
+            return;
+        }
+        if (const PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str())) {
+            SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+            ILFree(item);
+        }
+        CoUninitialize();
+    }).detach();
+    return true;
 }
 
 // --- ExplorerItem ---
@@ -1221,7 +1229,7 @@ std::wstring ExplorerView::RelativePath(const ExplorerItem& item) const
 {
     const std::wstring title = item.Title();
     std::wstring relative = NameOf(title);
-    for (const fs::path& root : roots_) { // the longest one if they are nested in each other
+    for (const fs::path& root : roots_) { // the nearest one if they are nested in each other
         std::wstring above = root.wstring();
         if (!above.ends_with(L'\\')) {
             above += L'\\';

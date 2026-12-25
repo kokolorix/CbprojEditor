@@ -33,7 +33,8 @@ struct ExplorerItem {
     std::vector<PropertySection> Properties() const;
 };
 
-/// Opens a window of the Windows Explorer with the file or folder selected. Returns false if it is not there.
+/// Opens a window of the Windows Explorer with the file or folder selected, without waiting for
+/// it. Returns false if the path is not there.
 bool ShowInFileExplorer(const std::filesystem::path& path);
 
 /// The tree of folders and ZIP archives, taken over from ClipWatch: with a filter for file names, a
