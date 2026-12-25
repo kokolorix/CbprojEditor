@@ -17,6 +17,7 @@
 #include "DocWiki.h"
 #include "EmptyHandlers.h"
 #include "FolderDialog.h"
+#include "HistoryDialog.h"
 #include "NewFileDialog.h"
 #include "ProjectEdit.h"
 #include "PropertyDialog.h"
@@ -69,7 +70,13 @@ constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
 constexpr UINT kTreeDelay      = 700; // ms after the last key, until the tree follows the text
+constexpr UINT_PTR kPlaceTimer = 4;
+constexpr UINT kPlaceDelay     = 800; // ms that the user has to stay at a place, so that it counts as visited
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
+
+/// For the commands from IDM_HISTORY_LENGTH_FIRST on.
+constexpr int kHistoryLengths[]{50, 100, 200, 500, 1000};
+static_assert(IDM_HISTORY_LENGTH_FIRST + std::size(kHistoryLengths) - 1 == IDM_HISTORY_LENGTH_LAST);
 
 /// Works for a constant project as well.
 template <typename P, typename F>
@@ -330,6 +337,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         file_.SetMiniMapWidth(view_.miniMapWidth);
         ShowMiniMap(view_.miniMap);
         ApplyTextOptions();
+        history_.SetLength(view_.historyLength);
         designer_.SetStructureHeight(view_.structureHeight);
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
@@ -391,6 +399,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (wParam == kProgressTimer) {
             ShowProgress();
+            return 0;
+        }
+        if (wParam == kPlaceTimer) {
+            RecordPlace();
             return 0;
         }
         if (wParam == kZoomMenuTimer) {
@@ -511,6 +523,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         UpdateEditCommands(); // for the shortcuts as well, which come through here
         break;
+    case WM_APPCOMMAND: // the buttons on the side of the mouse, also above a control
+        if (const int command = GET_APPCOMMAND_LPARAM(lParam);
+            command == APPCOMMAND_BROWSER_BACKWARD || command == APPCOMMAND_BROWSER_FORWARD) {
+            OnCommand(command == APPCOMMAND_BROWSER_BACKWARD ? IDM_VIEW_BACK : IDM_VIEW_FORWARD);
+            return TRUE;
+        }
+        break;
     case WM_CONTEXTMENU:
         if (reinterpret_cast<HWND>(wParam) == tree_.Handle()) {
             ShowTreeMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
@@ -561,6 +580,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return edited_.Modified().empty() || ConfirmDiscard();
     case WM_ENDSESSION: // Windows shuts down and sends no WM_CLOSE
         if (wParam) {
+            RecordPlace();
+            history_.Save();
             SaveView();
             Settings::SaveWindow(hwnd_);
         }
@@ -570,6 +591,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (!ConfirmDiscard()) {
             return 0;
         }
+        RecordPlace();
+        history_.Save();
         SaveView();
         Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
@@ -633,6 +656,9 @@ bool MainWindow::CreateControls()
         button(Icon::Add, IDM_FILE_ADD, BTNS_SHOWTEXT, L"Add"),
         button(Icon::Save, IDM_FILE_SAVE, 0, L"Save (Ctrl+S)"),
         button(Icon::Reload, IDM_FILE_RELOAD, 0, L"Reload (F5)"),
+        separator,
+        button(Icon::Back, IDM_VIEW_BACK, 0, L"Back (Alt+Left)"),
+        button(Icon::Forward, IDM_VIEW_FORWARD, 0, L"Forward (Alt+Right)"),
         separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
@@ -765,6 +791,10 @@ void MainWindow::ApplyTextOptions()
                                  {IDM_SHOW_LINE_ENDS, options.showLineEnds},
                                  {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+    }
+    if (const auto length = std::ranges::find(kHistoryLengths, view_.historyLength); length != std::end(kHistoryLengths)) {
+        CheckMenuRadioItem(menu, IDM_HISTORY_LENGTH_FIRST, IDM_HISTORY_LENGTH_LAST,
+                           IDM_HISTORY_LENGTH_FIRST + static_cast<UINT>(length - std::begin(kHistoryLengths)), MF_BYCOMMAND);
     }
     CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8, IDM_TAB_SIZE_1 + static_cast<UINT>(options.tabWidth) - 1,
                        MF_BYCOMMAND);
@@ -984,6 +1014,13 @@ void MainWindow::OnCommand(int id)
         SaveView();
         return;
     }
+    if (id >= IDM_HISTORY_LENGTH_FIRST && id <= IDM_HISTORY_LENGTH_LAST) {
+        view_.historyLength = kHistoryLengths[id - IDM_HISTORY_LENGTH_FIRST];
+        history_.SetLength(view_.historyLength);
+        ApplyTextOptions();
+        SaveView();
+        return;
+    }
     if (id >= IDM_FORM_ALIGN_GRID && id < IDM_FORM_LOCK) {
         if (Designing()) {
             designer_.Run(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
@@ -999,6 +1036,13 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_SETTINGS:
         FillRecentMenu();
         settingsPage_.Show(hwnd_);
+        break;
+    case IDM_VIEW_BACK:
+    case IDM_VIEW_FORWARD:
+        GoHistory(id == IDM_VIEW_BACK);
+        break;
+    case IDM_VIEW_HISTORY:
+        ShowHistoryList();
         break;
     case IDM_VIEW_WORD_WRAP:
         toggle(view_.text.wordWrap);
@@ -1393,7 +1437,10 @@ void MainWindow::OnLoaded(WPARAM run)
     file_.SetLocked(false);
     FinishEditing();
     LoadRequest& request = result->request;
-    const std::optional<Place> place = std::exchange(request.place, std::nullopt);
+    std::optional<Place> place = std::exchange(request.place, std::nullopt);
+    const bool another = !request.add;
+    const bool reload  = request.reload;
+    const bool focus   = place.has_value(); // it was asked for
     if (!request.reload && result->error.empty()) {
         ShowPage(false); // what was opened is there
     }
@@ -1430,6 +1477,10 @@ void MainWindow::OnLoaded(WPARAM run)
             MarkModified(); // of a project that was changed, removed and is back again
         }
     } else {
+        RecordPlace();
+        if (request.reload && !place) {
+            place = CurrentPlace();
+        }
         loose_.clear();
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
@@ -1454,8 +1505,20 @@ void MainWindow::OnLoaded(WPARAM run)
     UpdateSummary();
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
-    if (place) {
-        GoTo(*place);
+    if (another) {
+        const std::filesystem::path group = open_.temporary ? std::filesystem::path() : open_.files.front();
+        if (!reload) { // otherwise the way back and forward stays
+            history_.Open(group);
+        }
+        if (!place && !group.empty() && !view_.filesystem) {
+            place = history_.Last(group);
+        }
+        if (std::error_code error; focus) {
+            GoTo(*place);
+        } else if (place && std::filesystem::exists(place->file, error)) { // without a word if it is gone
+            GoTo(*place, false);
+        }
+        UpdateHistoryCommands();
     }
 }
 
@@ -1602,6 +1665,7 @@ void MainWindow::GoToHandedOver()
     if (!place || !HasOpen(line)) { // something else was opened in the meantime
         return;
     }
+    RecordPlace(); // where the user comes from
     if (!GoTo(*place) && place->file.empty()) {
         SetStatus(L"The group does not show " + place->project.wstring());
     }
@@ -1669,6 +1733,7 @@ void MainWindow::ShowFileStatus()
     SetStatusPart(kDescriptionPart, designing ? designer_.Description() : file_.Description());
     const bool zoom = designing ? designer_.HasForm() : file_.HasText();
     SetStatusPart(kZoomPart, zoom ? std::format(L"Zoom {}%", designing ? designer_.Zoom() : file_.ZoomPercent()) : L"");
+    SetTimer(hwnd_, kPlaceTimer, kPlaceDelay, nullptr); // everything that leads to another place comes through here
 }
 
 /// On the zoom, a click opens a menu and a double click goes back to 100 %, as in ClipWatch.
@@ -1693,6 +1758,7 @@ void MainWindow::OnStatusClick(const NMMOUSE& mouse)
 void MainWindow::CloseFile()
 {
     CancelLoading();
+    RecordPlace();
     contentSearch_.Cancel();
     loose_.clear();
     edited_.Clear();
@@ -1702,6 +1768,8 @@ void MainWindow::CloseFile()
     summary_.clear();
     SetStatus(summary_);
     UpdateState();
+    history_.Open({});
+    UpdateHistoryCommands();
 }
 
 /// Title, enabled commands and properties after a file was opened or closed.
@@ -1745,6 +1813,12 @@ void MainWindow::ShowSelection()
     } else {
         ShowProjectSelection();
     }
+    if (!loose_.empty()) {
+        SetStatus(loose_.wstring() + L" (not in the tree)");
+    } else if (looseNamed_) {
+        SetStatus(summary_);
+    }
+    looseNamed_ = !loose_.empty();
     ShowDesigner();
     ShowFileStatus();
     UpdateFindCommands();
@@ -1922,6 +1996,7 @@ void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
     if (!OnReadForm(file, bytes)) {
         return;
     }
+    RecordPlace(); // where the user comes from
     Place place;
     if (const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject()) {
         place.project = project->path;
@@ -1932,6 +2007,84 @@ void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
     const size_t line = before.rfind('\n') + 1; // npos + 1 is 0
     place.position = TextPosition{static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0};
     GoTo(place);
+}
+
+/// Nothing if there is no text, or if it cannot be found again, as in an archive.
+std::optional<Place> MainWindow::CurrentPlace() const
+{
+    if (!file_.HasText() || !fileEditable_) {
+        return std::nullopt;
+    }
+    Place place;
+    place.file       = file_.Path();
+    place.filesystem = view_.filesystem;
+    if (const Project* project = view_.filesystem || !loose_.empty() ? nullptr : tree_.SelectedProject()) {
+        place.project = project->path;
+    }
+    if (open_.temporary) { // that cannot be opened again, but the project
+        place.group = place.project;
+    } else if (!open_.files.empty()) {
+        place.group = open_.files.front();
+    }
+    place.position = file_.Caret();
+    if (FormShown()) {
+        place.designer = Designing();
+        if (const std::optional<TextPosition> position = Designing() ? designer_.SelectedPosition() : std::nullopt) {
+            place.position = position;
+        }
+    }
+    return place;
+}
+
+/// Takes the present place into the history.
+void MainWindow::RecordPlace()
+{
+    KillTimer(hwnd_, kPlaceTimer);
+    if (const std::optional<Place> place = CurrentPlace(); place && history_.Visit(*place)) {
+        history_.Save();
+        UpdateHistoryCommands();
+    }
+}
+
+void MainWindow::GoHistory(bool back)
+{
+    RecordPlace(); // for the way back to here
+    while (const Place* next = history_.Next(back)) {
+        const Place place = *next;
+        if (GoTo(place)) {
+            KillTimer(hwnd_, kPlaceTimer);
+            history_.Go(back, CurrentPlace().value_or(place));
+            break;
+        }
+        history_.Skip(back);
+    }
+    UpdateHistoryCommands();
+}
+
+/// Of a place in another project or group, that is opened first.
+void MainWindow::ShowHistoryList()
+{
+    RecordPlace();
+    const std::optional<Place> place = ShowHistory(hwnd_, history_);
+    if (!place) {
+        return;
+    }
+    const auto open = [&place](const std::filesystem::path& path) { return SamePath(path, place->group); };
+    if (place->filesystem || place->group.empty() || (!open_.temporary && std::ranges::any_of(open_.files, open)) ||
+        (open_.temporary && std::ranges::any_of(tree_.Content().projects, open, &Project::path))) {
+        GoTo(*place);
+    } else {
+        Open({place->group}, place);
+    }
+}
+
+void MainWindow::UpdateHistoryCommands()
+{
+    for (const auto& [id, enabled] : {std::pair{IDM_VIEW_BACK, history_.Next(true) != nullptr},
+                                      {IDM_VIEW_FORWARD, history_.Next(false) != nullptr}}) {
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
+    }
 }
 
 bool MainWindow::GoTo(const Place& place, bool focus)
@@ -1951,7 +2104,7 @@ bool MainWindow::GoTo(const Place& place, bool focus)
     if (!selected) { // it belongs to no project, or a filter hides it
         loose_ = place.file;
     }
-    if (place.filesystem || !SamePath(place.file, file_.Path())) { // the explorer does not tell
+    if (place.filesystem || !selected || !SamePath(place.file, file_.Path())) { // the explorer does not tell
         ShowSelection();
     }
     if (place.designer && FormShown() && *place.designer != view_.designer) {

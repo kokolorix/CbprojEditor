@@ -339,6 +339,16 @@ void Draw(Graphics& g, Icon icon)
         Line(g, ink, 1.0f, 8.0f, 1.0f, 8.0f, 15.0f);
         break;
     }
+    case Icon::Back:
+        Line(g, kBlue, 2.0f, 2.5f, 8.0f, 14.0f, 8.0f);
+        Line(g, kBlue, 2.0f, 2.5f, 8.0f, 7.5f, 3.0f);
+        Line(g, kBlue, 2.0f, 2.5f, 8.0f, 7.5f, 13.0f);
+        break;
+    case Icon::Forward:
+        Line(g, kBlue, 2.0f, 2.0f, 8.0f, 13.5f, 8.0f);
+        Line(g, kBlue, 2.0f, 13.5f, 8.0f, 8.5f, 3.0f);
+        Line(g, kBlue, 2.0f, 13.5f, 8.0f, 8.5f, 13.0f);
+        break;
     case Icon::Count:
         break;
     }
