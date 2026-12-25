@@ -2996,7 +2996,6 @@ void MainWindow::FillMoveMenu(HMENU menu)
     append(append, tree_.SelectedProject()->folders, 0);
 }
 
-/// The selected file, with an empty ID out of all folders. On the disk it stays where it is.
 // --- Tools ---
 
 /// Reads the list each time, since another instance may have changed it.
@@ -3129,6 +3128,7 @@ tools::Values MainWindow::ToolValues() const
     };
 }
 
+/// The selected file, with an empty ID out of all folders. On the disk it stays where it is.
 void MainWindow::MoveToFolder(const std::wstring& id)
 {
     if (!CanMoveSelected()) {
