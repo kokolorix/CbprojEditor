@@ -179,6 +179,8 @@
     <ClCompile Include="Src\PaletteView.cpp" />
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
+    <ClCompile Include="Src\ToolCommand.cpp" />
+    <ClCompile Include="Src\ToolsDialog.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
     <ClCompile Include="Src\UnitCode.cpp" />
@@ -243,6 +245,8 @@
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\Updater.h" />
+    <ClInclude Include="Src\ToolCommand.h" />
+    <ClInclude Include="Src\ToolsDialog.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />

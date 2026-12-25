@@ -594,6 +594,22 @@ sptr_t FileView::CharactersBefore(sptr_t position) const
            sci_(SCI_COUNTCHARACTERS, start, position);
 }
 
+std::pair<size_t, size_t> FileView::CaretPlace() const
+{
+    const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+    const sptr_t line  = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret));
+    const sptr_t start = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    return {static_cast<size_t>(line) + 1,
+            static_cast<size_t>(sci_(SCI_COUNTCHARACTERS, static_cast<uptr_t>(start), caret)) + 1};
+}
+
+std::wstring FileView::SelectedText() const
+{
+    std::string text(static_cast<size_t>(sci_(SCI_GETSELTEXT)) + 1, '\0'); // with the terminator
+    sci_(SCI_GETSELTEXT, 0, text.data());
+    return FromUtf8(text.c_str());
+}
+
 /// As in ClipWatch: lines and columns count from 1, and a tab is one column.
 std::wstring FileView::SelectionText() const
 {

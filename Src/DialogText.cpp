@@ -1,6 +1,10 @@
 #include "DialogText.h"
 
+#include <windowsx.h>
+
 #include <algorithm>
+
+#include "Theme.h"
 
 std::wstring TrimmedText(HWND control)
 {
@@ -25,4 +29,20 @@ bool IsFileName(const std::wstring& name)
 bool IsFormClass(const std::wstring& name)
 {
     return IsIdentifier(name) && name.front() == L'T' && IsIdentifier(name.substr(1));
+}
+
+void DrawListLine(const DRAWITEMSTRUCT& draw)
+{
+    if (draw.itemID == static_cast<UINT>(-1)) {
+        return;
+    }
+    const bool selected = draw.itemState & ODS_SELECTED;
+    std::wstring text(static_cast<size_t>(ListBox_GetTextLen(draw.hwndItem, draw.itemID)), L'\0');
+    ListBox_GetText(draw.hwndItem, draw.itemID, text.data());
+    FillRect(draw.hDC, &draw.rcItem, Theme::Brush(selected ? Theme::Colors().selection : Theme::Colors().window));
+    SetBkMode(draw.hDC, TRANSPARENT);
+    SetTextColor(draw.hDC, selected && !Theme::IsDark() ? GetSysColor(COLOR_HIGHLIGHTTEXT) : Theme::Colors().text);
+    RECT rect = draw.rcItem;
+    InflateRect(&rect, -MulDiv(4, static_cast<int>(GetDpiForWindow(draw.hwndItem)), 96), 0);
+    DrawTextW(draw.hDC, text.c_str(), -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }

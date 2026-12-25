@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <iterator>
 #include <string>
+#include <utility>
 
 #include "FileView.h"
 #include "FormDesigner.h"
@@ -83,6 +85,23 @@ void WriteRecent(const std::vector<std::filesystem::path>& files)
     }
     lines += L'\0';
     WritePrivateProfileSectionW(kRecent, lines.c_str(), Settings::File().c_str());
+}
+
+// By the values of Tool::Kind and Tool::Window.
+constexpr const wchar_t* kToolKinds[]{L"program", L"powershell", L"cmd"};
+constexpr const wchar_t* kToolWindows[]{L"normal", L"open", L"hidden"};
+
+/// The position of the name, or the first one if it is unknown.
+template <typename Value, size_t size>
+Value FromName(const wchar_t* const (&names)[size], const std::wstring& name)
+{
+    const auto found = std::ranges::find_if(names, [&name](const wchar_t* other) { return EqualNoCase(other, name); });
+    return static_cast<Value>(found == std::end(names) ? 0 : found - std::begin(names));
+}
+
+std::wstring ToolSection(size_t index)
+{
+    return L"Tool" + std::to_wstring(index + 1);
 }
 
 void Remove(std::vector<std::filesystem::path>& files, const std::filesystem::path& file)
@@ -289,6 +308,54 @@ void RemoveRecent(const std::filesystem::path& file)
 void ClearRecent()
 {
     WriteRecent({});
+}
+
+std::vector<Tool> LoadTools()
+{
+    std::vector<Tool> tools;
+    while (tools.size() < kMaxTools) {
+        const std::wstring section = ToolSection(tools.size());
+        const auto read = [&section](const wchar_t* key) { return Read(section.c_str(), key); };
+        Tool tool;
+        tool.name = read(L"Name");
+        if (tool.name.empty()) {
+            break;
+        }
+        tool.kind      = FromName<Tool::Kind>(kToolKinds, read(L"Kind"));
+        tool.command   = read(L"Command");
+        tool.arguments = read(L"Arguments");
+        tool.folder    = read(L"Folder");
+        tool.window    = FromName<Tool::Window>(kToolWindows, read(L"Window"));
+        tool.saveFirst = ReadInt(section.c_str(), L"SaveFirst", tool.saveFirst, 0, 1) != 0;
+        tools.push_back(std::move(tool));
+    }
+    return tools;
+}
+
+void SaveTools(const std::vector<Tool>& tools)
+{
+    Prepare();
+    for (size_t i = 0; i < kMaxTools; ++i) {
+        const std::wstring section = ToolSection(i);
+        if (i >= tools.size()) { // left over from a longer list
+            if (Read(section.c_str(), L"Name").empty()) {
+                break;
+            }
+            WritePrivateProfileStringW(section.c_str(), nullptr, nullptr, File().c_str());
+            continue;
+        }
+        const Tool& tool = tools[i];
+        // Reading takes the outer quotation marks away, which would be those of a path otherwise.
+        for (const auto& [key, value] : {std::pair{L"Name", &tool.name},
+                                         {L"Command", &tool.command},
+                                         {L"Arguments", &tool.arguments},
+                                         {L"Folder", &tool.folder}}) {
+            Write(section.c_str(), key, L'"' + *value + L'"');
+        }
+        Write(section.c_str(), L"Kind", kToolKinds[static_cast<size_t>(tool.kind)]);
+        Write(section.c_str(), L"Window", kToolWindows[static_cast<size_t>(tool.window)]);
+        WriteInt(section.c_str(), L"SaveFirst", tool.saveFirst);
+    }
 }
 
 std::filesystem::path LoadBdsLib()

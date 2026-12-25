@@ -1,0 +1,448 @@
+#include "ToolCommand.h"
+
+#include <shellapi.h>
+#include <shlwapi.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <filesystem>
+#include <format>
+#include <regex>
+
+#include "Project.h"
+
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shlwapi.lib")
+
+namespace {
+
+using tools::Call;
+using tools::Values;
+
+constexpr wchar_t kArguments[]  = L"DebuggerArgs"; // the only value that is a list of arguments
+constexpr wchar_t kPrefix[]     = L"CBP_";         // of the environment variables
+constexpr size_t kMaxVariable   = 32000;           // likewise Windows for a variable, about
+constexpr size_t kMaxCmdLine    = 8000;            // cmd.exe takes 8191 characters
+
+std::wstring ErrorText(DWORD error)
+{
+    wchar_t text[512]{};
+    FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0, text,
+                   ARRAYSIZE(text), nullptr);
+    StrTrimW(text, L" \r\n");
+    return *text ? text : std::format(L"Error {}", error);
+}
+
+std::wstring Trimmed(const std::wstring& text)
+{
+    const size_t first = text.find_first_not_of(L" \t");
+    return first == std::wstring::npos ? std::wstring() : text.substr(first, text.find_last_not_of(L" \t") - first + 1);
+}
+
+std::wstring WithoutQuotes(const std::wstring& text)
+{
+    return text.size() >= 2 && text.front() == L'"' && text.back() == L'"' ? text.substr(1, text.size() - 2) : text;
+}
+
+/// Replaces "%TEMP%" and the like. What is not set stays.
+std::wstring ExpandEnvironment(const std::wstring& text)
+{
+    std::wstring result(ExpandEnvironmentStringsW(text.c_str(), nullptr, 0), L'\0');
+    result.resize(ExpandEnvironmentStringsW(text.c_str(), result.data(), static_cast<DWORD>(result.size())));
+    result.resize(result.empty() ? 0 : result.size() - 1); // the terminator
+    return result;
+}
+
+/// The value of a placeholder. Without @p unknown a name that does not exist is an error, too.
+std::wstring ValueOf(const std::wstring& name, const Values& values, bool* unknown = nullptr)
+{
+    const std::optional<std::wstring> value = values(name);
+    if (!value) {
+        if (!unknown) {
+            throw std::wstring(L"$(" + name + L") is neither a placeholder nor a property of the project.");
+        }
+        *unknown = true;
+        return {};
+    }
+    const auto known = std::ranges::find_if(tools::Placeholders(), [&name](const tools::Placeholder& placeholder) {
+        return placeholder.name && EqualNoCase(placeholder.name, name);
+    });
+    if (value->empty() && known != tools::Placeholders().end() && known->needs) {
+        throw std::wstring(L"The tool uses $(" + name + L"), but there is no " + known->needs + L" now.");
+    }
+    return *value;
+}
+
+/// Calls @p text for what is between the placeholders, and @p placeholder with a name and the text after it.
+template <typename Text, typename Name>
+void Split(const std::wstring& source, const Text& text, const Name& placeholder)
+{
+    static const std::wregex pattern(LR"(\$\((\w+)\))");
+    size_t position = 0;
+    for (std::wsregex_iterator match(source.begin(), source.end(), pattern), end; match != end; ++match) {
+        const auto at = static_cast<size_t>(match->position());
+        text(source.substr(position, at - position));
+        position = at + static_cast<size_t>(match->length());
+        placeholder((*match)[1].str(), position < source.size() ? source[position] : L'\0');
+    }
+    text(source.substr(position));
+}
+
+/// For a path, which stands alone.
+std::wstring FillPlain(const std::wstring& source, const Values& values)
+{
+    std::wstring result;
+    Split(ExpandEnvironment(source), [&](const std::wstring& text) { result += text; },
+          [&](const std::wstring& name, wchar_t) { result += ValueOf(name, values); });
+    return result;
+}
+
+/// Makes a value part of a quoted argument, as CommandLineToArgvW reads it.
+///
+/// @param quote  What a quotation mark becomes.
+/// @param ends   The closing quotation mark follows.
+std::wstring Escape(const std::wstring& value, const wchar_t* quote, bool ends)
+{
+    std::wstring result;
+    size_t backslashes = 0;
+    for (const wchar_t c : value) {
+        if (c == L'"') {
+            result.append(backslashes, L'\\');
+            result += quote;
+        } else {
+            result += c;
+        }
+        backslashes = c == L'\\' ? backslashes + 1 : 0;
+    }
+    return ends ? result.append(backslashes, L'\\') : result;
+}
+
+/// Tells whether a text ends within quotation marks.
+class Quotes {
+public:
+    /// @param escapes  A backslash takes the meaning from a quotation mark.
+    explicit Quotes(bool escapes) : escapes_(escapes) {}
+    void Add(const std::wstring& text)
+    {
+        size_t backslashes = 0;
+        for (const wchar_t c : text) {
+            if (c == L'"' && (!escapes_ || backslashes % 2 == 0)) {
+                open_ = !open_;
+            }
+            backslashes = c == L'\\' ? backslashes + 1 : 0;
+        }
+    }
+    bool Open() const { return open_; }
+
+private:
+    bool escapes_;
+    bool open_ = false;
+};
+
+/// The arguments of a program. A value gets quotation marks where it needs them and has none.
+std::wstring FillArguments(const std::wstring& source, const Values& values)
+{
+    std::wstring result;
+    Quotes quotes(true);
+    Split(ExpandEnvironment(source),
+          [&](const std::wstring& text) {
+              result += text;
+              quotes.Add(text);
+          },
+          [&](const std::wstring& name, wchar_t next) {
+              const std::wstring value = ValueOf(name, values);
+              if (EqualNoCase(name, kArguments)) {
+                  result += value;
+              } else if (quotes.Open()) {
+                  result += Escape(value, L"\\\"", next == L'"');
+              } else if (value.find_first_of(L" \t\r\n\"") != std::wstring::npos) {
+                  result += L'"' + Escape(value, L"\\\"", true) + L'"';
+              } else {
+                  result += value;
+              }
+          });
+    return result;
+}
+
+/// Arguments for cmd.exe: what has a meaning for it outside of quotation marks gets a ^.
+std::wstring EscapeArguments(const std::wstring& arguments)
+{
+    std::wstring result;
+    bool quoted = false;
+    for (const wchar_t c : arguments) {
+        quoted ^= c == L'"';
+        if (!quoted && std::wcschr(L"&|<>()^", c)) {
+            result += L'^';
+        }
+        result += c;
+    }
+    return result;
+}
+
+/// For cmd.exe. A value is within quotation marks, or has nothing that would need them. It comes from a variable
+/// because of percent signs, which cmd.exe does not look for in there again.
+std::wstring FillCmd(const std::wstring& source, const Values& values, Call& call)
+{
+    std::wstring result;
+    size_t length = 0;
+    Quotes quotes(false);
+    Split(source,
+          [&](const std::wstring& text) {
+              result += text;
+              quotes.Add(text);
+          },
+          [&](const std::wstring& name, wchar_t next) {
+              std::wstring value = ValueOf(name, values);
+              if (value.empty()) {
+                  return;
+              }
+              if (value.find_first_of(L"\r\n") != std::wstring::npos) {
+                  throw std::wstring(L"$(" + name + L") has several lines, which cmd.exe cannot take. PowerShell can.");
+              }
+              bool quote = false;
+              if (EqualNoCase(name, kArguments)) {
+                  value = EscapeArguments(value);
+              } else {
+                  quote = !quotes.Open() && value.find_first_of(L" \t\"&|<>()^,;=") != std::wstring::npos;
+                  if (quote || quotes.Open()) {
+                      // Doubled, as cmd.exe would see the end of the quotes otherwise.
+                      value = Escape(value, L"\"\"", quote || next == L'"');
+                  }
+              }
+              length += value.size();
+              const std::wstring variable = std::format(L"{}Value{}", kPrefix, call.variables.size() + 1);
+              const std::wstring inserted = L'%' + variable + L'%';
+              result += quote ? L'"' + inserted + L'"' : inserted;
+              call.variables.emplace_back(variable, std::move(value));
+          });
+    if (result.size() + length > kMaxCmdLine) {
+        throw std::wstring(L"The command line is too long for cmd.exe.");
+    }
+    return result;
+}
+
+/// The arguments as strings of PowerShell: "$('-a','b c')" gives several to a program, and the text within
+/// quotation marks.
+std::wstring PowerShellList(const std::wstring& arguments)
+{
+    std::wstring list;
+    int count = 0;
+    // The first one would be read by the rules for a program.
+    if (wchar_t** parts = CommandLineToArgvW((L"x " + arguments).c_str(), &count)) {
+        for (int i = 1; i < count; ++i) {
+            list += i > 1 ? L",'" : L"'";
+            for (const wchar_t* c = parts[i]; *c; ++c) {
+                const bool quote = *c == L'\'' || (*c >= L'\x2018' && *c <= L'\x201B'); // it takes them all as one
+                list.append(quote ? 2 : 1, *c);
+            }
+            list += L'\'';
+        }
+        LocalFree(parts);
+    }
+    return L"$(" + (list.empty() ? std::wstring(L"@()") : list) + L")";
+}
+
+/// For PowerShell, whose variables are values and never commands. "$(...)" is also its own notation, so
+/// what is unknown stays.
+std::wstring FillPowerShell(const std::wstring& source, const Values& values, Call& call)
+{
+    std::wstring result;
+    Split(source, [&](const std::wstring& text) { result += text; },
+          [&](const std::wstring& name, wchar_t) {
+              bool unknown = false;
+              std::wstring value = ValueOf(name, values, &unknown);
+              if (unknown) {
+                  result += L"$(" + name + L")";
+              } else if (EqualNoCase(name, kArguments)) {
+                  result += PowerShellList(value);
+              } else {
+                  const std::wstring variable = std::format(L"{}Value{}", kPrefix, call.variables.size() + 1);
+                  result += L"${env:" + variable + L"}";
+                  call.variables.emplace_back(variable, std::move(value));
+              }
+          });
+    return result;
+}
+
+/// Whether a command is just the path of a program or a script, which may have spaces without quotation marks.
+bool IsPath(const std::wstring& command)
+{
+    static const std::wregex pattern(
+        LR"re((?:[a-z]:\\|\\\\|\.{1,2}\\|\$\(\w+\)|%\w+%)[^"'|;&<>]*\.(?:exe|com|cmd|bat|ps1))re", std::regex::icase);
+    static const std::wregex placeholder(LR"(\$\(\w+\))"); // such as the target of the project
+    return std::regex_match(command, pattern) || std::regex_match(command, placeholder);
+}
+
+bool IsBatch(const std::filesystem::path& file)
+{
+    return EqualNoCase(file.extension().native(), L".cmd") || EqualNoCase(file.extension().native(), L".bat");
+}
+
+/// The path of a program that is given without its folder or extension; empty if it is not in the PATH.
+std::wstring FindProgram(const std::wstring& name)
+{
+    for (const wchar_t* extension : {L".com", L".exe", L".bat", L".cmd"}) {
+        std::wstring path(SearchPathW(nullptr, name.c_str(), extension, 0, nullptr, nullptr), L'\0');
+        if (!path.empty()) {
+            path.resize(SearchPathW(nullptr, name.c_str(), extension, static_cast<DWORD>(path.size()), path.data(), nullptr));
+            return path;
+        }
+    }
+    return {};
+}
+
+std::wstring SystemProgram(const wchar_t* name)
+{
+    wchar_t folder[MAX_PATH]{};
+    GetSystemDirectoryW(folder, ARRAYSIZE(folder));
+    return (std::filesystem::path(folder) / name).wstring();
+}
+
+void PrepareCmd(const Tool& tool, const Values& values, Call& call)
+{
+    std::wstring line = Trimmed(tool.command);
+    if (IsPath(line)) {
+        line = L'"' + line + L'"';
+    }
+    line = FillCmd(line + L" " + tool.arguments, values, call);
+    call.console = true;
+    call.program = SystemProgram(L"cmd.exe");
+    // With /s only the outer quotation marks go.
+    call.parameters = (tool.window == Tool::Window::KeepOpen ? L"/s /k \"" : L"/s /c \"") + line + L'"';
+}
+
+void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
+{
+    std::wstring line = Trimmed(tool.command);
+    if (IsPath(line)) {
+        line = L'"' + line + L'"';
+    }
+    if (line.starts_with(L'"') || line.starts_with(L'\'')) {
+        line = L"& " + line; // otherwise it would only show the text
+    }
+    line = FillPowerShell(line + L" " + tool.arguments, values, call);
+    call.console = true;
+    call.program = SystemProgram(L"WindowsPowerShell\\v1.0\\powershell.exe");
+    call.parameters = std::wstring(L"-NoLogo -ExecutionPolicy Bypass ") +
+                      (tool.window == Tool::Window::KeepOpen ? L"-NoExit " : L"") + L"-Command \"" +
+                      Escape(line, L"\\\"", true) + L'"';
+}
+
+} // namespace
+
+namespace tools {
+
+const std::vector<Placeholder>& Placeholders()
+{
+    static const std::vector<Placeholder> placeholders{
+        {L"Group", L"File of the project group", L"project group"},
+        {L"GroupDir", L"Its folder", L"project group"},
+        {L"GroupName", L"Its name without the extension", L"project group"},
+        {},
+        {L"Project", L"File of the selected or the active project", L"project"},
+        {L"ProjectDir", L"Its folder", L"project"},
+        {L"ProjectName", L"Its name without the extension", L"project"},
+        {L"Config", L"Active configuration", L"project"},
+        {L"Platform", L"Active platform", L"project"},
+        {L"Target", L"File that the project builds", L"project"},
+        {},
+        {L"File", L"File that is shown", L"file"},
+        {L"FileDir", L"Its folder", L"file"},
+        {L"FileName", L"Its name without the extension", L"file"},
+        {L"FileExt", L"Its extension with the dot", nullptr},
+        {L"Line", L"Line of the caret, from 1", nullptr},
+        {L"Column", L"Column of the caret, from 1", nullptr},
+        {L"Selection", L"Selected text", nullptr},
+        {},
+        {kArguments, L"Parameters in the debugger options of the project", nullptr},
+        {L"DebuggerHost", L"Host application of the debugger options", nullptr},
+        {L"DebuggerDir", L"Working directory of the debugger options", nullptr},
+    };
+    return placeholders;
+}
+
+Call Prepare(const Tool& tool, const Values& values)
+{
+    Call call;
+    call.hidden = tool.window == Tool::Window::Hidden;
+    call.folder = WithoutQuotes(Trimmed(FillPlain(tool.folder, values)));
+    for (const wchar_t* name : {L"ProjectDir", L"FileDir"}) {
+        if (call.folder.empty()) {
+            call.folder = values(name).value_or(L"");
+        }
+    }
+    if (tool.kind == Tool::Kind::PowerShell) {
+        PreparePowerShell(tool, values, call);
+    } else if (tool.kind == Tool::Kind::Cmd) {
+        PrepareCmd(tool, values, call);
+    } else {
+        call.program = WithoutQuotes(Trimmed(FillPlain(tool.command, values)));
+        const std::wstring found = FindProgram(call.program);
+        if (IsBatch(found)) { // it runs in cmd.exe anyway, which has rules of its own for the arguments
+            Tool batch = tool;
+            batch.command = L'"' + found + L'"';
+            PrepareCmd(batch, values, call);
+        } else {
+            call.program = found.empty() ? call.program : found; // Windows knows more, such as "chrome"
+            call.parameters = FillArguments(tool.arguments, values);
+        }
+    }
+    if (call.console) { // for scripts
+        for (const Placeholder& placeholder : Placeholders()) {
+            std::wstring value = placeholder.name ? values(placeholder.name).value_or(L"") : std::wstring();
+            if (!value.empty() && value.size() <= kMaxVariable) {
+                call.variables.emplace_back(std::wstring(kPrefix) + placeholder.name, std::move(value));
+            }
+        }
+    }
+    return call;
+}
+
+std::wstring Start(HWND owner, const Call& call)
+{
+    const wchar_t* folder = call.folder.empty() ? nullptr : call.folder.c_str();
+    if (folder && !PathIsDirectoryW(folder)) {
+        return L"The folder " + call.folder + L" does not exist.";
+    }
+    if (!call.console) {
+        SHELLEXECUTEINFOW info{};
+        info.cbSize       = sizeof(info);
+        info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        info.hwnd         = owner;
+        info.lpFile       = call.program.c_str();
+        info.lpParameters = call.parameters.c_str();
+        info.lpDirectory  = folder;
+        info.nShow        = call.hidden ? SW_HIDE : SW_SHOWNORMAL;
+        if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED) { // the user did not allow it
+            return {};
+        }
+        return call.program + L"\n\n" + ErrorText(GetLastError());
+    }
+
+    // The new process takes over the variables of this one.
+    std::wstring error;
+    for (const auto& [name, value] : call.variables) {
+        if (!SetEnvironmentVariableW(name.c_str(), value.c_str()) && !value.empty()) {
+            error = L"A value is too long, such as the selected text.";
+        }
+    }
+    if (error.empty()) {
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        std::wstring line = L'"' + call.program + L"\" " + call.parameters;
+        if (CreateProcessW(call.program.c_str(), line.data(), nullptr, nullptr, FALSE,
+                           call.hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE, nullptr, folder, &startup, &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        } else {
+            error = call.program + L"\n\n" + ErrorText(GetLastError());
+        }
+    }
+    for (const auto& [name, value] : call.variables) {
+        SetEnvironmentVariableW(name.c_str(), nullptr);
+    }
+    return error;
+}
+
+} // namespace tools

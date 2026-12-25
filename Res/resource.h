@@ -79,6 +79,27 @@
 #define IDC_ORDER_UP        1113
 #define IDC_ORDER_DOWN      1114
 
+#define IDD_TOOLS           120
+#define IDC_TOOLS_LIST      1201
+#define IDC_TOOLS_ADD       1202
+#define IDC_TOOLS_REMOVE    1203
+#define IDC_TOOLS_UP        1204
+#define IDC_TOOLS_DOWN      1205
+#define IDC_TOOLS_NAME      1206
+#define IDC_TOOLS_KIND      1207
+#define IDC_TOOLS_COMMAND   1208
+#define IDC_TOOLS_ARGUMENTS 1209
+#define IDC_TOOLS_FOLDER    1210
+#define IDC_TOOLS_WINDOW    1211
+#define IDC_TOOLS_SAVE      1212
+#define IDC_TOOLS_SAVE_TEXT 1213
+#define IDC_TOOLS_NOTE      1214
+#define IDC_TOOLS_BROWSE_COMMAND   1215
+#define IDC_TOOLS_BROWSE_FOLDER    1216
+#define IDC_TOOLS_INSERT_COMMAND   1217
+#define IDC_TOOLS_INSERT_ARGUMENTS 1218
+#define IDC_TOOLS_INSERT_FOLDER    1219
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -156,3 +177,7 @@
 #define IDM_MOVE_OUT          40200
 #define IDM_MOVE_FIRST        40201
 #define IDM_MOVE_LAST         40999
+
+// Tools: one for each tool, from the first one on
+#define IDM_TOOLS_CONFIGURE   42000
+#define IDM_TOOL_FIRST        42001

@@ -87,6 +87,10 @@ public:
     /// Line and column of the caret or of the selection, and how much is selected; empty if there is
     /// no text.
     std::wstring SelectionText() const;
+    /// Line and column of the caret, from 1 and in characters as in the status bar.
+    std::pair<size_t, size_t> CaretPlace() const;
+    /// What is selected; several selections one after the other.
+    std::wstring SelectedText() const;
 
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);
