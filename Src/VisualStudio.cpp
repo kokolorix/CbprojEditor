@@ -24,6 +24,7 @@ namespace vs {
 namespace {
 
 constexpr wchar_t kSettingsFile[] = L"CbprojEditor.VisualStudio.json";
+constexpr wchar_t kToolset[]      = L"CppBuilder";
 constexpr size_t kNone = static_cast<size_t>(-1);
 
 std::vector<std::wstring> Texts(const json::Value* value)
@@ -36,11 +37,51 @@ std::vector<std::wstring> Texts(const json::Value* value)
     return result;
 }
 
+/// The folders of the installed versions of Visual Studio, as its installer lists them.
+std::vector<fs::path> VisualStudioFolders()
+{
+    std::vector<fs::path> result;
+    std::error_code error;
+    const fs::path instances = fs::path(EnvironmentVariable(L"ProgramData")) / LR"(Microsoft\VisualStudio\Packages\_Instances)";
+    for (fs::directory_iterator it(instances, error), end; !error && it != end; it.increment(error)) {
+        std::string bytes;
+        if (ReadFileBytes(it->path() / L"state.json", bytes).empty()) {
+            const std::string_view text = std::string_view(bytes).substr(bytes.starts_with("\xEF\xBB\xBF") ? 3 : 0);
+            const std::optional<json::Value> state = json::Parse(FromUtf8(text));
+            if (const std::wstring folder = state ? state->Text(L"installationPath") : std::wstring(); !folder.empty()) {
+                result.emplace_back(folder);
+            }
+        }
+    }
+    return result;
+}
+
+/// The platform toolset CppBuilder, if one of the installed versions of Visual Studio has it for both platforms;
+/// empty otherwise.
+std::wstring InstalledToolset()
+{
+    const auto has = [](const fs::path& version, const wchar_t* platform) {
+        std::error_code error;
+        return fs::exists(version / L"Platforms" / platform / L"PlatformToolsets" / kToolset / L"Toolset.props", error);
+    };
+    for (const fs::path& folder : VisualStudioFolders()) {
+        std::error_code error; // the versions are folders such as v180
+        for (fs::directory_iterator it(folder / LR"(MSBuild\Microsoft\VC)", error), end; !error && it != end;
+             it.increment(error)) {
+            if (has(it->path(), L"Win32") && has(it->path(), L"x64")) {
+                return kToolset;
+            }
+        }
+    }
+    return {};
+}
+
 /// The settings from the folder or the nearest one above it that has some.
 Settings LoadSettings(const fs::path& folder)
 {
     Settings settings;
-    settings.folder = folder;
+    settings.folder  = folder;
+    settings.toolset = InstalledToolset();
     std::error_code error;
     fs::path at = folder;
     while (!fs::exists(at / kSettingsFile, error)) {
@@ -64,7 +105,7 @@ Settings LoadSettings(const fs::path& folder)
         return value.empty() ? fs::path() : (at / value).lexically_normal();
     };
     settings.folder             = at;
-    settings.toolset            = root->Text(L"toolset");
+    settings.toolset            = root->Find(L"toolset") ? root->Text(L"toolset") : InstalledToolset();
     settings.platforms          = Texts(root->Find(L"platforms"));
     settings.allProjects        = path(L"allProjects");
     settings.solutionTemplate   = path(L"solutionTemplate");
@@ -90,6 +131,11 @@ Settings LoadSettings(const fs::path& folder)
     if (const json::Value* dependencies = root->Find(L"dependencies")) {
         for (const auto& [name, value] : dependencies->members) {
             settings.dependencies.insert_or_assign(name, Texts(&value));
+        }
+    }
+    if (const json::Value* platforms = root->Find(L"projectPlatforms")) {
+        for (const auto& [name, value] : platforms->members) {
+            settings.projectPlatforms.insert_or_assign(name, Texts(&value));
         }
     }
     return settings;
@@ -504,6 +550,18 @@ std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> 
                 project.children.push_back({L"BuildDependency", {}, {{L"Project", pathOf(dependency)}}, {}, {}});
             }
         }
+        std::vector<std::wstring> missing; // platforms of the solution
+        for (const Configuration& configuration : configurations) {
+            const std::vector<Configuration>& ofProject = entries[index].source.configurations;
+            if (std::ranges::find(ofProject, configuration.platform, &Configuration::platform) == ofProject.end() &&
+                !Contains(missing, configuration.platform)) {
+                missing.push_back(configuration.platform);
+                const std::wstring all = L"*|" + configuration.platform;
+                project.children.push_back(
+                    {L"Platform", {}, {{L"Solution", all}, {L"Project", ofProject.front().platform}}, {}, {}});
+                project.children.push_back({L"Build", {}, {{L"Solution", all}, {L"Project", L"false"}}, {}, {}});
+            }
+        }
         const std::wstring group = SolutionFolder(entries[index].source, settings);
         if (group.empty()) {
             const auto before = firstOf(L"Folder");
@@ -547,25 +605,24 @@ std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> 
     return std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution);
 }
 
-/// Debug and Release for the platforms in the settings, or for those that one of the projects has enabled.
-std::vector<Configuration> ConfigurationsFor(const std::vector<Entry>& entries, const Settings& settings)
+/// The platforms that C++Builder shows for the project.
+std::vector<std::wstring> EnabledPlatforms(const Source& source)
 {
-    std::vector<std::wstring> platforms = settings.platforms;
-    if (platforms.empty()) {
-        for (const Entry& entry : entries) {
-            if (!entry.wanted || !entry.source.root) {
-                continue;
+    std::vector<std::wstring> result;
+    ForEach(*source.root, L"Platforms", [&result](const xml::Node& node) {
+        for (const xml::Node& platform : node.children) {
+            if (const std::wstring name(platform.Attribute(L"value"));
+                EqualNoCase(Trimmed(platform.text), L"True") && !Contains(result, name)) {
+                result.push_back(name);
             }
-            ForEach(*entry.source.root, L"Platforms", [&](const xml::Node& node) {
-                for (const xml::Node& platform : node.children) {
-                    if (const std::wstring name(platform.Attribute(L"value"));
-                        EqualNoCase(Trimmed(platform.text), L"True") && !Contains(platforms, name)) {
-                        platforms.push_back(name);
-                    }
-                }
-            });
         }
-    }
+    });
+    return result;
+}
+
+/// Debug and Release for the platforms, which may be named as in C++Builder or in Visual Studio.
+std::vector<Configuration> DebugAndRelease(const std::vector<std::wstring>& platforms)
+{
     const bool modern = Contains(platforms, L"Win64x") || Contains(platforms, L"x64");
     std::vector<Configuration> result;
     if (Contains(platforms, L"Win32") || (!modern && !Contains(platforms, L"Win64"))) {
@@ -575,6 +632,28 @@ std::vector<Configuration> ConfigurationsFor(const std::vector<Entry>& entries, 
         const wchar_t* platform = modern ? L"Win64x" : L"Win64";
         result.push_back({L"Debug", L"x64", platform});
         result.push_back({L"Release", L"x64", platform});
+    }
+    return result;
+}
+
+/// For the platforms in the settings, those of the project before those of all. Without any, it is Win32 and
+/// x64 for the toolset, and otherwise those that one of the projects has enabled.
+std::vector<Configuration> ConfigurationsOf(const Source& source, const Settings& settings,
+                                            const std::vector<std::wstring>& enabledByAny)
+{
+    for (const std::wstring& name : {source.name, source.path.stem().wstring()}) {
+        if (const auto own = settings.projectPlatforms.find(name);
+            own != settings.projectPlatforms.end() && !own->second.empty()) {
+            return DebugAndRelease(own->second);
+        }
+    }
+    if (!settings.platforms.empty() || settings.toolset.empty()) {
+        return DebugAndRelease(settings.platforms.empty() ? enabledByAny : settings.platforms);
+    }
+    std::vector<Configuration> result = DebugAndRelease({L"Win32", L"Win64x"});
+    const std::vector<std::wstring> enabled = EnabledPlatforms(source);
+    for (Configuration& configuration : result) {
+        configuration.optional = !Contains(enabled, configuration.bdsPlatform);
     }
     return result;
 }
@@ -598,7 +677,9 @@ private:
     void ReadProjects();
     void FindDependencies();
     std::map<size_t, std::vector<size_t>> GroupDependencies() const;
-    void WriteProjects(const std::vector<Configuration>& configurations);
+    void FindConfigurations();
+    void WriteProjects();
+    std::vector<Configuration> SolutionConfigurations() const;
 
     const Request& request_;
     LoadProgress& progress_;
@@ -750,13 +831,50 @@ std::map<size_t, std::vector<size_t>> Run::GroupDependencies() const
     return result;
 }
 
-void Run::WriteProjects(const std::vector<Configuration>& configurations)
+void Run::FindConfigurations()
+{
+    std::vector<std::wstring> enabled;
+    for (const Entry& entry : entries_) {
+        if (entry.wanted && entry.source.root) {
+            for (const std::wstring& platform : EnabledPlatforms(entry.source)) {
+                if (!Contains(enabled, platform)) {
+                    enabled.push_back(platform);
+                }
+            }
+        }
+    }
+    for (Entry& entry : entries_) {
+        if (entry.wanted && entry.source.root) {
+            entry.source.configurations = ConfigurationsOf(entry.source, settings_, enabled);
+        }
+    }
+}
+
+/// Those that one of its projects has.
+std::vector<Configuration> Run::SolutionConfigurations() const
+{
+    std::vector<Configuration> result;
+    for (const wchar_t* platform : {L"Win32", L"x64"}) {
+        for (const size_t index : group_) {
+            const std::vector<Configuration>& own = entries_[index].source.configurations;
+            if (std::ranges::find(own, platform, &Configuration::platform) != own.end()) {
+                std::ranges::copy_if(own, std::back_inserter(result), [platform](const Configuration& configuration) {
+                    return configuration.platform == platform;
+                });
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+void Run::WriteProjects()
 {
     const fs::path root = BdsLibFolder().parent_path();
     bcb::SwitchReader switches(files_, root);
     std::vector<std::wstring> tools;
     std::ranges::transform(byName_, std::back_inserter(tools), [](const auto& entry) { return entry.first; });
-    const Context context{settings_, configurations, tools, files_, switches, root.filename().wstring()};
+    const Context context{settings_, tools, files_, switches, root.filename().wstring()};
 
     std::optional<Reference> first;
     if (!settings_.buildFirst.empty()) {
@@ -773,7 +891,7 @@ void Run::WriteProjects(const std::vector<Configuration>& configurations)
         }
     }
     ParallelFor(wanted.size(), stop_, [&](size_t i) {
-        const Source& source = entries_[wanted[i]].source;
+        Source& source = entries_[wanted[i]].source;
         std::wstring error;
         try {
             std::vector<Reference> references;
@@ -784,6 +902,7 @@ void Run::WriteProjects(const std::vector<Configuration>& configurations)
                 references.push_back(entries_[dependency].source.AsReference());
             }
             const ProjectFiles files = MakeProject(context, source, references);
+            source.configurations    = files.configurations;
             const fs::path file = source.AsReference().path;
             const fs::path owner = request_.replace ? fs::path() : file;
             // The filters first, as the project gets the comment.
@@ -839,12 +958,12 @@ Report Run::Execute()
         if (Canceled()) {
             return std::move(report_);
         }
-        const std::vector<Configuration> configurations = ConfigurationsFor(entries_, settings_);
-        WriteProjects(configurations);
+        FindConfigurations();
+        WriteProjects();
         // A solution without one of its projects would be worse than the old one.
         if (!Canceled() && request_.only.empty() && report_.errors.empty()) {
             WriteIfChanged(request_.solution,
-                           MakeSolution(entries_, group_, GroupDependencies(), settings_, configurations,
+                           MakeSolution(entries_, group_, GroupDependencies(), settings_, SolutionConfigurations(),
                                         request_.solution),
                            request_.replace ? fs::path() : request_.solution, report_, mutex_);
         }

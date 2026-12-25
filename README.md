@@ -397,13 +397,21 @@ Studio does not load them again and does not build them again. A comment or the 
 alone is no other content, nor is what Visual Studio changes when it saves a solution. A project or a solution that would change but does not come from
 CbprojEditor is only replaced after a question.
 
-The projects call MSBuild of C++Builder, so the same compiler builds them as in the IDE.
+If an installed Visual Studio has the platform toolset `CppBuilder`, the projects are made for it,
+for Win32 and x64, and Visual Studio builds them itself. It is not a part of CbprojEditor. x64 is
+`Win64x` of C++Builder. A platform that the project has not enabled and that the toolset cannot
+build is left out, such as Win32 with the classic compiler. A project of a kind that the toolset cannot
+build calls MSBuild of C++Builder, and a message names it.
+
+Without the toolset all projects call MSBuild of C++Builder, for the platforms that they have
+enabled. In both cases the same compiler builds them as in the IDE.
+
 The files are in the virtual folders of the project, and IntelliSense knows the include
-paths and the defines of each configuration. Debug and Release are generated for the
-platforms that the projects have enabled. The references between them come from the
-packages they are linked with, `#pragma comment(lib, ...)` in their sources, and programs of
-the group that the build events call. The dependencies in the group go into the solution. If
-projects depend on each other in a circle, one link is left out, and a message names it.
+paths and the defines of each configuration. Debug and Release are generated. The references
+between the projects come from the packages they are linked with, `#pragma comment(lib, ...)` in
+their sources, and programs of the group that the build events call. The dependencies in the
+group go into the solution. If projects depend on each other in a circle, one link is left out, and a
+message names it.
 
 What is special about a source tree stands in the file `CbprojEditor.VisualStudio.json`, next
 to the group or in a folder above it. Its paths begin at its folder, `{name}` stands for the
@@ -411,7 +419,8 @@ name of the project, and each entry is optional:
 
 | Entry | Meaning |
 |---|---|
-| `platforms` | `Win32`, `Win64`, `Win64x`, instead of those that the projects have enabled |
+| `platforms` | A list of `Win32`, `Win64`, `Win64x` or `x64`, which is the same as `Win64x`, for all projects |
+| `projectPlatforms` | The same for single projects: an object with a list of platforms for a name. The solution does not build a project on the others |
 | `allProjects` | A `.groupproj` with all projects, so that references to those outside of the open group are found as well |
 | `dependencies` | Further dependencies: an object with a list of names for a project |
 | `solutionFolders` | An object with a list of names for a folder in the solution |
@@ -424,22 +433,20 @@ name of the project, and each entry is optional:
 | `properties` | Further properties for each project, an object with their values |
 | `imports` | A list of files that each project imports at its end |
 | `makefileTemplate`, `userTemplate` | A `.vcxproj` and a `.vcxproj.user` for the projects that call MSBuild; `{0}` stands for the name of the file, `{1}` for the GUID, `{2}` for the include path and `{3}` for the name of the project |
-| `toolset` | A platform toolset for the compilers of C++Builder, see below |
+| `toolset` | Another platform toolset than `CppBuilder`, or `""` for none, so that all projects call MSBuild |
 
 ```json
 {
-  "platforms": ["Win32", "Win64x"],
+  "projectPlatforms": { "Service": ["x64"] },
   "allProjects": "All.groupproj",
   "solutionFolders": { "Libraries": ["Common", "Controls"], "Tests": ["CommonTest"] },
   "dependencies": { "Main": ["Common"] }
 }
 ```
 
-With a `toolset`, Visual Studio builds the projects itself instead of calling MSBuild of
-C++Builder. Such a toolset is not a part of CbprojEditor. The projects hand over the
-switches of the compiler and the linker, which are found out from the `.cbproj`, its option sets
-and the files of C++Builder, in properties and metadata whose names begin with `Bcb`. A
-project of a kind that it cannot build calls MSBuild nevertheless, and a message names it.
+The projects hand over the switches of the compiler and the linker to the toolset, in properties and
+metadata whose names begin with `Bcb`. They are found out from the `.cbproj`, its option sets and the
+files of C++Builder.
 
 ## Display
 
