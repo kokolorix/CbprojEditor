@@ -157,6 +157,11 @@ public:
             if (const vcl::Class* own = vcl::FindClass(OwnBase(index)); own && own->Find(name)) {
                 return ForProperty(*own, name);
             }
+            for (const Tokens* tokens : {&headerTokens_, &tokens_}) { // a class of its own
+                if (const std::wstring base = BaseOf(*tokens, word); !base.empty()) {
+                    return ForType(base);
+                }
+            }
         }
         return Alone(name);
     }
