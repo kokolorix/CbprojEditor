@@ -33,14 +33,39 @@ struct ActionBox {
     RECT visible{};
 };
 
+/// From where a control follows its anchors. The VCL keeps that until the control itself is placed. So one that
+/// has met its smallest size is back at its place when the parent is as large as before.
+struct Anchoring {
+    RECT origin{};
+    SIZE parent{};     ///< The size of its parent then.
+    RECT last{};       ///< What it has become. If the file has another place now, this one does not count any more.
+    SIZE lastParent{};
+};
+using Anchorings = std::map<std::vector<std::wstring>, Anchoring>; ///< By Model::PathOf().
+
+/// The size that a component can have; 0 where there is no limit.
+struct Limits {
+    SIZE smallest{};
+    SIZE largest{};
+
+    SIZE Clamp(SIZE size) const;
+};
+
 class Layout {
 public:
     /// The width of a text in the font of the component, and the height of a line.
     using Measure = std::function<SIZE(const Component& component, const std::wstring& text)>;
 
+    /// What is different from the file.
+    struct Moved {
+        std::map<const Component*, RECT> places; ///< In their parents; for the form its client area.
+        const Layout* from = nullptr;            ///< How it was before, for the anchors of the others.
+        const Anchorings* anchorings = nullptr;
+    };
+
     Layout() = default;
-    /// @param moved  Components that the mouse is moving, with their bounds in their parents.
-    Layout(const Model& model, const Pages& pages, const Measure& measure, const std::map<const Component*, RECT>& moved = {});
+    /// @param all  Also the pages that are behind, without a visible part.
+    Layout(const Model& model, const Pages& pages, const Measure& measure, const Moved& moved = {}, bool all = false);
 
     /// nullptr if it is not shown, such as a menu item or a control on a page behind.
     const Box* Find(const Component* component) const;
@@ -48,6 +73,12 @@ public:
     const std::vector<Box>& Boxes() const { return boxes_; }
     /// The bounds in the parent.
     RECT InParent(const Component& component) const;
+    /// From its constraints and those of what is in it; for the form those of its client area.
+    Limits LimitsOf(const Component& component) const;
+    /// Whether the size of the parent, and nothing else, decides about its place.
+    bool FollowsParent(const Component& component) const;
+    /// From where the control follows the parent, see Anchoring.
+    Anchoring AnchoringOf(const Component& component, const Anchorings* anchorings) const;
     /// What is at the point; the form itself if it is nothing else.
     const Component* At(POINT point) const;
     SIZE Client() const { return client_; }
@@ -69,13 +100,16 @@ private:
     /// Also the controls in it.
     void PlaceActions(const Component& bar, const RECT& client, const RECT& visible, std::map<const Component*, RECT>& places);
     void Place(const Component& parent, const RECT& client, const RECT& visible);
+    /// The control in a parent that has another size now.
+    RECT Anchored(const Component& child, const RECT& client) const;
     RECT ClientOf(const Component& component, const RECT& bounds) const;
     RECT AlignArea(const Component& component, const RECT& client) const;
     void PlaceToolButtons(const Component& toolbar, const RECT& client, std::map<const Component*, RECT>& places) const;
 
     const Pages* pages_ = nullptr;
     Measure measure_;
-    std::map<const Component*, RECT> moved_;
+    Moved moved_; ///< Only its places outlast the constructor.
+    bool all_ = false;
     std::vector<Box> boxes_;
     std::vector<ActionBox> actions_;
     std::map<const Component*, size_t> index_;

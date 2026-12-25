@@ -9,18 +9,14 @@
 #include "FormLayout.h"
 #include "FormModel.h"
 #include "FormPainter.h"
+#include "FormPlacing.h"
 #include "Guidelines.h"
 
 /// Shows a form as the designer of C++Builder does, with handles around the selected components. The mouse
 /// and the arrow keys move them and change their size. The view changes nothing itself, it tells its owner.
 class FormView {
 public:
-    /// The bounds in the parent before and after; for the form itself those of the client area.
-    struct Place {
-        const form::Component* component = nullptr;
-        RECT from{};
-        RECT to{};
-    };
+    using Place = form::Place;
 
     enum class Command { Delete, Cut, Copy, Paste, Rename };
 
@@ -91,6 +87,10 @@ public:
     void SetZoom(int percent);
     /// Place and size of a component as shown, also while it is moved; nothing if it has none.
     std::optional<RECT> BoundsOf(const form::Component& component) const;
+    /// The size that the component can have, for the form that of its client area.
+    form::Limits LimitsOf(const form::Component& component) const { return layout_.LimitsOf(component); }
+    /// Applies places together with all that follows from them. The caller then changes the form accordingly.
+    form::Placing Arrange(const std::vector<Place>& places);
 
 private:
     enum Edge {
@@ -106,6 +106,7 @@ private:
     bool OnKey(WPARAM key);
 
     void Rebuild();
+    form::Layout::Measure Measuring();
     void UpdateScrollBars();
     void Scroll(int bar, int request);
     void ScrollTo(int x, int y);
@@ -164,6 +165,8 @@ private:
     form::Painter painter_;
     form::Pages pages_;
     form::Layout layout_;
+    form::Layout base_; ///< While something is moved: how it was when that began.
+    form::Anchorings anchorings_;
     form::Components selected_;
     const form::Component* manager_ = nullptr; ///< Of the marked item.
     std::vector<std::pair<std::wstring, size_t>> marked_;

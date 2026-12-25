@@ -1065,7 +1065,15 @@ void ApplyOne(const Model& model, std::string& text, const Selection& selection,
     }
 
     const vcl::Class* const like = Resolve(model, selection).like;
-    const dfm::Order order = [like](std::wstring_view name) {
+    const dfm::Order order = [like](std::wstring_view name) -> std::optional<int> {
+        // These are no properties and come after them.
+        int last = 1'000'000'000;
+        for (const wchar_t* other : {L"ExplicitLeft", L"ExplicitTop", L"ExplicitWidth", L"ExplicitHeight", L"PixelsPerInch",
+                                     L"TextHeight", L"DesignSize"}) {
+            if (++last; EqualNoCase(name, other)) {
+                return last;
+            }
+        }
         return like ? vcl::PlaceOf(*like, name) : std::nullopt;
     };
     // An object without a name is found by its place, which the first change moves; so it stays the same.

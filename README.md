@@ -186,6 +186,12 @@ forms above are looked up through the headers of the project.
   Alt freely. View → Form Grid shows its dots on the form. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
   stays as it is.
+- **Anchors and constraints:** when a form or a container gets another size, with the
+  mouse, the keys or in the list, the controls in it follow their `Anchors` and
+  `Align` at once, also in containers within it and on the pages behind. The smallest and largest sizes in
+  `Constraints` hold for the control under the mouse as well as for those that follow. A control that has
+  met its limit is back at its place when the parent is as large as before. The form gets the
+  values that C++Builder writes, with `ExplicitWidth` and `DesignSize`, in one step to undo.
 - **Guidelines:** as in C++Builder, lines appear while the mouse moves or resizes a
   control or draws a new one, and it snaps to them from 8 pixels on, before
   the grid: blue where edges line up with those of other controls, also in other

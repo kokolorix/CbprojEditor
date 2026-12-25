@@ -715,31 +715,54 @@ void FormDesigner::OnViewSelectItem(const form::ActionItem& item)
 void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
 {
     selection_.items.clear();
-    std::vector<form::Change> changes;
-    for (const auto& [component, from, to] : places) {
-        std::vector<form::Assignment> assignments;
-        // The stored value changes by as much as the shown one, which can differ because of anchors.
-        const auto change = [&](const wchar_t* name, LONG before, LONG after) {
-            if (before != after) {
-                const long long value = component->Integer(name, before) + after - before;
-                assignments.push_back({name, dfm::Text(std::to_string(value))});
-            }
-        };
-        if (component->parent) {
-            change(L"Left", from.left, to.left);
-            change(L"Top", from.top, to.top);
-            change(L"Width", from.right - from.left, to.right - to.left);
-            change(L"Height", from.bottom - from.top, to.bottom - to.top);
-        } else {
-            const auto name = [component](const wchar_t* client, const wchar_t* outer) {
-                return component->Find(client) || (!component->Find(outer) && component->Is(L"TCustomForm")) ? client : outer;
-            };
-            change(name(L"ClientWidth", L"Width"), from.right, to.right);
-            change(name(L"ClientHeight", L"Height"), from.bottom, to.bottom);
+    Change(form::ChangesFor(view_.Arrange(places)));
+}
+
+void FormDesigner::Follow(std::vector<form::Change>& changes)
+{
+    std::vector<form::Place> places;
+    for (form::Change& change : changes) {
+        const form::Component* component = change.selection.items.empty() ? model_->FindPath(change.selection.path) : nullptr;
+        const std::optional<RECT> bounds = component && (component->control || !component->parent) ? view_.BoundsOf(*component)
+                                                                                                    : std::nullopt;
+        if (!bounds) {
+            continue;
         }
-        changes.push_back({{form::Model::PathOf(*component), {}}, std::move(assignments)});
+        form::Place place{component, *bounds, *bounds};
+        for (form::Assignment& assignment : change.assignments) {
+            const std::wstring& name = assignment.path;
+            const bool width  = EqualNoCase(name, L"Width") || EqualNoCase(name, L"ClientWidth");
+            const bool height = EqualNoCase(name, L"Height") || EqualNoCase(name, L"ClientHeight");
+            const bool left   = component->parent && EqualNoCase(name, L"Left");
+            const bool top    = component->parent && EqualNoCase(name, L"Top");
+            if (!assignment.value || !(width || height || left || top)) {
+                continue;
+            }
+            const RECT& from  = place.from;
+            const LONG shown  = left ? from.left : top ? from.top : width ? from.right - from.left : from.bottom - from.top;
+            const long before = static_cast<long>(component->Integer(name, shown));
+            long way = std::strtol((*assignment.value)("", "").c_str(), nullptr, 10) - before;
+            if (width || height) {
+                const SIZE now = view_.LimitsOf(*component).Clamp({from.right - from.left + (width ? way : 0),
+                                                                    from.bottom - from.top + (height ? way : 0)});
+                const long limited = width ? now.cx - (from.right - from.left) : now.cy - (from.bottom - from.top);
+                if (limited != way) {
+                    way              = limited;
+                    assignment.value = dfm::Text(std::to_string(before + way));
+                }
+                (width ? place.to.right : place.to.bottom) += way;
+            } else {
+                (left ? place.to.left : place.to.top) += way;
+                (left ? place.to.right : place.to.bottom) += way;
+            }
+        }
+        if (!EqualRect(&place.from, &place.to)) {
+            places.push_back(place);
+        }
     }
-    Change(std::move(changes));
+    if (!places.empty()) {
+        std::ranges::move(form::ChangesFor(view_.Arrange(places), false), std::back_inserter(changes));
+    }
 }
 
 void FormDesigner::OnViewEnter()
@@ -768,9 +791,11 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
             OpenEvent(row, value);
             return {};
         }
-        Change(ForSelected(row, [&](const form::Target& target, const form::Row& own) {
+        std::vector<form::Change> changes = ForSelected(row, [&](const form::Target& target, const form::Row& own) {
             return form::Enter(*model_, target, own, value);
-        }));
+        });
+        Follow(changes);
+        Change(std::move(changes));
     } catch (const xml::Error& error) {
         return error.Message();
     }

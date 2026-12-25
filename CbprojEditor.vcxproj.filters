@@ -102,6 +102,9 @@
     <ClCompile Include="Src\FormPainter.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FormPlacing.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FormProperties.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -308,6 +311,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FormPainter.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormPlacing.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FormProperties.h">

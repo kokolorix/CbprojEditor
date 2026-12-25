@@ -146,6 +146,7 @@
     <ClCompile Include="Src\FormLayout.cpp" />
     <ClCompile Include="Src\FormModel.cpp" />
     <ClCompile Include="Src\FormPainter.cpp" />
+    <ClCompile Include="Src\FormPlacing.cpp" />
     <ClCompile Include="Src\FormProperties.cpp" />
     <ClCompile Include="Src\FormView.cpp" />
     <ClCompile Include="Src\GitHubRelease.cpp" />
@@ -209,6 +210,7 @@
     <ClInclude Include="Src\FormLayout.h" />
     <ClInclude Include="Src\FormModel.h" />
     <ClInclude Include="Src\FormPainter.h" />
+    <ClInclude Include="Src\FormPlacing.h" />
     <ClInclude Include="Src\FormProperties.h" />
     <ClInclude Include="Src\FormView.h" />
     <ClInclude Include="Src\GitHubRelease.h" />

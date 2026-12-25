@@ -191,6 +191,8 @@ private:
     using MakeAssignments = std::function<std::vector<form::Assignment>(const form::Target& target, const form::Row& row)>;
     std::vector<form::Change> ForSelected(const form::Row& row, const MakeAssignments& make) const;
     bool Change(std::vector<form::Change> changes);
+    /// Adds what follows from a place or a size that is entered as a value.
+    void Follow(std::vector<form::Change>& changes);
     void ShowPage();
     void LayoutPanel();
     /// The component under the mouse while others are dragged in the structure.
