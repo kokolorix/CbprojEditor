@@ -8,8 +8,6 @@
 namespace form {
 namespace {
 
-constexpr int kFrameWidth   = 16; // what a form with Width and Height has more than its client area
-constexpr int kFrameHeight  = 39;
 constexpr int kToolWidth    = 23;
 constexpr int kToolHeight   = 22;
 
@@ -67,6 +65,23 @@ RECT MarginsOf(const Component& component)
     return {static_cast<LONG>(component.Integer(L"Margins.Left", 3)), static_cast<LONG>(component.Integer(L"Margins.Top", 3)),
             static_cast<LONG>(component.Integer(L"Margins.Right", 3)),
             static_cast<LONG>(component.Integer(L"Margins.Bottom", 3))};
+}
+
+/// The size as the constraints of the component itself allow it.
+Limits OwnLimits(const Component& component)
+{
+    const auto limit = [&component](const wchar_t* name) {
+        return std::max(static_cast<LONG>(component.Integer(name, 0)), 0L);
+    };
+    return {{limit(L"Constraints.MinWidth"), limit(L"Constraints.MinHeight")},
+            {limit(L"Constraints.MaxWidth"), limit(L"Constraints.MaxHeight")}};
+}
+
+/// Such as a flow panel, which places its controls itself.
+bool PlacesItsControls(const Component& parent)
+{
+    return parent.Is(L"TToolBar") || parent.Is(L"TCustomFlowPanel") || parent.Is(L"TCustomGridPanel") ||
+           parent.Is(L"TCoolBar") || parent.Is(L"TCustomCategoryPanelGroup") || parent.Is(L"TCustomRibbon");
 }
 
 /// The child that is there although its parent is not a control: only those directly on a form or a frame.
@@ -134,8 +149,8 @@ std::wstring CaptionOf(const Component& component)
     return action ? action->Text(L"Caption") : std::wstring();
 }
 
-Layout::Layout(const Model& model, const Pages& pages, const Measure& measure, const std::map<const Component*, RECT>& moved)
-    : pages_(&pages), measure_(measure), moved_(moved)
+Layout::Layout(const Model& model, const Pages& pages, const Measure& measure, const Moved& moved, bool all)
+    : pages_(&pages), measure_(measure), moved_(moved), all_(all)
 {
     const Component& root = *model.root;
     client_.cx = static_cast<LONG>(root.Integer(L"ClientWidth", 0));
@@ -147,7 +162,7 @@ Layout::Layout(const Model& model, const Pages& pages, const Measure& measure, c
     if (client_.cy <= 0) {
         client_.cy = static_cast<LONG>(root.Integer(L"Height", 240)) - (framed && root.Find(L"Height") ? kFrameHeight : 0);
     }
-    if (const auto now = moved_.find(&root); now != moved_.end()) {
+    if (const auto now = moved_.places.find(&root); now != moved_.places.end()) {
         client_ = {Width(now->second), Height(now->second)};
     }
     client_.cx = std::max(client_.cx, 1L);
@@ -167,13 +182,24 @@ Layout::Layout(const Model& model, const Pages& pages, const Measure& measure, c
     index_[&root] = 0;
     boxes_.push_back({&root, area, area, area, false});
     Place(root, area, area);
-    pages_   = &pages;
+    pages_           = &pages;
+    moved_.from       = nullptr;
+    moved_.anchorings = nullptr;
 }
 
 const Box* Layout::Find(const Component* component) const
 {
     const auto it = index_.find(component);
     return it != index_.end() ? &boxes_[it->second] : nullptr;
+}
+
+void Layout::DropIcons()
+{
+    std::erase_if(boxes_, [](const Box& box) { return box.icon; });
+    index_.clear();
+    for (size_t i = 0; i < boxes_.size(); ++i) {
+        index_[boxes_[i].component] = i;
+    }
 }
 
 RECT Layout::InParent(const Component& component) const
@@ -188,6 +214,150 @@ RECT Layout::InParent(const Component& component) const
         OffsetRect(&rect, -parent->client.left, -parent->client.top);
     }
     return rect;
+}
+
+SIZE Limits::Clamp(SIZE size) const
+{
+    const auto clamp = [](LONG value, LONG least, LONG most) {
+        return most > 0 && value > most ? most : least > 0 && value < least ? least : value;
+    };
+    return {clamp(size.cx, smallest.cx, largest.cx), clamp(size.cy, smallest.cy, largest.cy)};
+}
+
+/// As TWinControl.CalcConstraints, except for the smallest size of an anchored control: what the VCL makes of that
+/// is no limit but only stops a large step.
+Limits Layout::LimitsOf(const Component& component) const
+{
+    constexpr LONG kAny = 100'000;
+    Limits limits      = OwnLimits(component);
+    const Box* const box = Find(&component);
+    if (!box) {
+        return limits;
+    }
+    const bool root = !component.parent;
+    if (root && component.Is(L"TCustomForm") && !EqualNoCase(component.Name(L"BorderStyle"), L"bsNone")) {
+        for (const auto& [size, frame] : {std::pair{&SIZE::cx, kFrameWidth}, {&SIZE::cy, kFrameHeight}}) {
+            for (SIZE* limit : {&limits.smallest, &limits.largest}) {
+                limit->*size = limit->*size > 0 ? std::max(limit->*size - frame, 1L) : 0;
+            }
+        }
+    }
+    const RECT area = AlignArea(component, box->client);
+    if (IsRectEmpty(&area)) {
+        return limits;
+    }
+    std::vector<std::pair<const Component*, Limits>> children;
+    for (const auto& child : component.children) {
+        if (const Box* inner = child->control && !IsPage(*child) ? Find(child.get()) : nullptr; inner && !inner->icon) {
+            children.emplace_back(child.get(), LimitsOf(*child));
+        }
+    }
+    for (const bool vertical : {false, true}) {
+        LONG SIZE::*const size = vertical ? &SIZE::cy : &SIZE::cx;
+        const auto length = [vertical](const RECT& rect) { return static_cast<LONG>(vertical ? Height(rect) : Width(rect)); };
+        const LONG inside = length(area);
+        const LONG border = length(box->bounds) - inside;
+        LONG least = limits.smallest.*size > 0 ? limits.smallest.*size - border : 0;
+        LONG most  = limits.largest.*size > 0 ? limits.largest.*size - border : root ? kAny : 0;
+        LONG mostLeast = 0;
+        LONG mostMost  = 0;
+        LONG others    = 0; // what is beside those, such as a panel on the left
+        for (const auto& [child, own] : children) {
+            const std::wstring align = AlignOf(*child);
+            const RECT margin        = MarginsOf(*child);
+            const LONG margins       = vertical ? margin.top + margin.bottom : margin.left + margin.right;
+            const LONG now           = length(Find(child)->bounds);
+            LONG childLeast = own.smallest.*size > 0 ? own.smallest.*size + margins : 0;
+            LONG childMost  = own.largest.*size > 0 ? own.largest.*size + margins : 0;
+            if (EqualNoCase(align, L"alNone")) {
+                if (!child->Has(L"Anchors", vertical ? L"akTop" : L"akLeft", true) ||
+                    !child->Has(L"Anchors", vertical ? L"akBottom" : L"akRight", false)) {
+                    continue;
+                }
+                childLeast = 0;
+                childMost  = childMost > 0 ? inside + own.largest.*size - now : 0;
+            } else if (!EqualNoCase(align, L"alClient") && !EqualNoCase(align, vertical ? L"alLeft" : L"alTop") &&
+                       !EqualNoCase(align, vertical ? L"alRight" : L"alBottom")) {
+                others += now + margins;
+                continue;
+            }
+            if (childLeast > least) {
+                least     = childLeast;
+                mostLeast = std::max(mostLeast, least);
+            }
+            if (childMost > 0 && childMost < most) {
+                most     = childMost;
+                mostMost = std::max(mostMost, most);
+            }
+        }
+        if (mostLeast > 0) {
+            least = std::max(least, mostLeast + others);
+        }
+        if (mostMost > 0) {
+            most = std::max(most, mostMost + others);
+        }
+        limits.smallest.*size = least > 0 ? least + border : 0;
+        limits.largest.*size  = most > 0 && most < kAny ? most + border : 0;
+    }
+    return limits;
+}
+
+bool Layout::FollowsParent(const Component& component) const
+{
+    const Box* box = Find(&component);
+    return box && !box->icon && component.parent && !IsPage(component) && !PlacesItsControls(*component.parent) &&
+           !component.Is(L"TCustomRibbon") && !component.Is(L"TCustomRibbonGroup") &&
+           std::ranges::none_of(actions_, [&component](const ActionBox& action) { return action.item.control == &component; });
+}
+
+Anchoring Layout::AnchoringOf(const Component& component, const Anchorings* anchorings) const
+{
+    const Box* parent = Find(component.parent);
+    const RECT stored = StoredBounds(component);
+    const SIZE size   = parent ? SIZE{Width(parent->client), Height(parent->client)} : SIZE{};
+    if (anchorings) {
+        if (const auto known = anchorings->find(Model::PathOf(component)); known != anchorings->end()) {
+            const Anchoring& before = known->second;
+            if (EqualRect(&before.last, &stored) && before.lastParent.cx == size.cx && before.lastParent.cy == size.cy) {
+                return before;
+            }
+        }
+    }
+    return {stored, size, stored, size};
+}
+
+RECT Layout::Anchored(const Component& child, const RECT& client) const
+{
+    const Box* const before = moved_.from ? moved_.from->Find(child.parent) : nullptr;
+    if (!before || (Width(before->client) == Width(client) && Height(before->client) == Height(client)) ||
+        PlacesItsControls(*child.parent)) {
+        return StoredBounds(child);
+    }
+    const Anchoring from = moved_.from->AnchoringOf(child, moved_.anchorings);
+    const Component& parent = *child.parent;
+    // As TWinControl.ArrangeControl. Without an anchor on both sides the middle keeps its share.
+    const auto arrange = [](LONG& low, LONG& high, int was, int is, bool near_, bool far_) {
+        const int size = high - low;
+        if (far_) {
+            low += near_ ? 0 : is - was;
+            high += is - was;
+        } else if (!near_ && was > 0) {
+            low  = MulDiv(low + size / 2, is, was) - size / 2;
+            high = low + size;
+        }
+    };
+    const int paddingX = static_cast<int>(parent.Integer(L"Padding.Left", 0) + parent.Integer(L"Padding.Right", 0));
+    const int paddingY = static_cast<int>(parent.Integer(L"Padding.Top", 0) + parent.Integer(L"Padding.Bottom", 0));
+    RECT rect = from.origin;
+    arrange(rect.left, rect.right, from.parent.cx - paddingX, Width(client) - paddingX,
+            child.Has(L"Anchors", L"akLeft", true), child.Has(L"Anchors", L"akRight", false));
+    arrange(rect.top, rect.bottom, from.parent.cy - paddingY, Height(client) - paddingY,
+            child.Has(L"Anchors", L"akTop", true), child.Has(L"Anchors", L"akBottom", false));
+    SIZE size = OwnLimits(child).Clamp({std::max(Width(rect), 0), std::max(Height(rect), 0)});
+    if (child.Is(L"TCustomComboBox") && !EqualNoCase(child.Name(L"Style"), L"csSimple")) {
+        size.cy = Height(from.origin); // which Windows decides
+    }
+    return {rect.left, rect.top, rect.left + size.cx, rect.top + size.cy};
 }
 
 const Component* Layout::At(POINT point) const
@@ -409,14 +579,6 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
     std::map<const Component*, RECT> places;
     RECT area = AlignArea(parent, client);
 
-    // Since the form was stored, its size may have changed; the anchors then move or stretch a control.
-    int growX = 0;
-    int growY = 0;
-    if (const dfm::Property* design = parent.Find(L"DesignSize"); design && design->value.values.size() == 2) {
-        growX = Width(client) - static_cast<int>(design->value.values[0].number);
-        growY = Height(client) - static_cast<int>(design->value.values[1].number);
-    }
-
     std::vector<const Component*> controls;
     for (const auto& child : parent.children) {
         if (child->control && !IsPage(*child)) {
@@ -427,20 +589,9 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
         PlaceToolButtons(parent, client, places);
     } else {
         for (const Component* child : controls) {
-            const auto now = moved_.find(child);
-            RECT rect = now != moved_.end() ? now->second : StoredBounds(*child);
-            if (now == moved_.end()) {
-                const bool left   = child->Has(L"Anchors", L"akLeft", true);
-                const bool top    = child->Has(L"Anchors", L"akTop", true);
-                const bool right  = child->Has(L"Anchors", L"akRight", false);
-                const bool bottom = child->Has(L"Anchors", L"akBottom", false);
-                const int moveX = left ? 0 : right ? growX : growX / 2;
-                const int moveY = top ? 0 : bottom ? growY : growY / 2;
-                rect.left += moveX;
-                rect.right += left && right ? growX : moveX;
-                rect.top += moveY;
-                rect.bottom += top && bottom ? growY : moveY;
-            }
+            // What the file says is right for the size that the parent has there, as in C++Builder.
+            const auto now = moved_.places.find(child);
+            RECT rect = now != moved_.places.end() ? now->second : Anchored(*child, client);
             OffsetRect(&rect, client.left, client.top);
             places[child] = rect;
         }
@@ -461,11 +612,20 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
             });
             for (const Component* child : aligned) {
                 RECT& rect = places[child];
-                const int width   = Width(rect);
-                const int height  = Height(rect);
+                const Limits limits = OwnLimits(*child);
+                const SIZE own      = limits.Clamp({Width(rect), Height(rect)});
+                const int width     = own.cx;
+                const int height    = own.cy;
                 const RECT margin = MarginsOf(*child);
                 RECT inner{area.left + margin.left, area.top + margin.top, area.right - margin.right,
                            area.bottom - margin.bottom};
+                const SIZE most = limits.Clamp({std::max(Width(inner), 0), std::max(Height(inner), 0)});
+                if (side != L"alRight") {
+                    inner.right = inner.left + most.cx;
+                }
+                if (side != L"alBottom") {
+                    inner.bottom = inner.top + most.cy;
+                }
                 if (side == L"alTop") {
                     rect     = {inner.left, inner.top, inner.right, inner.top + height};
                     area.top = rect.bottom + margin.bottom;
@@ -492,14 +652,16 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
         PlaceActions(parent, client, visible, places);
     }
 
-    const auto add = [&](const Component& child, const RECT& bounds, bool icon) {
+    const auto add = [&](const Component& child, const RECT& bounds, bool icon, bool behind = false) {
         Box box{&child, bounds, icon ? bounds : ClientOf(child, bounds), {}, icon};
-        IntersectRect(&box.visible, &bounds, &visible);
+        if (!behind) {
+            IntersectRect(&box.visible, &bounds, &visible);
+        }
         index_[&child] = boxes_.size();
         boxes_.push_back(box);
         if (!icon) {
             RECT inner{};
-            IntersectRect(&inner, &box.client, &visible);
+            IntersectRect(&inner, &box.client, &box.visible);
             Place(child, box.client, inner);
         }
     };
@@ -517,21 +679,27 @@ void Layout::Place(const Component& parent, const RECT& client, const RECT& visi
             add(*page, {client.left, client.top + kRibbonHeader, client.right - 1, std::max(client.bottom, client.top + kRibbonHeader)}, false);
         }
     } else if (parent.Is(L"TCustomTabControl")) {
-        if (const Component* page = ActivePage(parent)) {
+        const Component* const active = ActivePage(parent);
+        for (const auto& child : parent.children) {
+            const Component* const page = child.get();
+            if (page != active && !(all_ && active && IsPage(*page))) {
+                continue;
+            }
             const bool below = EqualNoCase(parent.Name(L"TabPosition"), L"tpBottom");
             const int tabs   = (measure_ ? static_cast<int>(measure_(parent, L"X").cy) : 13) + 11;
             RECT rect = client;
             InflateRect(&rect, -4, -4);
             (below ? rect.bottom : rect.top) = below ? client.bottom - tabs : client.top + tabs;
             rect.bottom = std::max(rect.bottom, rect.top);
-            add(*page, rect, false);
+            rect.right  = std::max(rect.right, rect.left);
+            add(*page, rect, false, page != active);
         }
     }
     for (const auto& child : parent.children) {
         if (ShowsIcon(*child)) {
             const RECT stored = StoredBounds(*child);
             RECT rect{stored.left, stored.top, stored.left + kIconSize, stored.top + kIconSize};
-            if (const auto now = moved_.find(child.get()); now != moved_.end()) {
+            if (const auto now = moved_.places.find(child.get()); now != moved_.places.end()) {
                 rect = now->second;
             }
             OffsetRect(&rect, client.left, client.top);

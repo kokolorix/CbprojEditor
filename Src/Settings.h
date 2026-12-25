@@ -28,6 +28,7 @@
 ///     StructureHeight=35
 ///     FormGrid=1
 ///     FormGuidelines=1
+///     LockControls=0
 ///     WordWrap=0
 ///     TabWidth=4
 ///     ShowSpaceTab=0
@@ -52,7 +53,8 @@
 ///
 /// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
-/// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up. Filesystem is 1 if that tab is shown instead of the projects. The roots
+/// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
+/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects. The roots
 /// of the explorer are there only if the user has chosen some. BDSLIB is only read, never written;
 /// without it the folder is looked up, see BdsLibFolder().
 ///
@@ -77,6 +79,7 @@ struct View {
     int structureHeight = 35;    ///< Of the panel beside the designer, in percent.
     bool formGrid = true;        ///< The dots; the grid is always there.
     bool formGuidelines = true;
+    bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.

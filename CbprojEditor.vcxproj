@@ -128,6 +128,7 @@
     <ClCompile Include="Src\AboutDialog.cpp" />
     <ClCompile Include="Src\ActionBars.cpp" />
     <ClCompile Include="Src\RibbonPainter.cpp" />
+    <ClCompile Include="Src\ArrangeDialogs.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
@@ -141,11 +142,13 @@
     <ClCompile Include="Src\FileView.cpp" />
     <ClCompile Include="Src\FilterBar.cpp" />
     <ClCompile Include="Src\FindBar.cpp" />
+    <ClCompile Include="Src\FormArrange.cpp" />
     <ClCompile Include="Src\FormDesigner.cpp" />
     <ClCompile Include="Src\FormDesignerEdit.cpp" />
     <ClCompile Include="Src\FormLayout.cpp" />
     <ClCompile Include="Src\FormModel.cpp" />
     <ClCompile Include="Src\FormPainter.cpp" />
+    <ClCompile Include="Src\FormPlacing.cpp" />
     <ClCompile Include="Src\FormProperties.cpp" />
     <ClCompile Include="Src\FormView.cpp" />
     <ClCompile Include="Src\GitHubRelease.cpp" />
@@ -192,6 +195,7 @@
     <ClInclude Include="Hlp\ZipArchive.h" />
     <ClInclude Include="Src\AboutDialog.h" />
     <ClInclude Include="Src\ActionBars.h" />
+    <ClInclude Include="Src\ArrangeDialogs.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
@@ -205,10 +209,12 @@
     <ClInclude Include="Src\FileView.h" />
     <ClInclude Include="Src\FilterBar.h" />
     <ClInclude Include="Src\FindBar.h" />
+    <ClInclude Include="Src\FormArrange.h" />
     <ClInclude Include="Src\FormDesigner.h" />
     <ClInclude Include="Src\FormLayout.h" />
     <ClInclude Include="Src\FormModel.h" />
     <ClInclude Include="Src\FormPainter.h" />
+    <ClInclude Include="Src\FormPlacing.h" />
     <ClInclude Include="Src\FormProperties.h" />
     <ClInclude Include="Src\FormView.h" />
     <ClInclude Include="Src\GitHubRelease.h" />

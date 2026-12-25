@@ -186,6 +186,12 @@ forms above are looked up through the headers of the project.
   Alt freely. View → Form Grid shows its dots on the form. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
   stays as it is.
+- **Anchors and constraints:** when a form or a container gets another size, with the
+  mouse, the keys or in the list, the controls in it follow their `Anchors` and
+  `Align` at once, also in containers within it and on the pages behind. The smallest and largest sizes in
+  `Constraints` hold for the control under the mouse as well as for those that follow. A control that has
+  met its limit is back at its place when the parent is as large as before. The form gets the
+  values that C++Builder writes, with `ExplicitWidth` and `DesignSize`, in one step to undo.
 - **Guidelines:** as in C++Builder, lines appear while the mouse moves or resizes a
   control or draws a new one, and it snaps to them from 8 pixels on, before
   the grid: blue where edges line up with those of other controls, also in other
@@ -193,6 +199,20 @@ forms above are looked up through the headers of the project.
   neighbour is that of the margins of both, and dark red where the distance to the
   edge of the parent is that of its padding and the margin. Of several components
   the one under the mouse lines up. View → Form Guidelines turns them off.
+- **Arrange:** the commands of C++Builder are in the Edit menu and in the context
+  menu of the designer. *Align to Grid* puts the selection on multiples of 8.
+  *Bring to Front* and *Send to Back* change the order within the parent; what has
+  no window of its own, such as a label, stays behind all that has one. *Align* and
+  *Size* go by the component that was selected first and only concern those in the
+  same parent. *Scale* always takes the whole form with its fonts. *Tab Order*
+  lists the controls of the selected container, *Creation Order* the components
+  that are not visual; the buttons or the mouse move a line. *Flip Children*
+  mirrors all of the form or what is in the selection.
+- **Lock Controls** keeps the mouse, the keys and these commands from moving or
+  resizing anything, in all forms and also after a restart; Scale, Flip Children
+  and the list of properties still work, as in C++Builder. **Hide Non-Visual
+  Components** (Ctrl+H) hides timers, dialogs and the like until the program is
+  closed. Neither changes the form.
 - **Properties and events:** the list below the tree has all of them, also those
   that the form does not set. Bold values are in this file, colored ones come
   from a form above. A click or F2 edits a value, with a list, a check box, the

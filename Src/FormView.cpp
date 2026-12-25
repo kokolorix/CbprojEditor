@@ -268,6 +268,7 @@ bool FormView::OnKey(WPARAM key)
                                                : key == 'X'                           ? Command::Cut
                                                : key == 'C'                           ? Command::Copy
                                                : key == 'V'                           ? Command::Paste
+                                               : key == 'H'                           ? Command::ToggleIcons
                                                                                       : std::optional<Command>();
         if (command) {
             Finish(nudging_);
@@ -309,6 +310,7 @@ void FormView::Show(const form::Model& model, bool same)
     problem_.clear();
     if (!same) {
         pages_.clear();
+        anchorings_.clear();
         scroll_ = {};
     }
     painter_.Reset();
@@ -347,17 +349,31 @@ void FormView::Rebuild()
     }
     const long long pixels = model_->root->Integer(L"PixelsPerInch", USER_DEFAULT_SCREEN_DPI);
     painter_.SetScale(static_cast<double>(dpi_) / static_cast<double>(std::clamp(pixels, 48LL, 960LL)) * zoom_ / 100);
-    std::map<const form::Component*, RECT> moved;
+    // Always from where it began, so that nothing drifts while the mouse goes to and fro.
+    form::Layout::Moved moved{{}, &base_, &anchorings_};
     for (const Place& place : places_) {
         if (!EqualRect(&place.from, &place.to)) {
-            moved.emplace(place.component, place.to);
+            moved.places.emplace(place.component, place.to);
         }
     }
-    layout_ = form::Layout(*model_, pages_, [this](const form::Component& component, const std::wstring& text) {
-        return painter_.Measure(component, text);
-    }, moved);
+    layout_ = form::Layout(*model_, pages_, Measuring(), moved.places.empty() ? form::Layout::Moved() : moved);
+    if (!icons_) {
+        layout_.DropIcons();
+    }
     UpdateScrollBars();
     Redraw();
+}
+
+form::Layout::Measure FormView::Measuring()
+{
+    return [this](const form::Component& component, const std::wstring& text) { return painter_.Measure(component, text); };
+}
+
+form::Placing FormView::Arrange(const std::vector<Place>& places)
+{
+    form::Placing placing = form::Arrange(*model_, pages_, Measuring(), anchorings_, places);
+    anchorings_ = placing.anchorings;
+    return placing;
 }
 
 void FormView::Select(const form::Components& components)
@@ -441,6 +457,17 @@ std::optional<RECT> FormView::BoundsOf(const form::Component& component) const
     return layout_.InParent(component);
 }
 
+std::optional<form::Placed> FormView::PlacedOf(const form::Component& component) const
+{
+    const std::optional<RECT> bounds = BoundsOf(component);
+    if (!bounds) {
+        return std::nullopt;
+    }
+    const int edges = Edges(component);
+    return form::Placed{&component, *bounds, (edges & kMove) != 0, (edges & (kLeft | kRight)) != 0,
+                        (edges & (kTop | kBottom)) != 0};
+}
+
 std::optional<RECT> FormView::ClientOf(const form::Component& component) const
 {
     const form::Box* box = model_ ? layout_.Find(&component) : nullptr;
@@ -469,6 +496,24 @@ void FormView::SetAids(bool grid, bool guidelines)
     showGuidelines_ = guidelines;
     DropGuidelines();
     Redraw();
+}
+
+void FormView::SetLocked(bool locked)
+{
+    if (locked_ != locked) {
+        Finish(false);
+        locked_ = locked;
+        Redraw();
+    }
+}
+
+void FormView::ShowIcons(bool show)
+{
+    if (icons_ != show) {
+        Finish(false);
+        icons_ = show;
+        Rebuild();
+    }
 }
 
 // --- Size and place of the view ---
@@ -772,7 +817,7 @@ void FormView::PaintGuidelines(HDC dc)
 
 // --- Changing place and size ---
 
-int FormView::Possible(const form::Component& component) const
+int FormView::Edges(const form::Component& component) const
 {
     const form::Box* box = layout_.Find(&component);
     if (!editable_ || !box) {
@@ -914,6 +959,7 @@ void FormView::Start(int edges)
             places_.push_back({component, *bounds, *bounds});
         }
     }
+    base_     = layout_;
     dragging_ = nudging_ ? 0 : edges;
     if (dragging_ && !places_.empty()) {
         const form::Component& component = *Lead().component;
@@ -1082,6 +1128,10 @@ void FormView::OnMouseMove(POINT point)
         if (dragging_ & kBottom && dy != 0) {
             now.bottom = std::max(place(before.bottom, dy, kBottom, true), now.top);
         }
+        // At a limit the edge under the mouse stops, the opposite one stays.
+        const SIZE size = base_.LimitsOf(*lead.component).Clamp({now.right - now.left, now.bottom - now.top});
+        (dragging_ & kLeft ? now.left : now.right)  = dragging_ & kLeft ? now.right - size.cx : now.left + size.cx;
+        (dragging_ & kTop ? now.top : now.bottom)   = dragging_ & kTop ? now.bottom - size.cy : now.top + size.cy;
         places.front().to = now;
         box = now;
         OffsetRect(&box, corner.x, corner.y);
@@ -1228,6 +1278,9 @@ void FormView::Nudge(int dx, int dy, bool size, int step)
         } else if (possible & kTop) {
             now.top = std::min(now.top - dy * step, now.bottom);
         }
+        const SIZE limited = base_.LimitsOf(*place.component).Clamp({now.right - now.left, now.bottom - now.top});
+        (possible & kRight ? now.right : now.left)  = possible & kRight ? now.left + limited.cx : now.right - limited.cx;
+        (possible & kBottom ? now.bottom : now.top) = possible & kBottom ? now.top + limited.cy : now.bottom - limited.cy;
     }
     Preview(places);
 }

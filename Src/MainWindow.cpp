@@ -254,6 +254,7 @@ MainWindow::~MainWindow()
     if (icons_) {
         ImageList_Destroy(icons_);
     }
+    std::ranges::for_each(menuBitmaps_, DeleteObject);
     if (font_) {
         DeleteObject(font_);
     }
@@ -673,6 +674,25 @@ void MainWindow::UpdateIcons()
         ImageList_Destroy(icons_);
     }
     icons_ = icons;
+    // Those of the Edit menu, which the context menu of the designer takes over.
+    std::vector<HBITMAP> bitmaps;
+    for (const auto& [id, icon] : {std::pair{IDM_FORM_ALIGN_GRID, Icon::AlignGrid},
+                                   {IDM_FORM_FRONT, Icon::BringToFront},
+                                   {IDM_FORM_BACK, Icon::SendToBack},
+                                   {IDM_FORM_ALIGN, Icon::Align},
+                                   {IDM_FORM_SIZE, Icon::Size},
+                                   {IDM_FORM_SCALE, Icon::Scale},
+                                   {IDM_FORM_TAB_ORDER, Icon::TabOrder},
+                                   {IDM_FORM_CREATION_ORDER, Icon::CreationOrder},
+                                   {IDM_FORM_FLIP_ALL, Icon::Flip}}) {
+        bitmaps.push_back(CreateIconBitmap(icons_, icon));
+        MENUITEMINFOW item{sizeof(item)};
+        item.fMask    = MIIM_BITMAP;
+        item.hbmpItem = bitmaps.back();
+        SetMenuItemInfoW(GetMenu(hwnd_), static_cast<UINT>(id), FALSE, &item);
+    }
+    std::ranges::for_each(menuBitmaps_, DeleteObject);
+    menuBitmaps_ = std::move(bitmaps);
 }
 
 /// All colors, at the start and after a switch between light and dark.
@@ -705,6 +725,15 @@ void MainWindow::SaveView()
     Settings::SaveView(view_);
 }
 
+/// Without a change to its state and its picture.
+static void SetMenuText(HMENU menu, UINT id, const wchar_t* text)
+{
+    MENUITEMINFOW item{sizeof(item)};
+    item.fMask      = MIIM_STRING;
+    item.dwTypeData = const_cast<wchar_t*>(text);
+    SetMenuItemInfoW(menu, id, FALSE, &item);
+}
+
 /// To the file view, the designer and the menu.
 void MainWindow::ApplyTextOptions()
 {
@@ -712,9 +741,11 @@ void MainWindow::ApplyTextOptions()
     file_.SetOptions(options);
     HMENU menu = GetMenu(hwnd_);
     designer_.SetAids(view_.formGrid, view_.formGuidelines);
+    designer_.SetLocked(view_.lockControls);
     for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
                                  {IDM_VIEW_FORM_GRID, view_.formGrid},
                                  {IDM_VIEW_FORM_GUIDES, view_.formGuidelines},
+                                 {IDM_FORM_LOCK, view_.lockControls},
                                  {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
                                  {IDM_SHOW_LINE_ENDS, options.showLineEnds},
                                  {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
@@ -938,6 +969,12 @@ void MainWindow::OnCommand(int id)
         SaveView();
         return;
     }
+    if (id >= IDM_FORM_ALIGN_GRID && id < IDM_FORM_LOCK) {
+        if (Designing()) {
+            designer_.Run(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
+        }
+        return;
+    }
     const auto toggle = [this](bool& option) {
         option = !option;
         ApplyTextOptions();
@@ -956,6 +993,17 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_FORM_GUIDES:
         toggle(view_.formGuidelines);
+        break;
+    case IDM_FORM_LOCK:
+        toggle(view_.lockControls);
+        break;
+    case IDM_FORM_HIDE:
+        if (Designing()) {
+            iconsHidden_ = !iconsHidden_;
+            designer_.ShowNonVisual(!iconsHidden_);
+            SetMenuText(GetMenu(hwnd_), IDM_FORM_HIDE,
+                        iconsHidden_ ? L"Show Non-Visual Co&mponents\tCtrl+H" : L"Hide Non-Visual Co&mponents\tCtrl+H");
+        }
         break;
     case IDM_VIEW_MINIMAP:
         ShowMiniMap(!view_.miniMap);
@@ -2446,6 +2494,11 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
                                       {IDM_PROPERTY_ADD, project && levels},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
+        EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    }
+    const bool designing = Designing();
+    for (int id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_HIDE; ++id) {
+        const bool enabled = designing && designer_.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
     const HMENU projectMenu = GetSubMenu(menu, kProjectMenu);

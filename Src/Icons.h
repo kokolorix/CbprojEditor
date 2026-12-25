@@ -34,6 +34,15 @@ enum class Icon {
     Frame,
     DataModule,
     Thread,
+    AlignGrid,
+    BringToFront,
+    SendToBack,
+    Align,
+    Size,
+    Scale,
+    TabOrder,
+    CreationOrder,
+    Flip,
     Count
 };
 
@@ -41,3 +50,5 @@ enum class Icon {
 /// a dark background.
 /// The caller destroys the list. GDI+ must be running.
 HIMAGELIST CreateIcons(int size, bool dark);
+/// One of them for a menu. The caller deletes it.
+HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon);

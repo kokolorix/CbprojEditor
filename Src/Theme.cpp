@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <vssym32.h>
 
 #include <algorithm>
 #include <cstring>
@@ -303,6 +304,67 @@ void PaintProgressBar(HWND hwnd, HDC dc)
     FrameRect(dc, &client, Theme::Brush(palette_.shadow));
 }
 
+/// The text of a button in its font. Returns the size without drawing it if the rectangle is empty.
+SIZE DrawButtonText(HWND hwnd, HDC dc, RECT rect, bool enabled)
+{
+    wchar_t text[128]{};
+    GetWindowTextW(hwnd, text, ARRAYSIZE(text));
+    const HGDIOBJ before = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(hwnd, WM_GETFONT, 0, 0)));
+    const bool keys  = SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEACCEL;
+    const UINT flags = DT_SINGLELINE | (keys ? DT_HIDEPREFIX : 0u);
+    RECT size{};
+    DrawTextW(dc, text, -1, &size, flags | DT_CALCRECT);
+    if (!IsRectEmpty(&rect)) {
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, enabled ? palette_.text : palette_.grayText);
+        DrawTextW(dc, text, -1, &rect, flags | DT_VCENTER);
+    }
+    SelectObject(dc, before);
+    return {size.right, size.bottom};
+}
+
+void PaintGroupBox(HWND hwnd, HDC dc)
+{
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    FillRect(dc, &client, Theme::Brush(palette_.window));
+    const SIZE text = DrawButtonText(hwnd, dc, {}, true);
+    RECT frame = client;
+    frame.top += text.cy / 2;
+    FrameRect(dc, &frame, Theme::Brush(palette_.shadow));
+    const int indent = text.cy / 2;
+    RECT caption{indent, 0, indent + text.cx + indent / 2, text.cy};
+    FillRect(dc, &caption, Theme::Brush(palette_.window));
+    caption.left += indent / 4;
+    DrawButtonText(hwnd, dc, caption, true);
+}
+
+void PaintRadioButton(HWND hwnd, HDC dc)
+{
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    FillRect(dc, &client, Theme::Brush(palette_.window));
+    const bool enabled   = IsWindowEnabled(hwnd);
+    const LRESULT state  = SendMessageW(hwnd, BM_GETSTATE, 0, 0);
+    const int base       = state & BST_CHECKED ? RBS_CHECKEDNORMAL : RBS_UNCHECKEDNORMAL;
+    const int part       = base + (!enabled ? 3 : state & BST_PUSHED ? 2 : state & BST_HOT ? 1 : 0);
+    SIZE mark{13, 13};
+    if (const HTHEME theme = OpenThemeData(hwnd, L"Button")) {
+        GetThemePartSize(theme, dc, BP_RADIOBUTTON, part, nullptr, TS_DRAW, &mark);
+        RECT place{0, (client.bottom - mark.cy) / 2, mark.cx, (client.bottom - mark.cy) / 2 + mark.cy};
+        DrawThemeBackground(theme, dc, BP_RADIOBUTTON, part, &place, nullptr);
+        CloseThemeData(theme);
+    }
+    RECT text{mark.cx + mark.cx / 3, 0, client.right, client.bottom};
+    const SIZE size = DrawButtonText(hwnd, dc, text, enabled);
+    if (GetFocus() == hwnd && !(SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        const int top = (client.bottom - size.cy) / 2;
+        RECT focus{text.left - 1, top, text.left + size.cx + 1, top + size.cy};
+        SetTextColor(dc, palette_.text);
+        DrawFocusRect(dc, &focus);
+    }
+}
+
 COLORREF ToolbarBack(UINT state)
 {
     return state & CDIS_SELECTED  ? palette_.facePressed
@@ -564,6 +626,10 @@ void ApplyToControl(HWND hwnd)
         SetDarkPainter(hwnd, PaintProgressBar);
     } else if (IsClass(hwnd, WC_EDITW) && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE)) {
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_CFD" : nullptr, nullptr); // its border
+    } else if (const LONG_PTR type = GetWindowLongPtrW(hwnd, GWL_STYLE) & BS_TYPEMASK;
+               IsClass(hwnd, WC_BUTTONW) && (type == BS_AUTORADIOBUTTON || type == BS_GROUPBOX)) {
+        SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);
+        SetDarkPainter(hwnd, type == BS_GROUPBOX ? PaintGroupBox : PaintRadioButton); // their text would be black
     } else { // scroll bars, buttons and tooltips
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);
     }

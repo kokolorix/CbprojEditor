@@ -56,6 +56,29 @@
 #define IDC_STRINGS_TEXT    1061
 #define IDC_STRINGS_NOTE    1062
 
+#define IDD_ALIGN           109
+#define IDC_ALIGN_X         1071 // consecutive, in the order of form::Along
+#define IDC_ALIGN_X_LAST    1076
+#define IDC_ALIGN_Y         1081
+#define IDC_ALIGN_Y_LAST    1086
+
+#define IDD_SIZE            112
+#define IDC_SIZE_X          1091 // consecutive, in the order of form::Resize
+#define IDC_SIZE_X_LAST     1094
+#define IDC_SIZE_Y          1095
+#define IDC_SIZE_Y_LAST     1098
+#define IDC_SIZE_WIDTH      1099
+#define IDC_SIZE_HEIGHT     1100
+
+#define IDD_SCALE           113
+#define IDC_SCALE_FACTOR    1101
+
+#define IDD_ORDER           114
+#define IDC_ORDER_LABEL     1111
+#define IDC_ORDER_LIST      1112
+#define IDC_ORDER_UP        1113
+#define IDC_ORDER_DOWN      1114
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -71,6 +94,20 @@
 #define IDM_EDIT_FIND_IN_FILES 40026
 #define IDM_EDIT_UNDO         40027
 #define IDM_EDIT_REDO         40028
+
+// Edit, for the form designer: consecutive, in the order of FormDesigner::Command
+#define IDM_FORM_ALIGN_GRID     41001
+#define IDM_FORM_FRONT          41002
+#define IDM_FORM_BACK           41003
+#define IDM_FORM_ALIGN          41004
+#define IDM_FORM_SIZE           41005
+#define IDM_FORM_SCALE          41006
+#define IDM_FORM_TAB_ORDER      41007
+#define IDM_FORM_CREATION_ORDER 41008
+#define IDM_FORM_FLIP_ALL       41009
+#define IDM_FORM_FLIP_SELECTED  41010
+#define IDM_FORM_LOCK           41011
+#define IDM_FORM_HIDE           41012
 #define IDM_PROJECT_ADD_FILES 40061
 #define IDM_PROJECT_REMOVE    40062
 #define IDM_PROPERTY_ADD      40063

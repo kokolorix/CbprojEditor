@@ -278,6 +278,67 @@ void Draw(Graphics& g, Icon icon)
         Page(g);
         Gear(g, kBlue, 8.0f, 9.5f, 3.8f);
         break;
+    case Icon::AlignGrid:
+        for (int x = 0; x < 4; ++x) {
+            for (int y = 0; y < 4; ++y) {
+                SolidBrush dot(ink);
+                g.FillRectangle(&dot, 1.5f + 4.0f * x, 1.5f + 4.0f * y, 1.2f, 1.2f);
+            }
+        }
+        Box(g, kBlue, paper, 6.0f, 6.0f, 8.0f, 8.0f);
+        break;
+    case Icon::BringToFront:
+        Box(g, ink, paper, 1.5f, 1.5f, 8.0f, 8.0f);
+        Box(g, kBlue, kBlue, 5.5f, 5.5f, 9.0f, 9.0f);
+        break;
+    case Icon::SendToBack:
+        Box(g, kBlue, kBlue, 1.5f, 1.5f, 9.0f, 9.0f);
+        Box(g, ink, paper, 5.5f, 5.5f, 9.0f, 9.0f);
+        break;
+    case Icon::Align:
+        Line(g, ink, 1.2f, 2.0f, 1.0f, 2.0f, 15.0f);
+        Box(g, kBlue, paper, 4.5f, 2.5f, 10.0f, 4.0f);
+        Box(g, kBlue, paper, 4.5f, 9.5f, 6.0f, 4.0f);
+        break;
+    case Icon::Size:
+        Box(g, ink, paper, 1.5f, 5.5f, 13.0f, 9.0f);
+        Line(g, kBlue, 1.4f, 2.0f, 2.5f, 14.0f, 2.5f);
+        Line(g, kBlue, 1.4f, 2.0f, 2.5f, 4.0f, 0.8f);
+        Line(g, kBlue, 1.4f, 2.0f, 2.5f, 4.0f, 4.2f);
+        Line(g, kBlue, 1.4f, 14.0f, 2.5f, 12.0f, 0.8f);
+        Line(g, kBlue, 1.4f, 14.0f, 2.5f, 12.0f, 4.2f);
+        break;
+    case Icon::Scale:
+        Box(g, ink, paper, 1.5f, 1.5f, 13.0f, 13.0f);
+        Box(g, ink, paper, 1.5f, 8.5f, 6.0f, 6.0f);
+        Line(g, kBlue, 1.4f, 8.5f, 7.5f, 12.5f, 3.5f);
+        Line(g, kBlue, 1.4f, 12.5f, 3.5f, 9.5f, 3.5f);
+        Line(g, kBlue, 1.4f, 12.5f, 3.5f, 12.5f, 6.5f);
+        break;
+    case Icon::TabOrder:
+    case Icon::CreationOrder:
+        for (int i = 0; i < 3; ++i) {
+            const REAL y = 1.5f + 4.7f * i;
+            if (icon == Icon::TabOrder) {
+                Box(g, ink, paper, 1.5f, y, 7.0f, 3.2f);
+            } else {
+                Gear(g, ink, 4.0f, y + 1.7f, 2.4f);
+            }
+        }
+        Line(g, kBlue, 1.4f, 12.0f, 2.0f, 12.0f, 13.5f);
+        Line(g, kBlue, 1.4f, 12.0f, 13.5f, 9.8f, 11.0f);
+        Line(g, kBlue, 1.4f, 12.0f, 13.5f, 14.2f, 11.0f);
+        break;
+    case Icon::Flip: {
+        const PointF left[]{{6.0f, 2.5f}, {6.0f, 13.5f}, {1.0f, 13.5f}};
+        const PointF right[]{{10.0f, 2.5f}, {10.0f, 13.5f}, {15.0f, 13.5f}};
+        SolidBrush fill(kBlue);
+        Pen edge(ink, 1.0f);
+        g.FillPolygon(&fill, left, ARRAYSIZE(left));
+        g.DrawPolygon(&edge, right, ARRAYSIZE(right));
+        Line(g, ink, 1.0f, 8.0f, 1.0f, 8.0f, 15.0f);
+        break;
+    }
     case Icon::Count:
         break;
     }
@@ -308,4 +369,22 @@ HIMAGELIST CreateIcons(int size, bool dark)
         }
     }
     return list;
+}
+
+HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon)
+{
+    int width  = 0;
+    int height = 0;
+    ImageList_GetIconSize(icons, &width, &height);
+    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    void* bits = nullptr;
+    const HDC dc = CreateCompatibleDC(nullptr);
+    const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    const HGDIOBJ before = SelectObject(dc, bitmap);
+    const HICON picture  = ImageList_GetIcon(icons, static_cast<int>(icon), ILD_NORMAL);
+    DrawIconEx(dc, 0, 0, picture, width, height, 0, nullptr, DI_NORMAL); // on nothing, so its transparency stays
+    DestroyIcon(picture);
+    SelectObject(dc, before);
+    DeleteDC(dc);
+    return bitmap;
 }

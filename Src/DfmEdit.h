@@ -39,11 +39,4 @@ std::string RemoveProperty(const std::string& text, const Owner& owner, std::wst
 /// @param root  Of the whole text.
 std::string RemoveMethods(const std::string& text, const Object& root, const std::vector<std::string>& methods);
 
-/// Adds "inherited" components, each one in the one before, so that they can have properties.
-///
-/// @param before      The child of the parent in front of which the first one goes; nullptr for the end.
-/// @param components  Their names and classes.
-std::string AddInherited(const std::string& text, const Object& parent, const Object* before,
-                         const std::vector<std::pair<std::wstring, std::wstring>>& components);
-
 } // namespace dfm

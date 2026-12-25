@@ -10,9 +10,12 @@
 #include <set>
 #include <utility>
 
+#include "ArrangeDialogs.h"
 #include "Clipboard.h"
+#include "FormArrange.h"
 #include "Project.h"
 #include "Theme.h"
+#include "resource.h"
 
 namespace {
 
@@ -421,6 +424,10 @@ void FormDesigner::MoveInto(const form::Component& wanted)
 void FormDesigner::OnViewCommand(FormView::Command command)
 {
     using enum FormView::Command;
+    if (command == ToggleIcons) {
+        SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, IDM_FORM_HIDE, 0);
+        return;
+    }
     if (model_ && !selection_.items.empty()) { // and not what the item belongs to
         owner_->OnFormMessage(L"An item of a collection can only be changed here. View the form as text to delete, copy or add one.");
         MessageBeep(MB_ICONWARNING);
@@ -453,6 +460,178 @@ void FormDesigner::OnViewCommand(FormView::Command command)
             this->Delete(false); // it mostly comes back at once
             break;
         default: break;
+        }
+    });
+}
+
+// --- The commands of the Edit menu ---
+
+void FormDesigner::SetLocked(bool locked)
+{
+    locked_ = locked;
+    view_.SetLocked(locked);
+}
+
+std::vector<form::Placed> FormDesigner::PlacedSelection() const
+{
+    std::vector<form::Placed> placed;
+    const form::Components selected = Selected();
+    for (const form::Component* component : selected) {
+        if (component->parent == selected.front()->parent) {
+            if (const std::optional<form::Placed> own = view_.PlacedOf(*component)) {
+                placed.push_back(*own);
+            }
+        }
+    }
+    return placed;
+}
+
+bool FormDesigner::CanRun(Command command)
+{
+    if (!model_) {
+        return false;
+    }
+    if (command == Command::Lock || command == Command::HideNonVisual) {
+        return true;
+    }
+    if (!editable_) {
+        return false;
+    }
+    const form::Component& root     = *model_->root;
+    const form::Components selected = Selected();
+    const bool parts = selected.front()->parent != nullptr;
+    const auto controls = [](const form::Component& host) {
+        return std::ranges::any_of(host.children, [](const auto& child) { return child->control; });
+    };
+    switch (command) {
+    case Command::BringToFront:
+    case Command::SendToBack:
+        return parts && !locked_ &&
+               !std::ranges::equal(form::Restacked(selected, command == Command::BringToFront), selected.front()->parent->children,
+                                   {}, {}, [](const auto& child) { return child.get(); });
+    case Command::AlignToGrid:
+    case Command::Align:
+        return parts && !locked_ && std::ranges::any_of(PlacedSelection(), &form::Placed::moves);
+    case Command::Size:
+        return !locked_ && std::ranges::any_of(PlacedSelection(), [](const form::Placed& p) { return p.sizesX || p.sizesY; });
+    case Command::Scale:
+        return !root.Is(L"TDataModule") && view_.BoundsOf(root).has_value();
+    case Command::TabOrder:
+        return form::TabOrder(form::TabHost(*model_, selected, [this](const form::Component& pages) {
+                   return view_.ActivePage(pages);
+               })).size() > 1;
+    case Command::CreationOrder:
+        return form::NonVisual(*model_).size() > 1;
+    case Command::FlipAll:
+        return !root.Is(L"TDataModule") && controls(root);
+    case Command::FlipSelected:
+        return std::ranges::any_of(selected, [&controls](const form::Component* component) { return controls(*component); });
+    default:
+        return false;
+    }
+}
+
+/// With the whole new text of the form.
+void FormDesigner::Reorder(const std::function<std::string()>& change)
+{
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    form::Changed changed;
+    changed.text = change();
+    const Code code; // the class stays as it is
+    Commit(changed, code, {}, {});
+    SetCursor(previous);
+}
+
+/// The tab order, or the order in which the components are created.
+void FormDesigner::AskOrder(Command command)
+{
+    const bool tabs = command == Command::TabOrder;
+    const form::Components order =
+        tabs ? form::TabOrder(form::TabHost(*model_, Selected(),
+                                            [this](const form::Component& pages) { return view_.ActivePage(pages); }))
+             : form::NonVisual(*model_);
+    std::vector<std::wstring> lines;
+    std::ranges::transform(order, std::back_inserter(lines), [](const form::Component* component) {
+        return component->name + L": " + component->className;
+    });
+    const std::string before = bytes_;
+    const std::optional<std::vector<size_t>> places =
+        ::AskOrder(GetAncestor(panel_, GA_ROOT), tabs ? L"Edit Tab Order" : L"Creation Order",
+                   tabs ? L"&Controls listed in tab order:" : L"&Creation order of non-visual components:", lines);
+    if (!places || std::ranges::is_sorted(*places)) {
+        return;
+    }
+    if (!model_ || bytes_ != before) { // by another program meanwhile, so that the components are other ones
+        throw xml::Error(L"The form has changed in the meantime.");
+    }
+    form::Components wanted;
+    std::ranges::transform(*places, std::back_inserter(wanted), [&order](size_t place) { return order[place]; });
+    if (tabs) {
+        Change(form::WithTabOrder(wanted));
+    } else {
+        Reorder([&] { return form::WithCreationOrder(*model_, wanted); });
+    }
+}
+
+void FormDesigner::Run(Command command)
+{
+    const auto place = [this](const std::vector<form::Place>& places) {
+        if (!places.empty()) {
+            Change(form::ChangesFor(view_.Arrange(places)));
+        }
+    };
+    if (!CanRun(command)) {
+        return;
+    }
+    const HWND window = GetAncestor(panel_, GA_ROOT);
+    Try([&] {
+        switch (command) {
+        case Command::AlignToGrid:
+            place(form::AlignToGrid(PlacedSelection(), kGrid));
+            break;
+        case Command::BringToFront:
+        case Command::SendToBack:
+            Reorder([&] { return form::Restack(*model_, Selected(), command == Command::BringToFront); });
+            break;
+        case Command::Align:
+            if (const auto answer = AskAlignment(window); answer && model_) {
+                const std::vector<form::Placed> placed = PlacedSelection();
+                const form::Component* parent = Selected().front()->parent;
+                const RECT client = parent ? view_.ClientOf(*parent).value_or(RECT{}) : RECT{};
+                place(form::Align(placed, answer->first, answer->second, {client.right - client.left, client.bottom - client.top}));
+            }
+            break;
+        case Command::Size:
+            if (auto answer = AskSize(window); answer && model_) {
+                const std::vector<form::Placed> placed = PlacedSelection();
+                if (!placed.empty() && !placed.front().component->parent && placed.front().component->Is(L"TCustomForm")) {
+                    answer->first.value  = std::max(0, answer->first.value - form::kFrameWidth); // with its frame
+                    answer->second.value = std::max(0, answer->second.value - form::kFrameHeight);
+                }
+                place(form::Resized(placed, answer->first, answer->second,
+                                    [this](const form::Component& component) { return view_.LimitsOf(component); }));
+            }
+            break;
+        case Command::Scale:
+            if (const std::optional<int> percent = AskScale(window); percent && *percent != 100 && model_) {
+                Reorder([&] {
+                    return form::Scaled(*model_, *percent, view_.Whole(), view_.Measuring(),
+                                        [this](const std::string& text) { return Load(EncodeTextFile(text, model_->document->file)); });
+                });
+            }
+            break;
+        case Command::TabOrder:
+        case Command::CreationOrder:
+            AskOrder(command);
+            break;
+        case Command::FlipAll:
+            Change(form::Flip({model_->root.get()}, true, view_.Whole()));
+            break;
+        case Command::FlipSelected:
+            Change(form::Flip(Selected(), false, view_.Whole()));
+            break;
+        default:
+            break;
         }
     });
 }

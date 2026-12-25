@@ -119,11 +119,6 @@ vcl::Role RoleOf(const vcl::Class* like, bool control)
     return like && like->Is(L"TControl") && !like->Is(L"TWinControl") ? vcl::Role::Graphic : vcl::Role::Window;
 }
 
-vcl::Role RoleOf(const Component& component)
-{
-    return RoleOf(component.like, component.control);
-}
-
 bool IsFrame(const Component& component)
 {
     return component.parent && std::ranges::any_of(component.layers, [](const dfm::Object* layer) {
@@ -144,24 +139,6 @@ const vcl::Class* ClassOf(const Model& model, std::wstring_view className)
         }
     });
     return like;
-}
-
-bool TakesControls(const Component& component)
-{
-    if (!component.control) {
-        return false;
-    }
-    for (const wchar_t* name : {L"TCustomForm", L"TCustomFrame", L"TCustomPanel", L"TCustomGroupBox", L"TScrollingWinControl"}) {
-        if (component.Is(name) && !component.Is(L"TCustomRadioGroup")) {
-            return true;
-        }
-    }
-    for (const vcl::Class* type = component.like; type; type = type->base) {
-        if (const vcl::Creation* creation = vcl::FindCreation(type->name); creation && creation->container) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /// The object in a tree at the same place, by the names of the path.
@@ -307,6 +284,40 @@ struct Piece {
     std::string text; ///< Without an indentation, and without a number.
 };
 
+/// Puts objects into a component of which the file has nothing yet. As it is only inherited, so are those between it and
+/// the last one that the file has.
+void InsertInherited(const Model& model, const Component& host, const std::vector<std::string>& objects, Splices& splices)
+{
+    const std::string& text = model.document->file.text;
+    const std::string lineEnd = LineEndOf(text);
+    std::vector<const Component*> chain{&host};
+    while (!chain.front()->parent->own) {
+        chain.insert(chain.begin(), chain.front()->parent);
+    }
+    const Component& parent = *chain.front()->parent;
+    std::string indent = IndentOf(text, parent.own->span.begin);
+    std::string added;
+    std::string ends;
+    for (const Component* component : chain) {
+        indent += kStep;
+        added += lineEnd + indent + "inherited " + ToUtf8(component->name) + ": " + ToUtf8(component->className);
+        ends = lineEnd + indent + "end" + ends;
+    }
+    indent += kStep;
+    for (const std::string& object : objects) {
+        added += lineEnd + indent + Reindent(object, {}, indent, lineEnd);
+    }
+    // Behind the last one that comes earlier in the ancestor.
+    size_t at = parent.own->properties.empty() ? parent.own->headerEnd : parent.own->properties.back().value.span.end;
+    for (const auto& child : parent.children) {
+        if (child.get() == chain.front()) {
+            break;
+        }
+        at = child->own ? std::max(at, child->own->span.end) : at;
+    }
+    splices.Add(at, at, added + ends);
+}
+
 /// Puts new components into a parent: those without a window first, then those with one, then the others, as
 /// the VCL stores them.
 void Insert(const Model& model, const Component& host, std::vector<Piece> pieces, const std::set<const Component*>& leaving,
@@ -334,33 +345,12 @@ void Insert(const Model& model, const Component& host, std::vector<Piece> pieces
                piece.text.substr(end);
     };
 
-    if (!host.own) { // it is only inherited, as are those between it and the last one that the file has
-        std::vector<const Component*> chain{&host};
-        while (!chain.front()->parent->own) {
-            chain.insert(chain.begin(), chain.front()->parent);
-        }
-        const Component& parent = *chain.front()->parent;
-        std::string indent = IndentOf(text, parent.own->span.begin);
-        std::string added;
-        std::string ends;
-        for (const Component* component : chain) {
-            indent += kStep;
-            added += lineEnd + indent + "inherited " + ToUtf8(component->name) + ": " + ToUtf8(component->className);
-            ends = lineEnd + indent + "end" + ends;
-        }
-        indent += kStep;
+    if (!host.own) {
+        std::vector<std::string> objects;
         for (size_t i = 0; i < pieces.size(); ++i) {
-            added += lineEnd + indent + Reindent(numbered(i), {}, indent, lineEnd);
+            objects.push_back(numbered(i));
         }
-        // Behind the last one that comes earlier in the ancestor.
-        size_t at = parent.own->properties.empty() ? parent.own->headerEnd : parent.own->properties.back().value.span.end;
-        for (const auto& child : parent.children) {
-            if (child.get() == chain.front()) {
-                break;
-            }
-            at = child->own ? std::max(at, child->own->span.end) : at;
-        }
-        splices.Add(at, at, added + ends);
+        InsertInherited(model, host, objects, splices);
         return;
     }
 
@@ -826,6 +816,158 @@ Changed Create(const Model& model, std::wstring_view className, const Component&
     if (type->Is(L"TCustomRibbon")) {
         changed.units.push_back("Vcl.RibbonLunaStyleActnCtrls"); // the one that StyleName asks for
     }
+    return changed;
+}
+
+vcl::Role RoleOf(const Component& component)
+{
+    const vcl::Role role = RoleOf(component.like, component.control);
+    // Without the class it is only a guess. But the file has the tab order of each window.
+    const bool window = component.type || !component.parent || !component.children.empty() || component.Find(L"TabOrder");
+    return role == vcl::Role::Window && !window ? vcl::Role::Graphic : role;
+}
+
+bool TakesControls(const Component& component)
+{
+    if (!component.control) {
+        return false;
+    }
+    for (const wchar_t* name : {L"TCustomForm", L"TCustomFrame", L"TCustomPanel", L"TCustomGroupBox", L"TScrollingWinControl"}) {
+        if (component.Is(name) && !component.Is(L"TCustomRadioGroup")) {
+            return true;
+        }
+    }
+    for (const vcl::Class* type = component.like; type; type = type->base) {
+        if (const vcl::Creation* creation = vcl::FindCreation(type->name); creation && creation->container) {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+/// Puts a component where its place in a form file says, among those that are there already.
+void PutAt(Components& order, const Component* component, std::optional<int> index)
+{
+    size_t place = order.size();
+    if (const auto known = std::ranges::find(order, component); known != order.end()) {
+        place = static_cast<size_t>(known - order.begin());
+        order.erase(known);
+    }
+    if (index && *index >= 0) { // it counts all, in the order in which they are stored
+        std::ranges::stable_sort(order, {}, [](const Component* other) { return RoleOf(*other); });
+        place = static_cast<size_t>(*index);
+    }
+    order.insert(order.begin() + static_cast<ptrdiff_t>(std::min(place, order.size())), component);
+}
+
+/// The children of a component as its ancestors have them, in their order.
+Components AncestorOrder(const Component& parent)
+{
+    Components order;
+    const auto take = [&](const dfm::Object& layer) {
+        for (const auto& object : layer.children) {
+            const auto child = std::ranges::find_if(parent.children, [&object](const auto& other) {
+                return !object->name.empty() && EqualNoCase(other->name, object->name);
+            });
+            if (child == parent.children.end()) {
+                Refuse(L"The order of the components in " + parent.name + L" is not clear.");
+            }
+            PutAt(order, child->get(), object->index);
+        }
+    };
+    for (auto layer = parent.layers.rbegin(); layer != parent.layers.rend(); ++layer) {
+        if (*layer != parent.own) {
+            take(**layer);
+        }
+    }
+    std::ranges::stable_sort(order, {}, [](const Component* component) { return RoleOf(*component); });
+    return order;
+}
+
+} // namespace
+
+std::string Reorder(const Model& model, const Component& parent, const Components& wanted)
+{
+    const std::string& text = model.document->file.text;
+    Components before;
+    std::ranges::transform(parent.children, std::back_inserter(before), [](const auto& child) { return child.get(); });
+    if (wanted == before) {
+        return text;
+    }
+    Splices splices;
+    if (std::ranges::all_of(parent.children, [](const auto& child) { return Introduced(*child) && !child->own->index; })) {
+        // The blocks change their places, and all between them stays.
+        for (size_t i = 0; i < before.size(); ++i) {
+            if (before[i] != wanted[i]) {
+                const dfm::Span from = wanted[i]->own->span;
+                const dfm::Span to   = before[i]->own->span;
+                splices.Add(to.begin, to.end, text.substr(from.begin, from.end - from.begin));
+            }
+        }
+        const std::string changed = splices.Apply(text);
+        dfm::Parse(changed);
+        return changed;
+    }
+    if (!model.missing.empty()) {
+        Refuse(L"The form of " + model.missing + L" was not found, so that the order of its components is unknown.");
+    }
+
+    // As TWriter does it: a component that is not the next one of the ancestor gets its place, until the ancestor has no
+    // more. An inherited one of which nothing is changed is only there for its place.
+    Components order = wanted;
+    std::ranges::stable_sort(order, {}, [](const Component* component) { return RoleOf(*component); });
+    const Components ancestor = AncestorOrder(parent);
+    std::vector<bool> numbers;
+    size_t next = 0;
+    for (const Component* component : order) {
+        numbers.push_back(next < ancestor.size() && ancestor[next] != component);
+        next += std::ranges::find(ancestor, component) != ancestor.end();
+    }
+    // That is not always enough to read the same order again. Then all get their places.
+    Components read = ancestor;
+    for (size_t i = 0; i < order.size(); ++i) {
+        PutAt(read, order[i], numbers[i] ? std::optional(static_cast<int>(i)) : std::nullopt);
+    }
+    std::ranges::stable_sort(read, {}, [](const Component* component) { return RoleOf(*component); });
+    if (read != order) {
+        std::ranges::fill(numbers, true);
+    }
+    std::vector<std::string> objects;
+    for (size_t i = 0; i < order.size(); ++i) {
+        const Component* component = order[i];
+        const bool numbered        = numbers[i];
+        const std::string number   = numbered ? " [" + std::to_string(i) + "]" : "";
+        const dfm::Object* own = component->own;
+        const bool empty = !own || (own->kind == dfm::Object::Kind::Inherited && own->properties.empty() && own->children.empty());
+        if (empty && !numbered) {
+            continue;
+        }
+        if (empty) {
+            objects.push_back("inherited " + ToUtf8(component->name) + ": " + ToUtf8(component->className) + number + "\nend");
+            continue;
+        }
+        const std::string object = WithoutIndex(Reindent(std::string_view(text).substr(own->span.begin, own->span.end - own->span.begin),
+                                                         IndentOf(text, own->span.begin), {}, LineEndOf(text)));
+        const size_t end = std::min(object.find_first_of("\r\n"), object.size());
+        objects.push_back(object.substr(0, end) + number + object.substr(end));
+    }
+    if (!parent.own) {
+        InsertInherited(model, parent, objects, splices);
+    } else {
+        const std::string lineEnd = LineEndOf(text);
+        const std::string indent  = IndentOf(text, parent.own->span.begin) + std::string(kStep);
+        const size_t begin = parent.own->properties.empty() ? parent.own->headerEnd : parent.own->properties.back().value.span.end;
+        const size_t end   = parent.own->children.empty() ? begin : parent.own->children.back()->span.end;
+        std::string all;
+        for (const std::string& object : objects) {
+            all += lineEnd + indent + Reindent(object, {}, indent, lineEnd);
+        }
+        splices.Add(begin, end, all);
+    }
+    const std::string changed = splices.Apply(text);
+    dfm::Parse(changed);
     return changed;
 }
 

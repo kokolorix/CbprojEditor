@@ -11,6 +11,7 @@
 #include "Project.h"
 #include "StringsDialog.h"
 #include "Theme.h"
+#include "resource.h"
 
 namespace {
 
@@ -132,8 +133,9 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
                                                          : wParam == 'X'                 ? std::optional(Cut)
                                                          : wParam == 'C'                 ? std::optional(Copy)
                                                          : wParam == 'V'                 ? std::optional(Paste)
+                                                         : wParam == 'H'                 ? std::optional(ToggleIcons)
                                                                                          : std::nullopt;
-        if (command && designer->selection_.items.empty()) {
+        if (command && (designer->selection_.items.empty() || command == ToggleIcons)) {
             designer->OnViewCommand(*command);
             return 0;
         }
@@ -338,6 +340,15 @@ void FormDesigner::FinishDrop(bool lost)
 
 // --- Content ---
 
+/// The form of the file with other bytes.
+form::Model FormDesigner::Load(const std::string& bytes) const
+{
+    return form::Load(
+        path_, bytes,
+        [this](const std::filesystem::path& from, const std::wstring& include) { return owner_->OnFindHeader(from, include); },
+        [this](const std::filesystem::path& file, std::string& content) { return owner_->OnReadForm(file, content); });
+}
+
 void FormDesigner::Show(const std::filesystem::path& path, const std::string& bytes, bool editable)
 {
     const bool same = EqualNoCase(path.native(), path_.native());
@@ -354,12 +365,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     std::optional<form::Model> model;
     problem_.clear();
     try {
-        model = form::Load(
-            path, bytes,
-            [this](const std::filesystem::path& from, const std::wstring& include) {
-                return owner_->OnFindHeader(from, include);
-            },
-            [this](const std::filesystem::path& file, std::string& content) { return owner_->OnReadForm(file, content); });
+        model = Load(bytes);
         if (EncodeTextFile(model->document->file.text, model->document->file) != bytes) {
             editable_ = false; // a change would alter other places as well
         }
@@ -715,31 +721,54 @@ void FormDesigner::OnViewSelectItem(const form::ActionItem& item)
 void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
 {
     selection_.items.clear();
-    std::vector<form::Change> changes;
-    for (const auto& [component, from, to] : places) {
-        std::vector<form::Assignment> assignments;
-        // The stored value changes by as much as the shown one, which can differ because of anchors.
-        const auto change = [&](const wchar_t* name, LONG before, LONG after) {
-            if (before != after) {
-                const long long value = component->Integer(name, before) + after - before;
-                assignments.push_back({name, dfm::Text(std::to_string(value))});
-            }
-        };
-        if (component->parent) {
-            change(L"Left", from.left, to.left);
-            change(L"Top", from.top, to.top);
-            change(L"Width", from.right - from.left, to.right - to.left);
-            change(L"Height", from.bottom - from.top, to.bottom - to.top);
-        } else {
-            const auto name = [component](const wchar_t* client, const wchar_t* outer) {
-                return component->Find(client) || (!component->Find(outer) && component->Is(L"TCustomForm")) ? client : outer;
-            };
-            change(name(L"ClientWidth", L"Width"), from.right, to.right);
-            change(name(L"ClientHeight", L"Height"), from.bottom, to.bottom);
+    Change(form::ChangesFor(view_.Arrange(places)));
+}
+
+void FormDesigner::Follow(std::vector<form::Change>& changes)
+{
+    std::vector<form::Place> places;
+    for (form::Change& change : changes) {
+        const form::Component* component = change.selection.items.empty() ? model_->FindPath(change.selection.path) : nullptr;
+        const std::optional<RECT> bounds = component && (component->control || !component->parent) ? view_.BoundsOf(*component)
+                                                                                                    : std::nullopt;
+        if (!bounds) {
+            continue;
         }
-        changes.push_back({{form::Model::PathOf(*component), {}}, std::move(assignments)});
+        form::Place place{component, *bounds, *bounds};
+        for (form::Assignment& assignment : change.assignments) {
+            const std::wstring& name = assignment.path;
+            const bool width  = EqualNoCase(name, L"Width") || EqualNoCase(name, L"ClientWidth");
+            const bool height = EqualNoCase(name, L"Height") || EqualNoCase(name, L"ClientHeight");
+            const bool left   = component->parent && EqualNoCase(name, L"Left");
+            const bool top    = component->parent && EqualNoCase(name, L"Top");
+            if (!assignment.value || !(width || height || left || top)) {
+                continue;
+            }
+            const RECT& from  = place.from;
+            const LONG shown  = left ? from.left : top ? from.top : width ? from.right - from.left : from.bottom - from.top;
+            const long before = static_cast<long>(component->Integer(name, shown));
+            long way = std::strtol((*assignment.value)("", "").c_str(), nullptr, 10) - before;
+            if (width || height) {
+                const SIZE now = view_.LimitsOf(*component).Clamp({from.right - from.left + (width ? way : 0),
+                                                                    from.bottom - from.top + (height ? way : 0)});
+                const long limited = width ? now.cx - (from.right - from.left) : now.cy - (from.bottom - from.top);
+                if (limited != way) {
+                    way              = limited;
+                    assignment.value = dfm::Text(std::to_string(before + way));
+                }
+                (width ? place.to.right : place.to.bottom) += way;
+            } else {
+                (left ? place.to.left : place.to.top) += way;
+                (left ? place.to.right : place.to.bottom) += way;
+            }
+        }
+        if (!EqualRect(&place.from, &place.to)) {
+            places.push_back(place);
+        }
     }
-    Change(std::move(changes));
+    if (!places.empty()) {
+        std::ranges::move(form::ChangesFor(view_.Arrange(places), false), std::back_inserter(changes));
+    }
 }
 
 void FormDesigner::OnViewEnter()
@@ -768,9 +797,11 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
             OpenEvent(row, value);
             return {};
         }
-        Change(ForSelected(row, [&](const form::Target& target, const form::Row& own) {
+        std::vector<form::Change> changes = ForSelected(row, [&](const form::Target& target, const form::Row& own) {
             return form::Enter(*model_, target, own, value);
-        }));
+        });
+        Follow(changes);
+        Change(std::move(changes));
     } catch (const xml::Error& error) {
         return error.Message();
     }
@@ -852,6 +883,37 @@ bool FormDesigner::Change(std::vector<form::Change> changes)
     return after != bytes_ && owner_->OnFormEdit(path_, std::string(bytes_), after, {});
 }
 
+/// The commands of the Edit menu, as they are there.
+void AppendArranging(HMENU menu, HWND window, const std::function<bool(FormDesigner::Command)>& possible)
+{
+    const HMENU bar = GetMenu(GetAncestor(window, GA_ROOT));
+    const auto append = [&](HMENU to, UINT id) {
+        wchar_t text[80]{};
+        MENUITEMINFOW item{sizeof(item)};
+        item.fMask      = MIIM_STRING | MIIM_STATE | MIIM_BITMAP | MIIM_ID;
+        item.dwTypeData = text;
+        item.cch        = ARRAYSIZE(text);
+        GetMenuItemInfoW(bar, id, FALSE, &item);
+        item.wID    = id;
+        item.fState = (item.fState & MFS_CHECKED) |
+                      (possible(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID)) ? MFS_ENABLED : MFS_GRAYED);
+        InsertMenuItemW(to, static_cast<UINT>(GetMenuItemCount(to)), TRUE, &item);
+    };
+    const HMENU position = CreatePopupMenu(); // as in the context menu of C++Builder
+    for (UINT id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_SCALE; ++id) {
+        append(position, id);
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(position), L"Pos&ition");
+    append(menu, IDM_FORM_TAB_ORDER);
+    append(menu, IDM_FORM_CREATION_ORDER);
+    const HMENU flip = CreatePopupMenu();
+    append(flip, IDM_FORM_FLIP_ALL);
+    append(flip, IDM_FORM_FLIP_SELECTED);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(flip), L"Flip C&hildren");
+    append(menu, IDM_FORM_LOCK);
+    append(menu, IDM_FORM_HIDE);
+}
+
 /// For the selection or, with the property, for the selected row.
 void FormDesigner::ShowMenu(POINT point, bool property)
 {
@@ -885,6 +947,8 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         append(kDelete, mine, L"&Delete\tDel");
         append(kRename, mine && !Several(), L"Re&name\tF2");
         separate();
+        AppendArranging(menu, panel_, [this](Command arrange) { return CanRun(arrange); });
+        separate();
         for (pages = component; pages && !pages->Is(L"TPageControl");) {
             pages = pages->Is(L"TTabSheet") ? pages->parent : nullptr;
         }
@@ -898,6 +962,10 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
                                                           point.y, 0, panel_, nullptr));
     DestroyMenu(menu);
+    if (command >= IDM_FORM_ALIGN_GRID && command <= IDM_FORM_HIDE) {
+        SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, command, 0);
+        return;
+    }
     switch (command) {
     case kText: owner_->OnShowFormText(); break;
     case kParent: OnViewSelect({component->parent}); break;
