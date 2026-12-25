@@ -108,6 +108,9 @@
     <ClCompile Include="Src\FormDesignerEdit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FormDesignerItems.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FormLayout.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -174,6 +177,9 @@
     <ClCompile Include="Src\FormEdit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FormItems.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\NewFileDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -193,6 +199,12 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyGrid.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ImageStrip.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ImagesDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\StringsDialog.cpp">
@@ -376,6 +388,9 @@
     <ClInclude Include="Src\FormProperties.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\FormText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\FormView.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -430,6 +445,9 @@
     <ClInclude Include="Src\FormEdit.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\FormItems.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\NewFileDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -464,6 +482,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyGrid.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ImageStrip.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ImagesDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\StringsDialog.h">

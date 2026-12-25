@@ -459,6 +459,103 @@ page Skia
  TSkLabel
  TSkPaintBox
  TSkSvg
+actions 
+ TAction Action
+ TControlAction ControlAction
+actions Edit
+ TEditCut EditCut
+ TEditCopy EditCopy
+ TEditPaste EditPaste
+ TEditSelectAll EditSelectAll
+ TEditUndo EditUndo
+ TEditDelete EditDelete
+ TRichEditSpellCheck EditRichEditSpellCheck
+actions Format
+ TRichEditBold FormatRichEditBold
+ TRichEditItalic FormatRichEditItalic
+ TRichEditUnderline FormatRichEditUnderline
+ TRichEditStrikeOut FormatRichEditStrikeOut
+ TRichEditBullets FormatRichEditBullets
+ TRichEditAlignLeft FormatRichEditAlignLeft
+ TRichEditAlignRight FormatRichEditAlignRight
+ TRichEditAlignCenter FormatRichEditAlignCenter
+actions Help
+ THelpContents HelpContents
+ THelpTopicSearch HelpTopicSearch
+ THelpOnHelp HelpOnHelp
+ THelpContextAction HelpContextAction
+actions Window
+ TWindowClose WindowClose
+ TWindowCascade WindowCascade
+ TWindowTileHorizontal WindowTileHorizontal
+ TWindowTileVertical WindowTileVertical
+ TWindowMinimizeAll WindowMinimizeAll
+ TWindowArrange WindowArrange
+actions File
+ TFileOpen FileOpen
+ TFileOpenWith FileOpenWith
+ TFileSaveAs FileSaveAs
+ TFilePrintSetup FilePrintSetup
+ TFilePageSetup FilePageSetup
+ TFileRun FileRun
+ TFileExit FileExit
+ TBrowseForFolder BrowseForFolder
+actions Search
+ TSearchFind SearchFind
+ TSearchFindNext SearchFindNext
+ TSearchReplace SearchReplace
+ TSearchFindFirst SearchFindFirst
+actions Tab
+ TPreviousTab TabPreviousTab
+ TNextTab TabNextTab
+actions List
+ TListControlCopySelection ListControlCopySelection
+ TListControlDeleteSelection ListControlDeleteSelection
+ TListControlSelectAll ListControlSelectAll
+ TListControlClearSelection ListControlClearSelection
+ TListControlMoveSelection ListControlMoveSelection
+ TStaticListAction StaticListAction
+ TVirtualListAction VirtualListAction
+actions Dialog
+ TOpenPicture DialogOpenPicture
+ TSavePicture DialogSavePicture
+ TColorSelect DialogColorSelect
+ TFontEdit DialogFontEdit
+ TPrintDlg DialogPrintDlg
+actions Internet
+ TBrowseURL InternetBrowseURL
+ TDownLoadURL InternetDownLoadURL
+ TSendMail InternetSendMail
+actions Dataset
+ TDataSetFirst DatasetFirst
+ TDataSetPrior DatasetPrior
+ TDataSetNext DatasetNext
+ TDataSetLast DatasetLast
+ TDataSetInsert DatasetInsert
+ TDataSetDelete DatasetDelete
+ TDataSetEdit DatasetEdit
+ TDataSetPost DatasetPost
+ TDataSetCancel DatasetCancel
+ TDataSetRefresh DatasetRefresh
+actions LiveBindings
+ TBindNavigateFirst LiveBindingsBindNavigateFirst
+ TBindNavigatePrior LiveBindingsBindNavigatePrior
+ TBindNavigateNext LiveBindingsBindNavigateNext
+ TBindNavigateLast LiveBindingsBindNavigateLast
+ TBindNavigateInsert LiveBindingsBindNavigateInsert
+ TBindNavigateDelete LiveBindingsBindNavigateDelete
+ TBindNavigateEdit LiveBindingsBindNavigateEdit
+ TBindNavigatePost LiveBindingsBindNavigatePost
+ TBindNavigateCancel LiveBindingsBindNavigateCancel
+ TBindNavigateRefresh LiveBindingsBindNavigateRefresh
+ TBindNavigateApplyUpdates LiveBindingsBindNavigateApplyUpdates
+ TBindNavigateCancelUpdates LiveBindingsBindNavigateCancelUpdates
+actions DataSnap Client
+ TClientDataSetApply DatasetClientDataSetApply
+ TClientDataSetRevert DatasetClientDataSetRevert
+ TClientDataSetUndo DatasetClientDataSetUndo
+actions Tools
+ TCustomizeActionBars CustomizeActionBars
 class TADOCommand Data.Win.ADODB component
   Parameters = <>
 class TADOConnection Data.Win.ADODB component
@@ -555,17 +652,53 @@ class TBindList Data.Bind.Components component
 class TBindListLink Data.Bind.Components component
 class TBindNavigateAction Vcl.Bind.Navigator component
 class TBindNavigateApplyUpdates Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = 'Apply Updates'
+  Hint = 'Apply Updates'
 class TBindNavigateCancel Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Cancel'
+  Hint = 'Cancel'
 class TBindNavigateCancelUpdates Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = 'Cancel Updates'
+  Hint = 'Cancel Updates'
 class TBindNavigateDelete Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Delete'
+  Hint = 'Delete'
 class TBindNavigateEdit Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Edit'
+  Hint = 'Edit'
 class TBindNavigateFirst Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&First'
+  Hint = 'First'
 class TBindNavigateInsert Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Insert'
+  Hint = 'Insert'
 class TBindNavigateLast Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Last'
+  Hint = 'Last'
 class TBindNavigateNext Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Next'
+  Hint = 'Next'
 class TBindNavigatePost Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = 'P&ost'
+  Hint = 'Post'
 class TBindNavigatePrior Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Prior'
+  Hint = 'Prior'
 class TBindNavigateRefresh Vcl.Bind.Navigator component
+  Category = 'LiveBindings'
+  Caption = '&Refresh'
+  Hint = 'Refresh'
 class TBindNavigator Vcl.Bind.Navigator window
   Width = 241
   Height = 25
@@ -592,6 +725,9 @@ class TBooleanField Data.DB component
 class TBoundLabel Vcl.ExtCtrls graphic
 class TBrowseForFolder Vcl.StdActns component
 class TBrowseURL Vcl.ExtActns component
+  Category = 'Internet'
+  Caption = '&Browse URL'
+  Hint = 'Browse URL'
 class TBrowserAction IEActions component
 class TButton Vcl.StdCtrls window
   Width = 75
@@ -686,8 +822,17 @@ class TClientDataSet Datasnap.DBClient component
   Aggregates = <>
   Params = <>
 class TClientDataSetApply Vcl.DBClientActns component
+  Category = 'Dataset'
+  Caption = 'Apply Updates'
+  MaxErrors = -1
+  DisplayErrorDlg = False
 class TClientDataSetRevert Vcl.DBClientActns component
+  Category = 'Dataset'
+  Caption = 'Revert'
 class TClientDataSetUndo Vcl.DBClientActns component
+  Category = 'Dataset'
+  Caption = 'Undo'
+  FollowChange = False
 class TClientSocket System.Win.ScktComp component
   Active = False
   ClientType = ctNonBlocking
@@ -705,6 +850,9 @@ class TColorListBox Vcl.ExtCtrls window
   Width = 121
   Height = 97
 class TColorSelect Vcl.StdActns component
+  Category = 'Dialog'
+  Caption = 'Select &Color...'
+  Hint = 'Color Select'
 class TComComponent System.Win.ComObjWrapper component
 class TComboBox Vcl.StdCtrls window
   Width = 145
@@ -961,6 +1109,9 @@ class TCustomWebDispatcher Web.HTTPApp component
 class TCustomWebFileDispatcher Web.HTTPApp component
 class TCustomWebSessionManager Web.HTTPApp component
 class TCustomizeActionBars Vcl.BandActn component
+  Category = 'Tools'
+  Caption = '&Customize...'
+  CustomizeDlg.StayOnTop = False
 class TCustomizeActionToolBar Vcl.ActnMenus window
 class TCustomizeDlg Vcl.CustomizeDlg component
 class TCustomizeFrm Vcl.CustomizeDlg window
@@ -1050,18 +1201,48 @@ class TDataModule System.Classes component
 class TDataSet Data.DB component
 class TDataSetAction Vcl.DBActns component
 class TDataSetCancel Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Cancel'
+  Hint = 'Cancel'
 class TDataSetDelete Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Delete'
+  Hint = 'Delete'
 class TDataSetEdit Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Edit'
+  Hint = 'Edit'
 class TDataSetField Data.DB component
 class TDataSetFirst Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&First'
+  Hint = 'First'
 class TDataSetInsert Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Insert'
+  Hint = 'Insert'
 class TDataSetLast Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Last'
+  Hint = 'Last'
 class TDataSetNext Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Next'
+  Hint = 'Next'
 class TDataSetPageProducer Web.DSProd component
 class TDataSetPost Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = 'P&ost'
+  Hint = 'Post'
 class TDataSetPrior Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Prior'
+  Hint = 'Prior'
 class TDataSetProvider Datasnap.Provider component
 class TDataSetRefresh Vcl.DBActns component
+  Category = 'Dataset'
+  Caption = '&Refresh'
+  Hint = 'Refresh'
 class TDataSetResolver Datasnap.Provider component
 class TDataSetTableProducer Web.DBWeb component
 class TDataSource Data.DB component
@@ -1135,6 +1316,9 @@ class TDomBaseComponent Xml.Internal.AdomCore_4_3 component
 class TDomImplementation Xml.Internal.AdomCore_4_3 component
 class TDomToXmlParser Xml.Internal.AdomCore_4_3 component
 class TDownLoadURL Vcl.ExtActns component
+  Category = 'Internet'
+  Caption = '&Download URL'
+  Hint = 'Download from URL'
 class TDragImageList Vcl.Controls component
 class TDrawGrid Vcl.Grids window
   Width = 320
@@ -1156,11 +1340,35 @@ class TEdit Vcl.StdCtrls window
 class TEditAction Vcl.StdActns component
 class TEditButton.TGlyph Vcl.ExtCtrls window
 class TEditCopy Vcl.StdActns component
+  Category = 'Edit'
+  Caption = '&Copy'
+  Hint = 'Copy|Copies the selection and puts it on the Clipboard'
+  ShortCut = 16451
 class TEditCut Vcl.StdActns component
+  Category = 'Edit'
+  Caption = 'Cu&t'
+  Hint = 'Cut|Cuts the selection and puts it on the Clipboard'
+  ShortCut = 16472
 class TEditDelete Vcl.StdActns component
+  Category = 'Edit'
+  Caption = '&Delete'
+  Hint = 'Delete|Erases the selection'
+  ShortCut = 46
 class TEditPaste Vcl.StdActns component
+  Category = 'Edit'
+  Caption = '&Paste'
+  Hint = 'Paste|Inserts Clipboard contents'
+  ShortCut = 16470
 class TEditSelectAll Vcl.StdActns component
+  Category = 'Edit'
+  Caption = 'Select &All'
+  Hint = 'Select All|Selects the entire document'
+  ShortCut = 16449
 class TEditUndo Vcl.StdActns component
+  Category = 'Edit'
+  Caption = '&Undo'
+  Hint = 'Undo|Reverts the last action'
+  ShortCut = 16474
 class TEditors Data.Bind.Editors component
 class TElectricalSensor System.Sensors.Components component
 class TElementBehaviorFactory WBComp component
@@ -1284,20 +1492,55 @@ class TFMTBCDField Data.DB component
 class TField Data.DB component
 class TFileAction Vcl.StdActns component
 class TFileExit Vcl.StdActns component
+  Category = 'File'
+  Caption = 'E&xit'
+  Hint = 'Exit|Quits the application'
 class TFileListBox Vcl.FileCtrl window
   Width = 145
   Height = 97
   ItemHeight = 15
 class TFileOpen Vcl.StdActns component
+  Category = 'File'
+  Caption = '&Open...'
+  Hint = 'Open|Opens an existing file'
+  ShortCut = 16463
 class TFileOpenDialog Vcl.Dialogs component
   FavoriteLinks = <>
   FileTypes = <>
   Options = []
 class TFileOpenWith Vcl.StdActns component
+  Category = 'File'
+  Caption = 'Open with...'
+  FileName = ''
 class TFilePageSetup Vcl.StdActns component
+  Category = 'File'
+  Caption = 'Page Set&up...'
+  Dialog.MinMarginLeft = 0
+  Dialog.MinMarginTop = 0
+  Dialog.MinMarginRight = 0
+  Dialog.MinMarginBottom = 0
+  Dialog.MarginLeft = 1000
+  Dialog.MarginTop = 1000
+  Dialog.MarginRight = 1000
+  Dialog.MarginBottom = 1000
+  Dialog.PageWidth = 8500
+  Dialog.PageHeight = 11000
 class TFilePrintSetup Vcl.StdActns component
+  Category = 'File'
+  Caption = 'Print Set&up...'
+  Hint = 'Print Setup'
 class TFileRun Vcl.ExtActns component
+  Category = 'File'
+  Browse = False
+  BrowseDlg.Title = 'Run'
+  Caption = '&Run...'
+  Hint = 'Run|Runs an application'
+  Operation = 'open'
+  ShowCmd = scShowNormal
 class TFileSaveAs Vcl.StdActns component
+  Category = 'File'
+  Caption = 'Save &As...'
+  Hint = 'Save As|Saves the active file with a new name'
 class TFileSaveDialog Vcl.Dialogs component
   FavoriteLinks = <>
   FileTypes = <>
@@ -1318,6 +1561,14 @@ class TFontDialog Vcl.Dialogs component
   Font.Name = 'Segoe UI'
   Font.Style = []
 class TFontEdit Vcl.StdActns component
+  Category = 'Dialog'
+  Caption = 'Select &Font...'
+  Dialog.Font.Charset = DEFAULT_CHARSET
+  Dialog.Font.Color = clWindowText
+  Dialog.Font.Height = -12
+  Dialog.Font.Name = 'Segoe UI'
+  Dialog.Font.Style = []
+  Hint = 'Font Select'
 class TForm Vcl.Forms window
 class TFormTabsBar Vcl.FormTabsBar window
   Width = 624
@@ -1387,9 +1638,24 @@ class THeaderControl Vcl.ComCtrls window
 class THelpAction Vcl.StdActns component
 class THelpButton Vcl.Ribbon graphic
 class THelpContents Vcl.StdActns component
+  Category = 'Help'
+  Caption = '&Contents'
+  Enabled = False
+  Hint = 'Help Contents'
 class THelpContextAction Vcl.StdActns component
+  Category = 'Help'
+  Caption = 'HelpContextAction1'
+  Enabled = False
 class THelpOnHelp Vcl.StdActns component
+  Category = 'Help'
+  Caption = '&Help on Help'
+  Enabled = False
+  Hint = 'Help on help'
 class THelpTopicSearch Vcl.StdActns component
+  Category = 'Help'
+  Caption = '&Topic Search'
+  Enabled = False
+  Hint = 'Topic Search'
 class THighlightRenderingServices WBComp component
 class THintAction Vcl.StdActns component
 class THintWindow Vcl.Controls window
@@ -2871,10 +3137,25 @@ class TListBox Vcl.StdCtrls window
   ItemHeight = 15
 class TListControlAction Vcl.ExtActns component
 class TListControlClearSelection Vcl.ExtActns component
+  Category = 'List'
+  Caption = 'Clear Selection'
+  Hint = 'Clear Selection'
 class TListControlCopySelection Vcl.ExtActns component
+  Category = 'List'
+  Caption = '&Copy Selection'
+  Hint = 'Copy Selection'
 class TListControlDeleteSelection Vcl.ExtActns component
+  Category = 'List'
+  Caption = '&Delete Selection'
+  Hint = 'Delete Selection'
 class TListControlMoveSelection Vcl.ExtActns component
+  Category = 'List'
+  Caption = '&Move Selection'
+  Hint = 'Move Selection'
 class TListControlSelectAll Vcl.ExtActns component
+  Category = 'List'
+  Caption = '&Select All'
+  Hint = 'Select All'
 class TListView Vcl.ComCtrls window
   Width = 250
   Height = 150
@@ -2925,6 +3206,11 @@ class TNavigationView Vcl.NavView window
 class TNetHTTPClient System.Net.HttpClientComponent component
 class TNetHTTPRequest System.Net.HttpClientComponent component
 class TNextTab Vcl.ExtActns component
+  Category = 'Tab'
+  LastTabCaption = '&Finish'
+  Caption = '&Next'
+  Enabled = False
+  Hint = 'Next|Go to the next tab'
 class TNotebook Vcl.ExtCtrls window
   Width = 150
   Height = 150
@@ -2952,6 +3238,10 @@ class TOleServer System.Win.OleServers component
 class TOleWebBrowser System.Win.InternetExplorer component
 class TOpenDialog Vcl.Dialogs component
 class TOpenPicture Vcl.ExtActns component
+  Category = 'Dialog'
+  Caption = '&Open Picture...'
+  Hint = 'Open Picture'
+  ShortCut = 16463
 class TOpenPictureDialog Vcl.ExtDlgs component
 class TOpenTextFileDialog Vcl.ExtDlgs component
 class TOrientationSensor System.Sensors.Components component
@@ -2995,8 +3285,15 @@ class TPopupCalendarView Vcl.WinXCalendars window
 class TPopupDataList Vcl.DBCtrls window
 class TPopupMenu Vcl.Menus component
 class TPreviousTab Vcl.ExtActns component
+  Category = 'Tab'
+  Caption = '&Previous'
+  Enabled = False
+  Hint = 'Previous|Go back to the previous tab'
 class TPrintDialog Vcl.Dialogs component
 class TPrintDlg Vcl.StdActns component
+  Category = 'Dialog'
+  Caption = '&Print...'
+  ShortCut = 16464
 class TPrinterSetupDialog Vcl.Dialogs component
 class TProgressBar Vcl.ComCtrls window
   Width = 150
@@ -3136,15 +3433,53 @@ class TRichEdit Vcl.ComCtrls window
   ParentFont = False
 class TRichEditAction Vcl.ExtActns component
 class TRichEditAlignCenter Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Center'
+  Hint = 'Center|Centers text between margins'
 class TRichEditAlignLeft Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = 'Align &Left'
+  Hint = 'Align Left|Aligns text at the left indent'
 class TRichEditAlignRight Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = 'Align &Right'
+  Hint = 'Align Right|Aligns text at the right indent'
 class TRichEditBold Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Bold'
+  Hint = 'Bold'
+  ShortCut = 16450
 class TRichEditBullets Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Bullets'
+  Hint = 'Bullets|Inserts a bullet on the current line'
 class TRichEditItalic Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Italic'
+  Hint = 'Italic'
+  ShortCut = 16457
 class TRichEditModifyingAction Vcl.ExtActns component
 class TRichEditSpellCheck Vcl.ExtActns component
+  Category = 'Edit'
+  Caption = 'S&pell Check...'
+  Hint = 'Spell Check|Shows spell checker menu'
 class TRichEditStrikeOut Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Strikeout'
+  Hint = 'Strikeout'
 class TRichEditUnderline Vcl.ExtActns component
+  Category = 'Format'
+  AutoCheck = True
+  Caption = '&Underline'
+  Hint = 'Underline'
+  ShortCut = 16469
 class TSOAPDOMProcessor Soap.SOAPDomConv component
 class TSOAPDomConv Soap.OPToSOAPDomConv component
 class TSQLConnection Data.SqlExpr component
@@ -3161,6 +3496,10 @@ class TSQLTimeStampField Data.DB component
 class TSQLTimeStampOffsetField Data.DB component
 class TSaveDialog Vcl.Dialogs component
 class TSavePicture Vcl.ExtActns component
+  Category = 'Dialog'
+  Caption = '&Save Picture...'
+  Hint = 'Save Picture'
+  ShortCut = 16467
 class TSavePictureDialog Vcl.ExtDlgs component
 class TSaveTextFileDialog Vcl.ExtDlgs component
 class TScannerSensor System.Sensors.Components component
@@ -3224,12 +3563,29 @@ class TSearchBox Vcl.WinXCtrls window
   Height = 23
   Text = '@'
 class TSearchFind Vcl.StdActns component
+  Category = 'Search'
+  Caption = '&Find...'
+  Hint = 'Find|Finds the specified text'
+  ShortCut = 16454
 class TSearchFindFirst Vcl.StdActns component
+  Category = 'Search'
+  Caption = 'F&ind First'
+  Hint = 'Find First|Finds the first occurance of specified text'
 class TSearchFindNext Vcl.StdActns component
+  Category = 'Search'
+  Caption = 'Find &Next'
+  Hint = 'Find Next|Repeats the last find'
+  ShortCut = 114
 class TSearchReplace Vcl.StdActns component
+  Category = 'Search'
+  Caption = '&Replace'
+  Hint = 'Replace|Replaces specific text with different text'
 class TSelectionDesigner WBComp component
 class TSelectionServicesListenter WBComp component
 class TSendMail Vcl.ExtActns component
+  Category = 'Internet'
+  Caption = '&Send Mail...'
+  Hint = 'Send email'
 class TSensor<System.Sensors.TCustomBiometricSensor> System.Sensors.Components component
 class TSensor<System.Sensors.TCustomElectricalSensor> System.Sensors.Components component
 class TSensor<System.Sensors.TCustomEnvironmentalSensor> System.Sensors.Components component
@@ -3351,6 +3707,9 @@ class TStandardMenuPopup Vcl.StdActnMenus window
 class TStandardResourceResolver Xml.Internal.AdomCore_4_3 component
 class TStandardToolScrollBtn Vcl.StdActnMenus graphic
 class TStaticListAction Vcl.ListActns component
+  Category = 'List'
+  Caption = '@'
+  Items = <>
 class TStaticText Vcl.StdCtrls window
   Width = 66
   Height = 19
@@ -3488,6 +3847,8 @@ class TVirtualImage Vcl.VirtualImage graphic
 class TVirtualImageList Vcl.VirtualImageList component
   Images = <>
 class TVirtualListAction Vcl.ListActns component
+  Category = 'List'
+  Caption = '@'
 class TWSDLClientNode Soap.WSDLNode component
 class TWSDLDocument Soap.WSDLBind component
 class TWSDLItems Soap.WSDLItems component
@@ -3651,11 +4012,34 @@ class TWideStringField Data.DB component
 class TWinControl Vcl.Controls window
 class TWindowAction Vcl.StdActns component
 class TWindowArrange Vcl.StdActns component
+  Category = 'Window'
+  Caption = '&Arrange'
+  Enabled = False
 class TWindowCascade Vcl.StdActns component
+  Category = 'Window'
+  Caption = '&Cascade'
+  Enabled = False
+  Hint = 'Cascade'
 class TWindowClose Vcl.StdActns component
+  Category = 'Window'
+  Caption = 'C&lose'
+  Enabled = False
+  Hint = 'Close'
 class TWindowMinimizeAll Vcl.StdActns component
+  Category = 'Window'
+  Caption = '&Minimize All'
+  Enabled = False
+  Hint = 'Minimize All'
 class TWindowTileHorizontal Vcl.StdActns component
+  Category = 'Window'
+  Caption = 'Tile &Horizontally'
+  Enabled = False
+  Hint = 'Tile Horizontal'
 class TWindowTileVertical Vcl.StdActns component
+  Category = 'Window'
+  Caption = '&Tile Vertically'
+  Enabled = False
+  Hint = 'Tile Vertical'
 class TWindowsStore Vcl.WindowsStore component
 class TWordField Data.DB component
 class TXMLDocument Xml.XMLDoc component
@@ -3706,6 +4090,167 @@ class TfrmFDGUIxFormsResourceOptions FireDAC.VCLUI.ResourceOptions window
 class TfrmFDGUIxFormsUSEdit FireDAC.VCLUI.USEdit window
 class TfrmFDGUIxFormsUpdateOptions FireDAC.VCLUI.UpdateOptions window
 class TfrmFDGUIxFormsfScript FireDAC.VCLUI.Script window
+item TActionBars TActionBarItem
+item TActionClients TActionClientItem
+item TActionCollection TLocalAction
+  IsPublic = True
+  NotifyUpdates = False
+item TActionListCollection TActionListItem
+  Caption = '(No Name)'
+item TAggregates TAggregate
+  Visible = False
+item TButtonCategories TButtonCategory
+  Color = 16771839
+  Collapsed = False
+  Items = <>
+item TButtonCollection TButtonItem
+item TCheckConstraints TCheckConstraint
+  FromDictionary = False
+item TColumnCollection TColumnItem
+item TColumnFormatExpressions TColumnFormatExpressionItem
+  ColumnIndex = @0
+  FormatCellExpressions = <>
+  FormatCellHeaderExpressions = <>
+  FormatColumnExpressions = <>
+item TColumnLinkExpressions TColumnLinkExpressionItem
+  ColumnIndex = @0
+  ParseCellExpressions = <>
+  FormatCellExpressions = <>
+  FormatColumnExpressions = <>
+item TComboExItems TComboExItem
+item TControlCollection TControlItem
+  Column = 0
+  Row = 0
+item TCoolBands TCoolBand
+  ImageIndex = -1
+  Width = 620
+item TCustomButtons TCaptionButtonItem
+  ButtonType = sbCustom
+  Width = 23
+item TDBGridColumns TColumn
+  Expanded = False
+  Visible = True
+item TExpressions TExpressionItem
+item TExpressionsDir TExpressionItemDir
+item TFDAggregates TFDAggregate
+item TFDBatchMoveMappings TFDBatchMoveMappingItem
+item TFDDAptColumnMappings TFDDAptColumnMapping
+item TFDIndexes TFDIndex
+item TFDMacros TFDMacro
+  Value = Null
+item TFDParams TFDParam
+item TFDSQLScripts TFDSQLScript
+item TFavoriteLinkItems TFavoriteLinkItem
+item TFieldDefs TFieldDef
+  Name = '@nameField@1'
+item TFileTypeItems TFileTypeItem
+  DisplayName = ''
+item TFillBreakGroups TFillBreakGroupItem
+item TFormatExpressions TFormatExpressionItem
+item TGeneratorFieldDefs TGeneratorFieldDef
+  Name = 'Field@1'
+item TGrpButtonItems TGrpButtonItem
+item THTMLTableColumns THTMLTableColumn
+item THeaderSections THeaderSection
+  ImageIndex = -1
+  Width = 50
+item TIdCommandHandlers TIdCommandHandler
+  CmdDelimiter = ' '
+  Disconnect = False
+  ExceptionReply.Code = ''
+  Name = 'TIdCommandHandler@0'
+  NormalReply.Code = '200'
+  ParamDelimiter = ' '
+  ParseParams = True
+  Tag = 0
+item TIdEMailAddressList TIdEMailAddressItem
+item TIdRepliesFTP TIdReplyFTP
+  Code = ''
+item TIdRepliesIMAP4 TIdReplyIMAP4
+  Code = ''
+item TIdRepliesPOP3 TIdReplyPOP3
+  Code = ''
+item TIdRepliesRFC TIdReplyRFC
+  Code = ''
+item TIdRepliesSMTP TIdReplySMTP
+  Code = ''
+item TIdSASLEntries TIdSASLListEntry
+item TIdSASLEntriesIMAP4 TIdSASLListEntry
+item TIdSocketHandles TIdSocketHandle
+  Port = 19
+item TIdUserAccounts TIdUserAccount
+item TImageCollectionItemSources TImageCollectionSourceItem
+item TImageCollectionItems TImageCollectionItem
+  SourceImages = <>
+item TIndexDefs TIndexDef
+  Name = '@nameIndex@1'
+item TJumpCategories TJumpCategoryItem
+  Items = <>
+item TJumpListCollection TJumpListItem
+  FriendlyName = 'Jump List Item @1'
+item TLinkGridToDataSourceColumns TLinkGridToDataSourceColumn
+item TListColumns TListColumn
+item TListGroups TListGroup
+  GroupID = @0
+  State = [lgsNormal]
+  HeaderAlign = taLeftJustify
+  FooterAlign = taLeftJustify
+  TitleImage = -1
+item TMethods TBindArtifactItem
+  ID = ''
+  State = eaInclude
+item TOutputConverters TBindArtifactItem
+  ID = ''
+  State = eaInclude
+item TParameters TParameter
+  Value = Null
+item TParams TParam
+  DataType = ftUnknown
+  ParamType = ptUnknown
+item TRESTRequestParameterList TRESTRequestParameter
+item TRelativePanelControlCollection TRelativePanelControlItem
+  AlignBottomWithPanel = False
+  AlignHorizontalCenterWithPanel = False
+  AlignLeftWithPanel = False
+  AlignRightWithPanel = False
+  AlignTopWithPanel = False
+  AlignVerticalCenterWithPanel = False
+item TResourceCollection TLocalResource
+  IsPublic = True
+item TRowCollection TRowItem
+item TScopeMappings TScopeMappingItem
+item TServerCollection TServerItem
+item TSkLabel.TWordsCollection TSkLabel.TWordsItem
+  Name = 'Item 0'
+item TStackPanelControlCollection TStackPanelControlItem
+item TStaticListItems TListControlItem
+item TStatusPanels TStatusPanel
+  Width = 50
+item TTaskDialogButtons TTaskDialogButtonItem
+  Caption = 'Button@1'
+  ModalResult = @100
+item TThumbBarButtonList TThumbBarButton
+item TTileColumns TTileColumn
+  Order = @1
+item TVirtualImageListItems TVirtualImageListItem
+item TWebActionItems TWebActionItem
+  Name = 'WebActionItem@1'
+item TWebAuthorizationZones TWebAuthorizationZone
+item TWebDirectories TWebDirectoryItem
+  DirectoryAction = dirInclude
+item TWebFileExtensions TWebFileExtensionItem
+item TXmlHandlers TXmlHandlerItem
+elsewhere TFDCommand Params
+elsewhere TFDCommand Macros
+elsewhere TFDQuery Params
+elsewhere TFDQuery Macros
+elsewhere TFDStoredProc Params
+elsewhere TIdSMTPRelay StatusList
+elsewhere TIdVCard EMailAddresses
+elsewhere TIdVCard Telephones
+elsewhere TIdVCard Addresses
+elsewhere TIdVCard MailingLabels
+elsewhere TSendMail Recipients
 event EMPNotify Vcl.MPlayer void (TObject *Sender, TMPBtnType Button, bool &DoDefault)
 event EMPPostNotify Vcl.MPlayer void (TObject *Sender, TMPBtnType Button)
 event ENavClick Vcl.DBCtrls void (TObject *Sender, TNavigateBtn Button)

@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,8 @@ namespace form {
 struct Changed {
     std::string text;                ///< Of the form.
     std::vector<Path> selection;     ///< The components concerned.
+    std::vector<std::pair<std::wstring, size_t>> items; ///< The item below the first one, if it is one; see Selection.
+    std::set<size_t> otherItems;     ///< In the same collection.
     std::vector<code::Field> added;  ///< Their declarations.
     std::vector<std::string> removed;
     std::vector<std::string> units;  ///< Whose headers the class needs.
@@ -67,6 +70,17 @@ const Component& HostFor(const Model& model, const Component& wanted, std::wstri
 /// @param client  The size of the client area of the host.
 Changed Create(const Model& model, std::wstring_view className, const Component& host, const RECT& place, SIZE client,
                const Taken& taken, const MeasureText& measure);
+/// An entry of a menu, or an action.
+struct Entry {
+    std::wstring className;
+    std::wstring name;  ///< Has to be free.
+    std::vector<std::pair<std::wstring, std::wstring>> strings; ///< Properties besides those that a new one always has.
+};
+/// Adds it to a menu, another entry or a list of actions, behind the others there.
+Changed Create(const Model& model, const Entry& entry, const Component& host);
+/// The name that C++Builder gives an entry of a menu by its caption.
+std::wstring NameByCaption(const std::wstring& caption, const Taken& taken);
+
 /// With what is in them, and without the references of others to them.
 Changed Delete(const Model& model, const Components& components);
 /// As text, as C++Builder does it.

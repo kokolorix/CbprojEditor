@@ -24,6 +24,7 @@ using MakeValue = std::function<std::string(std::string_view indent, std::string
 MakeValue Text(std::string value);
 MakeValue Quoted(std::wstring value);
 MakeValue Lines(std::vector<std::wstring> lines);
+MakeValue Binary(std::string bytes);
 
 /// Where C++Builder writes a property, relative to the others; nothing if it is unknown.
 using Order = std::function<std::optional<int>(std::wstring_view property)>;

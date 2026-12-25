@@ -86,6 +86,21 @@
 #define IDC_HISTORY_REMOVE  1123
 #define IDC_HISTORY_CLEAR   1124
 
+#define IDD_IMAGES          116
+#define IDC_IMAGES_PREVIEW  1131
+#define IDC_IMAGES_TRANSPARENT 1132
+#define IDC_IMAGES_FILL     1133
+#define IDC_IMAGES_FIT      1134 // consecutive, in the order of images::Fit
+#define IDC_IMAGES_FIT_LAST 1136
+#define IDC_IMAGES_LIST     1137
+#define IDC_IMAGES_ADD      1138
+#define IDC_IMAGES_REPLACE  1139
+#define IDC_IMAGES_DELETE   1140
+#define IDC_IMAGES_CLEAR    1141
+#define IDC_IMAGES_EXPORT   1142
+#define IDC_IMAGES_APPLY    1143
+#define IDC_IMAGES_COUNT    1144
+
 #define IDD_TOOLS           120
 #define IDC_TOOLS_LIST      1201
 #define IDC_TOOLS_ADD       1202
