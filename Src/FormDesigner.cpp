@@ -159,6 +159,15 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             return 0;
         }
     }
+    if (msg == WM_LBUTTONDBLCLK) { // on what cannot be expanded
+        TVHITTESTINFO hit{{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}};
+        const HTREEITEM item = TreeView_HitTest(hwnd, &hit);
+        const Node* node = item && (hit.flags & TVHT_ONITEM) && !TreeView_GetChild(hwnd, item) ? designer->NodeOf(item) : nullptr;
+        if (node && node->collection.empty() && node->selection == designer->selection_ && !designer->Several()) {
+            designer->OpenDefaultEvent();
+            return 0;
+        }
+    }
     if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(hwnd, TreeProc, id);
     }
@@ -220,18 +229,6 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (header->code == NM_CUSTOMDRAW) {
             return OnTreeDraw(*reinterpret_cast<NMTVCUSTOMDRAW*>(lParam));
-        }
-        if (header->code == NM_DBLCLK) {
-            TVHITTESTINFO hit{};
-            GetCursorPos(&hit.pt);
-            ScreenToClient(tree_, &hit.pt);
-            const HTREEITEM item = TreeView_HitTest(tree_, &hit);
-            const Node* node = item && (hit.flags & TVHT_ONITEM) && !TreeView_GetChild(tree_, item) ? NodeOf(item) : nullptr;
-            if (node && node->collection.empty() && node->selection == selection_ && !Several()) {
-                OpenDefaultEvent();
-                return TRUE;
-            }
-            break;
         }
         if (header->code == NM_CLICK && (Several() || !otherItems_.empty())) { // a click on the first one selects it alone
             TVHITTESTINFO hit{};

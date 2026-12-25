@@ -251,6 +251,24 @@ forms above are looked up through the headers of the project.
 - **Delete, rename, copy:** Del deletes, F2 or the property *Name* renames, and
   Ctrl+X, Ctrl+C and Ctrl+V use the text format of C++Builder. In the tree a
   component can be dragged into another parent.
+- **Menus, actions and lists:** the context menu adds what C++Builder has editors
+  of its own for, in the tree and on the form. *Add Item*, *Insert Item Before*, *Add
+  Submenu Item* and *Add Separator* are for menus; the caption is entered next, and
+  the first one also names the entry, such as `SaveAs1`. An action list or action
+  manager has *Add Action*, with the category of the selected action, and *Add
+  Standard Action*. *Add Item* is there for all other lists as well, such as
+  the actions of a web module, columns, panels, sections and bands, also for an empty one. In the
+  tree, Ins adds, Del deletes, and Ctrl+Up and Ctrl+Down move an entry; Ctrl+click
+  and Shift+click select several of one list. Deleting an action
+  leaves its caption, shortcut and event handler with the controls that had it, as in C++Builder.
+- **Images:** a double click on a `TImageList`, or *Edit Images* in its context menu,
+  opens a dialog to add, replace, delete and export images. The mouse moves them to another
+  place. BMP, ICO, PNG, JPEG and GIF files can be added, several at once, and one that
+  holds several images is divided on request. For added images, the transparent
+  color, the fill color and *Crop*, *Stretch* or *Center* can be chosen until the dialog is
+  closed; a click on the large image picks the transparent color. The form changes
+  only with *OK* or *Apply*, each in one step to undo, and gets the format of C++Builder.
+  Components keep their `ImageIndex`, as there.
 - **Move and resize:** the mouse moves and resizes on a grid of 8 pixels, with
   Alt freely. View → Form Grid shows its dots on the form. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
@@ -332,7 +350,11 @@ code, unless they are empty. A header that is not understood for certain is not 
 reason.
 
 Components of a form above or of a frame can only be deleted or renamed there, and
-a data module takes no controls. The form itself cannot be renamed here, and a
+a data module takes no controls. What is within an item from a form above, such as
+the buttons of a category, can only be changed there. Standard actions come without the
+pictures that C++Builder has for them, and columns and rows of a grid panel can only be deleted when
+they are empty. The images of other components than `TImageList`, such as
+`TImageCollection`, are edited in C++Builder. The form itself cannot be renamed here, and a
 cool bar takes new controls only in C++Builder. If a component comes from
 a package that the project does not require yet, such as `adortl`, it has to be
 added under *Requires* for the linker.
