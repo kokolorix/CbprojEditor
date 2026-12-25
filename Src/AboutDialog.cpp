@@ -84,6 +84,9 @@ std::wstring KeyText(const ACCEL& key)
     if (key.key >= VK_F1 && key.key <= VK_F24) {
         return text + std::format(L"F{}", key.key - VK_F1 + 1);
     }
+    if (key.key == VK_LEFT || key.key == VK_RIGHT) {
+        return text + (key.key == VK_LEFT ? L"Left" : L"Right");
+    }
     return text + (key.key == VK_OEM_COMMA ? L',' : static_cast<wchar_t>(key.key)); // letters are their own codes
 }
 

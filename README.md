@@ -89,6 +89,19 @@ file, as in Visual Studio Code, and a click elsewhere goes there. Dragging its
 left edge changes its width, and the print grows with it. View → Minimap hides
 it and brings back the scroll bar.
 
+View → Back (Alt+Left) and Forward (Alt+Right), the arrows in the toolbar or the
+buttons on the side of the mouse go through the places where you were in the open
+project or group: the file with its line and column, and for a form whether the
+designer or the text was shown. A place counts after a short stay, and up to ten
+lines away it is still the same one; in the designer the whole form is one place.
+View → History (Ctrl+Shift+H) lists the places of all projects and groups, the
+latest first, also after a restart. The field above the list filters it, and Enter
+or a double click goes to the place; if it belongs to another project or group,
+that is opened. View → History Length sets how many places are kept.
+
+A project or a group opens at the file that was shown last in it, at the same
+line and column.
+
 On the right are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →
 Properties, hides them and shows them again. The selected value is shown in full
@@ -344,9 +357,12 @@ stays. The folder of the program must be writable for that.
 the theme, the widths of the panes, whether the properties are shown, the active
 tab, the options of the filters and the folders chosen for the explorer, the zoom
 and the options of the file view, the recent files and whether to look for
-updates. It is a plain INI file and can be edited
+updates. `HistoryLength` in the section `[View]` can be any number from 10 to
+10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
-default. `Src/Settings.h` lists the keys.
+default. `Src/Settings.h` lists the keys. In the same folder, `History.txt` has the
+visited places and `LastPlaces.txt` the last one in each project or group, see
+`Src/NavigationHistory.h`.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in

@@ -43,6 +43,8 @@ enum class Icon {
     TabOrder,
     CreationOrder,
     Flip,
+    Back,
+    Forward,
     Count
 };
 

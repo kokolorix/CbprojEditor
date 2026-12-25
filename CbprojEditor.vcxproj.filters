@@ -195,6 +195,12 @@
     <ClCompile Include="Src\main.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\HistoryDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\NavigationHistory.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\PaletteView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -377,6 +383,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PaletteView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\HistoryDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\NavigationHistory.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Places.h">

@@ -79,6 +79,12 @@
 #define IDC_ORDER_UP        1113
 #define IDC_ORDER_DOWN      1114
 
+#define IDD_HISTORY         115
+#define IDC_HISTORY_FILTER  1121
+#define IDC_HISTORY_LIST    1122
+#define IDC_HISTORY_REMOVE  1123
+#define IDC_HISTORY_CLEAR   1124
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -114,14 +120,14 @@
 #define IDM_PROPERTY_REMOVE   40064
 #define IDM_PROJECT_CLONE     40065
 #define IDM_FOLDER_RENAME     40066
-#define IDM_PROJECT_ACTIVATE  40091
-#define IDM_BUILD_SOONER      40092
-#define IDM_BUILD_LATER       40093
-#define IDM_BUILD_ORDER       40094
-#define IDM_SHOW_IN_EXPLORER  40095
-#define IDM_COPY_NAME         40096
-#define IDM_COPY_RELATIVE     40097
-#define IDM_COPY_FULL         40098
+#define IDM_PROJECT_ACTIVATE  41101
+#define IDM_BUILD_SOONER      41102
+#define IDM_BUILD_LATER       41103
+#define IDM_BUILD_ORDER       41104
+#define IDM_SHOW_IN_EXPLORER  41105
+#define IDM_COPY_NAME         41106
+#define IDM_COPY_RELATIVE     41107
+#define IDM_COPY_FULL         41108
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073
@@ -143,6 +149,14 @@
 #define IDM_VIEW_DESIGNER     40018
 #define IDM_VIEW_FORM_GRID    40019
 #define IDM_VIEW_FORM_GUIDES  40020
+
+#define IDM_VIEW_BACK         40091
+#define IDM_VIEW_FORWARD      40092
+#define IDM_VIEW_HISTORY      40093
+
+// View > History Length, consecutive in the order of kHistoryLengths
+#define IDM_HISTORY_LENGTH_FIRST 40094
+#define IDM_HISTORY_LENGTH_LAST  40098
 
 // View > Show Symbols
 #define IDM_SHOW_SPACE_TAB     40041
