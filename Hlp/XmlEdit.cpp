@@ -106,7 +106,17 @@ std::string Render(const NewElement& element, const Layout& layout)
     if (element.text.empty()) {
         return result + "/>";
     }
-    return result + '>' + WithLineBreaks(Escape(ToUtf8(element.text)), layout.lineBreak) + "</" + name + '>';
+    std::string value = ToUtf8(element.text);
+    if (element.cdata) {
+        for (size_t at = value.find(kCdataEnd); at != std::string::npos; at = value.find(kCdataEnd, at)) {
+            value.replace(at, kCdataEnd.size(), "]]]]><![CDATA[>"); // its end goes into the next section
+            at += std::string_view("]]]]><![CDATA[>").size();
+        }
+        value = std::string(kCdataBegin) + value + std::string(kCdataEnd);
+    } else {
+        value = Escape(value);
+    }
+    return result + '>' + WithLineBreaks(value, layout.lineBreak) + "</" + name + '>';
 }
 
 Layout LayoutOf(std::string_view text, const Node& neighbor)
@@ -311,6 +321,11 @@ Change SetText(std::string_view text, const Node& node, std::wstring_view value)
         return {extent.content, extent.contentEnd, WithLineBreaks(Escape(wanted), valueBreak)};
     }
     return {begin, end, WithLineBreaks(cdata ? std::string(middle) : Escape(middle), valueBreak)};
+}
+
+Change Replace(std::string_view text, const Node& node, const NewElement& element)
+{
+    return {node.extent.begin, node.extent.end, Render(element, LayoutOf(text, node))};
 }
 
 Change SetAttribute(std::string_view text, const Node& node, std::wstring_view attribute, std::wstring_view value)

@@ -156,6 +156,12 @@
     <ClCompile Include="Src\ToolCommand.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\OptionsDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ProjectOptions.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ToolsDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -404,6 +410,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ToolCommand.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\OptionsDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ProjectOptions.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ToolsDialog.h">

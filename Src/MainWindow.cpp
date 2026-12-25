@@ -21,7 +21,9 @@
 #include "FolderDialog.h"
 #include "HistoryDialog.h"
 #include "NewFileDialog.h"
+#include "OptionsDialog.h"
 #include "ProjectEdit.h"
+#include "ProjectOptions.h"
 #include "PropertyDialog.h"
 #include "TextFile.h"
 #include "Theme.h"
@@ -1211,6 +1213,9 @@ void MainWindow::OnCommand(int id)
     case IDM_PROPERTY_ADD:
         AddProperty();
         break;
+    case IDM_PROJECT_OPTIONS:
+        ChangeOptions();
+        break;
     case IDM_PROPERTY_REMOVE:
         RemoveProperty();
         break;
@@ -1408,7 +1413,7 @@ void MainWindow::ShowTreeMenu(POINT point)
     AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROJECT_ACTIVATE,
                           IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_BUILD_ORDER, 0, IDM_SHOW_IN_EXPLORER});
     AppendCommands(appendMenu(kCopyPathPosition), {IDM_COPY_NAME, IDM_COPY_RELATIVE, IDM_COPY_FULL});
-    AppendCommands(menu, {0, IDM_PROPERTY_ADD, 0, IDM_GENERATE_PROJECT, 0});
+    AppendCommands(menu, {0, IDM_PROPERTY_ADD, IDM_PROJECT_OPTIONS, 0, IDM_GENERATE_PROJECT, 0});
     const HMENU toolsMenu = CreatePopupMenu();
     FillToolsMenu(toolsMenu);
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), L"&Tools");
@@ -2733,7 +2738,7 @@ void MainWindow::FinishEditing()
             std::string result = ProjectEdit::SetValue(text, edit.position, edit.value);
             before = text.size();
             after  = result.size();
-            return result;
+            return WithBuildEvents(edit.file, text, std::move(result)); // these are at the end
         });
         if (!changed) {
             ShowSelection(); // the value as it was
@@ -3024,6 +3029,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_COPY_RELATIVE, onDisk},
                                       {IDM_COPY_FULL, onDisk},
                                       {IDM_PROPERTY_ADD, project && levels},
+                                      {IDM_PROJECT_OPTIONS, writable},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
@@ -3975,12 +3981,85 @@ void MainWindow::AddProperty()
     if (!property || !owner || !SamePath(owner->path, path)) {
         return;
     }
-    if (Edit(path, owner->hash, [&property](const std::string& text) {
-            return ProjectEdit::SetProperty(text, property->level, property->name, property->value);
+    if (Edit(path, owner->hash, [this, &path, &property](const std::string& text) {
+            return WithBuildEvents(path, text,
+                                   ProjectEdit::SetProperty(text, property->level, property->name, property->value));
         })) {
         ShowEdited(path);
     }
     properties_.Select(property->level, property->name);
+}
+
+/// The build events of a project are in a second place as well, which has to follow a change on a level.
+std::string MainWindow::WithBuildEvents(const std::filesystem::path& file, const std::string& before,
+                                        std::string after) const
+{
+    if (!EqualNoCase(file.extension().native(), L".cbproj")) { // an option set
+        return after;
+    }
+    return ProjectEdit::UpdateBuildEvents(
+        file, before, after, [this](const std::filesystem::path& other) { return edited_.Text(other); });
+}
+
+/// The options of the selected project, on the level of the selected node if it has one, otherwise on that of the
+/// active configuration and platform.
+void MainWindow::ChangeOptions()
+{
+    FinishEditing();
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    if (!project || !project->error.empty()) {
+        return;
+    }
+    const std::filesystem::path path = project->path;
+    const size_t hash = project->hash;
+    const auto unsaved = [this](const std::filesystem::path& file) { return edited_.Text(file); };
+    std::optional<options::Editor> editor;
+    options::Editor::Level level;
+    try {
+        editor.emplace(path, edited_.Open(path, hash), unsaved);
+        const auto& configurations = editor->Levels().configurations;
+        if (configurations.empty()) {
+            throw xml::Error(L"The project has no configurations.");
+        }
+        level = {configurations.front().key, project->activePlatform};
+        for (const ProjectLevels::Configuration& configuration : configurations) {
+            if (EqualNoCase(configuration.name, project->activeConfiguration)) {
+                level.configuration = configuration.key;
+            }
+        }
+        // The first section of a configuration is for all platforms, that of a platform for all configurations.
+        if (!tree_.ProjectNodeSelected()) {
+            for (const PropertySection& section : tree_.SelectedSections()) {
+                const std::wstring key = section.level.value_or(std::wstring());
+                const auto matches = [&](const std::wstring& configuration, const std::wstring& platform) {
+                    const options::Editor::Level other{configuration, platform};
+                    return !key.empty() && other.Key() == key ? (level = other, true) : false;
+                };
+                const bool found = std::ranges::any_of(configurations, [&](const auto& configuration) {
+                    return matches(configuration.key, {}) ||
+                           std::ranges::any_of(editor->Levels().platforms, [&](const auto& platform) {
+                               return matches(configuration.key, platform.name);
+                           });
+                });
+                if (found) {
+                    break;
+                }
+            }
+        }
+    } catch (const xml::Error& error) {
+        MessageBoxW(hwnd_, (L"Cannot change " + path.wstring() + L"\n\n" + error.Message()).c_str(), kTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+    const std::optional<options::Editor> changed = EditOptions(hwnd_, path, std::move(*editor), level);
+    if (!changed || !changed->Changed()) {
+        return;
+    }
+    if (Edit(path, hash, [&](const std::string& text) { return changed->Apply(text, unsaved); })) {
+        ShowEdited(path);
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
+        SetStatus(L"The options of " + path.filename().wstring() + L" are changed (Ctrl+Z undoes it)");
+    }
 }
 
 void MainWindow::RemoveProperty()
@@ -3992,8 +4071,8 @@ void MainWindow::RemoveProperty()
     }
     const std::filesystem::path path = owner->path;
     const std::wstring name = property->name;
-    if (Edit(path, owner->hash, [position = property->position](const std::string& text) {
-            return ProjectEdit::RemoveElements(text, {position});
+    if (Edit(path, owner->hash, [this, &path, position = property->position](const std::string& text) {
+            return WithBuildEvents(path, text, ProjectEdit::RemoveElements(text, {position}));
         })) {
         ShowEdited(path);
         SetStatus(name + L" is no longer set on this level (Ctrl+Z undoes it)");

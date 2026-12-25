@@ -107,6 +107,45 @@
 #define IDC_TOOLS_INSERT_ARGUMENTS 1218
 #define IDC_TOOLS_INSERT_FOLDER    1219
 
+#define IDD_OPTIONS                130
+#define IDC_OPTIONS_PAGES          1301
+#define IDC_OPTIONS_CONFIGURATION  1302
+#define IDC_OPTIONS_PLATFORM       1303
+#define IDC_OPTIONS_NOTE           1304
+#define IDC_OPTIONS_RESET          1305
+// One for each build event, in the order of options::kEvents
+#define IDC_OPTIONS_EVENT_LABEL    1310
+#define IDC_OPTIONS_INHERITED      1313
+#define IDC_OPTIONS_COMMANDS       1316
+#define IDC_OPTIONS_CANCEL         1319
+#define IDC_OPTIONS_CANCEL_TEXT    1322
+#define IDC_OPTIONS_MERGE          1325
+#define IDC_OPTIONS_MERGE_TEXT     1328
+#define IDC_OPTIONS_WHEN_LABEL     1331
+#define IDC_OPTIONS_WHEN           1332
+// One for the icon and for each logo
+#define IDC_OPTIONS_ICON_LABEL     1340
+#define IDC_OPTIONS_ICON_PICTURE   1343
+#define IDC_OPTIONS_ICON_PATH      1346
+#define IDC_OPTIONS_ICON_LOAD      1349
+#define IDC_OPTIONS_ICON_DEFAULT   1352
+#define IDC_OPTIONS_ICON_INFO      1355
+#define IDC_OPTIONS_INCLUDE        1360
+#define IDC_OPTIONS_INCLUDE_TEXT   1361
+#define IDC_OPTIONS_NUMBER_LABEL   1362 // four each
+#define IDC_OPTIONS_NUMBER         1366
+#define IDC_OPTIONS_SPIN           1370
+#define IDC_OPTIONS_BUILD_LABEL    1374
+#define IDC_OPTIONS_BUILD          1375
+#define IDC_OPTIONS_FLAG           1376 // five each
+#define IDC_OPTIONS_FLAG_TEXT      1381
+#define IDC_OPTIONS_LOCALE_LABEL   1386
+#define IDC_OPTIONS_LOCALE         1387
+#define IDC_OPTIONS_KEYS_LABEL     1388
+#define IDC_OPTIONS_KEYS           1389
+#define IDC_OPTIONS_KEY_ADD        1390
+#define IDC_OPTIONS_KEY_DELETE     1391
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -152,6 +191,7 @@
 #define IDM_COPY_NAME         41106
 #define IDM_COPY_RELATIVE     41107
 #define IDM_COPY_FULL         41108
+#define IDM_PROJECT_OPTIONS   41201
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

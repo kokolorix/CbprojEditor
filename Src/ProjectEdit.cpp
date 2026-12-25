@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cwchar>
 #include <cwctype>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <regex>
 #include <set>
 
 #include "Project.h"
+#include "ProjectOptions.h"
 #include "TextFile.h"
 #include "Unit.h"
 #include "XmlEdit.h"
@@ -123,6 +125,13 @@ std::wstring SettingsOf(const xml::Node& group)
     return (group.name == L"PropertyGroup" || group.name == L"Import") && std::regex_match(condition, match, pattern)
                ? match[1].str()
                : std::wstring();
+}
+
+/// Whether the group sets the properties of the level; in an option set it is the condition of the group.
+bool HoldsLevel(const xml::Node& group, const std::wstring& level)
+{
+    return group.name == L"PropertyGroup" &&
+           (group.Attribute(L"Condition") == level || (!level.empty() && SettingsOf(group) == level));
 }
 
 /// The configuration and those it derives from, the nearest first.
@@ -497,6 +506,34 @@ std::string AddProject(std::string_view text, const fs::path& directory, const f
     return ApplyChecked(text, std::move(changes));
 }
 
+// --- Build events ---
+
+/// The configuration and the platform whose build events the group at the end of a project holds; the names are
+/// empty for another group, also for the ones of a single file.
+std::pair<std::wstring, std::wstring> EventsOf(const xml::Node& group)
+{
+    static const std::wregex pattern(
+        LR"(\s*'\$\(Config\)'\s*==\s*'([^']+)'\s+[Aa][Nn][Dd]\s+'\$\(Platform\)'\s*==\s*'([^']+)'\s*)");
+    const std::wstring condition(group.Attribute(L"Condition"));
+    std::wsmatch match;
+    if (group.name != L"PropertyGroup" || !std::regex_match(condition, match, pattern) ||
+        std::ranges::none_of(group.children, [](const xml::Node& node) { return options::IsEventProperty(node.name); })) {
+        return {};
+    }
+    return {match[1].str(), match[2].str()};
+}
+
+/// As C++Builder writes them there: joined to one command.
+std::vector<xml::NewElement> EventElements(const wchar_t* name, const options::Event& event)
+{
+    std::wstring command;
+    for (const wchar_t c : event.commands) {
+        command += c == L'\n' ? std::wstring(L"&&") : std::wstring(1, c);
+    }
+    return {{name, {}, std::move(command)},
+            {std::wstring(name) + L"IgnoreExitCode", {}, event.cancelOnError ? L"False" : L"True"}};
+}
+
 } // namespace
 
 namespace ProjectEdit {
@@ -512,7 +549,7 @@ std::string SetValue(std::string_view text, size_t position, std::wstring_view v
 }
 
 std::string SetProperty(std::string_view text, const std::wstring& level, const std::wstring& name,
-                        std::wstring_view value)
+                        std::wstring_view value, bool cdata)
 {
     const bool valid = !name.empty() && (std::iswalpha(name.front()) || name.front() == L'_') &&
                        std::ranges::all_of(name, [](wchar_t c) { return std::iswalnum(c) || c == L'_' || c == L'-'; });
@@ -523,8 +560,7 @@ std::string SetProperty(std::string_view text, const std::wstring& level, const 
     const xml::Node* last = nullptr;
     const xml::Node* present = nullptr;
     for (const xml::Node& group : root.children) {
-        if (group.name != L"PropertyGroup" ||
-            (group.Attribute(L"Condition") != level && (level.empty() || SettingsOf(group) != level))) {
+        if (!HoldsLevel(group, level)) {
             continue;
         }
         last = &group;
@@ -534,10 +570,12 @@ std::string SetProperty(std::string_view text, const std::wstring& level, const 
             }
         }
     }
+    xml::NewElement property{name, {}, std::wstring(Trimmed(value)), {}, cdata};
     if (present) {
-        return SetValue(text, present->extent.begin, value);
+        return cdata && present->text.empty() && present->children.empty() && !property.text.empty()
+                   ? ApplyChecked(text, {xml::Replace(text, *present, property)})
+                   : SetValue(text, present->extent.begin, value);
     }
-    xml::NewElement property{name, {}, std::wstring(Trimmed(value))};
     if (last) {
         return ApplyChecked(text, {xml::Append(text, *last, property)});
     }
@@ -549,6 +587,19 @@ std::string SetProperty(std::string_view text, const std::wstring& level, const 
     return ApplyChecked(text, MakeLevel(text, root, level, std::move(property)));
 }
 
+std::string RemoveProperty(std::string_view text, const std::wstring& level, const std::wstring& name)
+{
+    std::vector<size_t> positions;
+    for (const xml::Node& group : ParseForEditing(text).children) {
+        for (const xml::Node& node : group.children) {
+            if (HoldsLevel(group, level) && EqualNoCase(node.name, name)) {
+                positions.push_back(node.extent.begin);
+            }
+        }
+    }
+    return RemoveElements(text, positions);
+}
+
 std::string RemoveElements(std::string_view text, const std::vector<size_t>& positions)
 {
     const xml::Node root = ParseForEditing(text);
@@ -557,6 +608,98 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
         changes.push_back(xml::Remove(text, NodeAt(root, position)));
     }
     return ApplyChecked(text, std::move(changes));
+}
+
+std::string UpdateBuildEvents(const fs::path& project, std::string_view before, std::string_view after,
+                              const UnsavedText& unsaved)
+{
+    using Events = std::vector<options::Event>;
+    const auto eventsOf = [](const ProjectLevels& levels, const std::wstring& configuration, const std::wstring& platform) {
+        Events events;
+        for (const wchar_t* event : options::kEvents) {
+            events.push_back(options::EventOf(levels, configuration, platform, event));
+        }
+        return events;
+    };
+    struct Target {
+        std::wstring configuration;
+        ProjectLevels::Platform platform;
+        Events before;
+        Events after;
+    };
+    const ProjectLevels old     = ReadLevels(project, before, unsaved);
+    const ProjectLevels present = ReadLevels(project, after, unsaved);
+    std::vector<Target> targets;
+    for (const ProjectLevels::Configuration& configuration : present.configurations) {
+        if (configuration.parent.empty()) { // "Base" cannot be built
+            continue;
+        }
+        for (const ProjectLevels::Platform& platform : present.platforms) {
+            targets.push_back({configuration.name, platform, eventsOf(old, configuration.key, platform.name),
+                               eventsOf(present, configuration.key, platform.name)});
+        }
+    }
+    if (std::ranges::all_of(targets, [](const Target& target) { return target.before == target.after; })) {
+        return std::string(after);
+    }
+
+    const xml::Node root = ParseForEditing(after);
+    std::vector<const xml::Node*> groups;
+    for (const xml::Node& group : root.children) {
+        if (!EventsOf(group).first.empty()) {
+            groups.push_back(&group);
+        }
+    }
+    std::vector<xml::Change> changes;
+    const bool any = std::ranges::any_of(targets, [](const Target& target) {
+        return std::ranges::any_of(target.after, [](const options::Event& event) { return !event.commands.empty(); });
+    });
+    if (!any) { // C++Builder has these groups only if there is a command
+        for (const xml::Node* group : groups) {
+            const auto isEvent = [](const xml::Node& node) { return options::IsEventProperty(node.name); };
+            if (std::ranges::all_of(group->children, isEvent)) {
+                changes.push_back(xml::Remove(after, *group));
+                continue;
+            }
+            for (const xml::Node& node : group->children) {
+                if (isEvent(node)) {
+                    changes.push_back(xml::Remove(after, node));
+                }
+            }
+        }
+        return ApplyChecked(after, std::move(changes));
+    }
+
+    for (const Target& target : targets) {
+        const auto group = std::ranges::find_if(groups, [&target](const xml::Node* other) {
+            const auto [configuration, platform] = EventsOf(*other);
+            return EqualNoCase(configuration, target.configuration) && EqualNoCase(platform, target.platform.name);
+        });
+        if (group == groups.end()) {
+            if (!groups.empty() && !target.platform.enabled) {
+                continue; // the project has them only for some platforms
+            }
+            xml::NewElement added{L"PropertyGroup",
+                                  {{L"Condition", L"'$(Config)'=='" + target.configuration + L"' And '$(Platform)'=='" +
+                                                      target.platform.name + L"'"}}};
+            for (size_t i = 0; i < options::kEvents.size(); ++i) {
+                std::ranges::move(EventElements(options::kEvents[i], target.after[i]), std::back_inserter(added.children));
+            }
+            changes.push_back(groups.empty() ? xml::Append(after, root, added)
+                                             : xml::InsertAfter(after, *groups.back(), added));
+            continue;
+        }
+        for (size_t i = 0; i < options::kEvents.size(); ++i) {
+            if (target.before[i] == target.after[i]) {
+                continue;
+            }
+            for (const xml::NewElement& element : EventElements(options::kEvents[i], target.after[i])) {
+                const xml::Node* node = (*group)->Child(element.name);
+                changes.push_back(node ? xml::SetText(after, *node, element.text) : xml::Append(after, **group, element));
+            }
+        }
+    }
+    return ApplyChecked(after, std::move(changes));
 }
 
 std::string AddFiles(std::string_view text, const fs::path& project, const std::vector<fs::path>& files,

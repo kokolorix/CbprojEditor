@@ -713,6 +713,45 @@ std::vector<Property> EvaluateProject(const Project& project, std::string_view t
     return properties;
 }
 
+ProjectLevels ReadLevels(const fs::path& project, std::string_view text, const UnsavedText& unsaved)
+{
+    const xml::Node root = ParseMsBuildFile(text);
+    ProjectLevels levels;
+    Settings settings;
+    for (const xml::Node& group : root.children) {
+        ReadSettings(group, project.parent_path(), unsaved, levels.general, settings);
+        if (group.name == L"ItemGroup") {
+            for (const xml::Node& node : group.children) {
+                if (node.name == L"BuildConfiguration") {
+                    ConfigurationItem item = ReadConfiguration(node);
+                    levels.configurations.push_back({std::move(item.name), std::move(item.key), std::move(item.parent)});
+                }
+            }
+        }
+    }
+    levels.own = std::move(settings.properties);
+    for (const auto& [key, sets] : settings.optionSets) {
+        for (const OptionSet& set : sets) {
+            for (const PropertySection& options : set.options) {
+                if (options.title.empty()) { // the others have a condition, as in Evaluate()
+                    std::ranges::copy(options.properties, std::back_inserter(levels.optionSets[key]));
+                }
+            }
+        }
+    }
+    const xml::Node* extensions = root.Child(L"ProjectExtensions");
+    const xml::Node* borland = extensions ? extensions->Child(L"BorlandProject") : nullptr;
+    if (const xml::Node* platforms = borland ? borland->Child(L"Platforms") : nullptr) {
+        for (const xml::Node& platform : platforms->children) {
+            levels.platforms.push_back({std::wstring(platform.Attribute(L"value")), EqualNoCase(platform.text, L"True")});
+        }
+    }
+    if (levels.platforms.empty()) { // a project from before there were platforms
+        levels.platforms.push_back({L"Win32", true});
+    }
+    return levels;
+}
+
 fs::path TargetPath(const Project& project, const std::vector<Property>& evaluated)
 {
     const auto value = [&evaluated](const wchar_t* name) {

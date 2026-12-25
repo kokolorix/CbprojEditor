@@ -5,6 +5,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -133,6 +134,25 @@ Project LoadProject(const std::filesystem::path& file, std::string_view text, co
 /// What the project sets for its active configuration and platform, with its option sets and without macros.
 /// The text is that of the .cbproj. Throws xml::Error.
 std::vector<Property> EvaluateProject(const Project& project, std::string_view text, const UnsavedText& unsaved = {});
+/// What a project and its option sets set on each level, see PropertySection::level.
+struct ProjectLevels {
+    struct Configuration {
+        std::wstring name;
+        std::wstring key;
+        std::wstring parent; ///< The key of the one it derives from; empty for "Base".
+    };
+    struct Platform {
+        std::wstring name; ///< MSBuild name, such as "Win64x".
+        bool enabled = false;
+    };
+    std::vector<Configuration> configurations;
+    std::vector<Platform> platforms;                          ///< Win32 if the project names none.
+    std::vector<Property> general;                            ///< For the project itself.
+    std::map<std::wstring, std::vector<Property>> own;        ///< By level. The last one of a name wins.
+    std::map<std::wstring, std::vector<Property>> optionSets; ///< Likewise, set before the project's own ones.
+};
+/// Throws xml::Error.
+ProjectLevels ReadLevels(const std::filesystem::path& project, std::string_view text, const UnsavedText& unsaved = {});
 /// The file that the project builds, by the rules of CodeGear.Cpp.Targets; empty if its folder is unknown.
 std::filesystem::path TargetPath(const Project& project, const std::vector<Property>& evaluated);
 /// Never throws; the error is in the project.
