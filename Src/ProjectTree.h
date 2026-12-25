@@ -75,6 +75,13 @@ public:
     std::filesystem::path SelectedDirectory() const;
     /// Selects a file or a virtual folder in the project of the selected node, if the tree shows it.
     void SelectFile(const std::filesystem::path& file);
+    /// Selects the node of a file in any project; it can also be a project, the group or an option set. The
+    /// first choice is the given project, then the one of the selected node, then the active one.
+    ///
+    /// @param project  Empty if it does not matter.
+    /// @param file     Empty for the node of the project.
+    /// @return False if the tree does not show it, such as with a filter.
+    bool Select(const std::filesystem::path& project, const std::filesystem::path& file);
     void SelectFolder(const std::wstring& id);
     /// Whether the selected node is a project itself.
     bool ProjectNodeSelected() const;

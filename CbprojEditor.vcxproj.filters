@@ -165,6 +165,9 @@
     <ClCompile Include="Src\CloneDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\CommandLine.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ComponentIcon.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -388,10 +391,16 @@
     <ClInclude Include="Src\PaletteView.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\Places.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\ProjectUses.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CloneDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\CommandLine.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ComponentIcon.h">

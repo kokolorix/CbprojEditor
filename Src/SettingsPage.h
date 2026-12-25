@@ -21,6 +21,8 @@ public:
 
     /// Opens the page, or brings it to the front.
     void Show(HWND owner);
+    /// If it is open.
+    void Close();
     /// Follows the owner after it was moved, resized or got another DPI.
     void Place();
     /// Shows the menu's state and the colors of the theme again.
