@@ -1,6 +1,7 @@
 #include "DfmEdit.h"
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 #include "Project.h"
@@ -130,6 +131,75 @@ std::string SetProperty(const std::string& text, const Owner& owner, std::wstrin
     return text.substr(0, at) + lineEnd + indent + ToUtf8(name) + " = " + value(indent, lineEnd) + text.substr(at);
 }
 
+namespace {
+
+/// With the lines if nothing else is on them.
+Span WithLines(std::string_view text, Span span)
+{
+    const size_t line = span.begin == 0 ? 0 : text.find_last_not_of(" \t", span.begin - 1) + 1;
+    const size_t rest = std::min(text.find_first_not_of(" \t", span.end), text.size());
+    if ((line == 0 || text[line - 1] == '\n') && (rest == text.size() || text[rest] == '\r' || text[rest] == '\n')) {
+        span = {line, rest};
+        span.end += span.end < text.size() && text[span.end] == '\r';
+        span.end += span.end < text.size() && text[span.end] == '\n';
+    }
+    return span;
+}
+
+/// Collects the places of the properties that name a method. Returns whether nothing is left of the owner.
+bool FindMethods(const Owner& owner, const std::vector<std::wstring>& methods, std::vector<Span>& spans)
+{
+    size_t gone = 0;
+    for (const Property& property : owner.properties) {
+        const Value& value = property.value;
+        if (value.kind == Value::Kind::Name &&
+            std::ranges::any_of(methods, [&value](const std::wstring& method) { return EqualNoCase(value.text, method); })) {
+            spans.push_back({property.nameSpan.begin, value.span.end});
+            ++gone;
+        }
+        for (const Item& item : value.items) {
+            FindMethods(item, methods, spans);
+        }
+    }
+    return gone == owner.properties.size();
+}
+
+/// Likewise with the components in it. Returns whether something was found and nothing is left.
+bool FindMethodsBelow(const Object& object, const std::vector<std::wstring>& methods, std::vector<Span>& spans)
+{
+    const size_t before = spans.size();
+    bool empty = FindMethods(object, methods, spans);
+    for (const auto& child : object.children) {
+        const size_t first = spans.size();
+        if (FindMethodsBelow(*child, methods, spans) && child->kind == Object::Kind::Inherited && !child->index) {
+            spans.resize(first);
+            spans.push_back(child->span);
+        } else {
+            empty = false;
+        }
+    }
+    return empty && spans.size() > before;
+}
+
+} // namespace
+
+std::string RemoveMethods(const std::string& text, const Object& root, const std::vector<std::string>& methods)
+{
+    std::vector<std::wstring> names;
+    for (const std::string& method : methods) {
+        names.push_back(FromUtf8(method));
+    }
+    std::vector<Span> spans;
+    FindMethodsBelow(root, names, spans);
+    std::ranges::sort(spans, std::greater(), &Span::begin);
+    std::string result = text;
+    for (const Span& span : spans) {
+        const Span lines = WithLines(text, span);
+        result.erase(lines.begin, lines.end - lines.begin);
+    }
+    return result;
+}
+
 std::string RemoveProperty(const std::string& text, const Owner& owner, std::wstring_view name)
 {
     std::string result = text;
@@ -137,17 +207,8 @@ std::string RemoveProperty(const std::string& text, const Owner& owner, std::wst
         if (!Below(property->name, name)) {
             continue;
         }
-        size_t begin = property->nameSpan.begin;
-        size_t end   = property->value.span.end;
-        const size_t line = begin == 0 ? 0 : text.find_last_not_of(" \t", begin - 1) + 1;
-        const size_t rest = std::min(text.find_first_not_of(" \t", end), text.size());
-        if ((line == 0 || text[line - 1] == '\n') && (rest == text.size() || text[rest] == '\r' || text[rest] == '\n')) {
-            begin = line;
-            end   = rest;
-            end += end < text.size() && text[end] == '\r';
-            end += end < text.size() && text[end] == '\n';
-        }
-        result.erase(begin, end - begin);
+        const Span lines = WithLines(text, {property->nameSpan.begin, property->value.span.end});
+        result.erase(lines.begin, lines.end - lines.begin);
     }
     return result;
 }

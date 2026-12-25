@@ -195,6 +195,9 @@
     <ClCompile Include="Src\TreeText.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\EmptyHandlers.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\UnitCode.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -392,6 +395,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TreeText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\EmptyHandlers.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\UnitCode.h">

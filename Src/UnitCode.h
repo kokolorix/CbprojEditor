@@ -46,6 +46,22 @@ std::optional<size_t> FindBody(std::string_view source, std::string_view classNa
 /// Where a published method is declared.
 std::optional<size_t> FindDeclaration(std::string_view header, std::string_view className, std::string_view method);
 
+/// A published method without content.
+struct EmptyMethod {
+    std::string name;
+    std::string result;
+    std::string parameters; ///< As in the header, without the brackets.
+};
+
+/// The published methods of the class that have nothing but white space in their body and that the unit itself
+/// does not use. A comment that belongs to the method or a directive in it counts as content. One that is
+/// overloaded, virtual, under a condition (#if) or otherwise not as C++Builder writes it is left out.
+std::vector<EmptyMethod> FindEmptyMethods(std::string_view header, std::string_view source, std::string_view className);
+/// Removes the declaration of such a method.
+std::string RemoveDeclaration(const std::string& header, std::string_view className, std::string_view method);
+/// Removes such a method, with the separating line behind it.
+std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method);
+
 /// A place in a text.
 struct Use {
     size_t line = 0; ///< From 0.
@@ -70,6 +86,8 @@ std::string Rename(const std::string& text, std::string_view className, std::str
 
 /// Whether a text has a word in its code.
 bool HasWord(std::string_view text, std::string_view word);
+/// Whether it has the word anywhere but in a comment.
+bool HasWordOutsideComments(std::string_view text, std::string_view word);
 /// The lines that have a word in their code.
 std::vector<Use> FindWord(std::string_view text, std::string_view word);
 

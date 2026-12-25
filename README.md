@@ -196,6 +196,17 @@ forms above are looked up through the headers of the project.
   click on a component, for its most usual event. A name that is typed in creates
   a method too. For the method of a form above, CbprojEditor asks whether to
   create an own one that calls it.
+- **Empty event handlers:** as in C++Builder, saving a unit removes the published event
+  handlers without content from the form, the header and the source, also those that
+  were empty before. Only white space is no content: a comment, a directive or a
+  single `;` keeps the method. This is one step to undo, and the status bar
+  names the methods. Unlike in C++Builder, a method stays that is still used in the
+  open projects: in the code, by a form that is derived from this one or
+  contains it, or by name in a string. So does one with a comment above it or on
+  its lines, and everything in a unit that is not understood for certain, that has
+  a read-only file or that belongs to no open project. An empty method that takes the
+  place of the one of a form above goes too, so that the one above applies
+  again.
 
 A ribbon and the toolbars and menu bars of an action manager show what the manager
 stores for them in `ActionBars`: tabs, groups, large and small buttons with their
@@ -219,7 +230,7 @@ value that equals the default is removed. The declaration in the header, the
 one step to undo. Only whole identifiers are renamed, not those in strings and
 comments. Other files stay as they are; CbprojEditor lists the places in them that
 use a component before it renames or deletes it. Event handlers stay in the
-code. A header that is not understood for certain is not changed, with the
+code, unless they are empty. A header that is not understood for certain is not changed, with the
 reason.
 
 Components of a form above or of a frame can only be deleted or renamed there, and

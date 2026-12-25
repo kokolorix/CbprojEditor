@@ -43,5 +43,7 @@ struct Signature {
 
 /// nullptr if the type of the event is unknown.
 const Signature* FindSignature(std::wstring_view eventType);
+/// Those of all types of events.
+std::vector<const Signature*> Signatures();
 
 } // namespace vcl

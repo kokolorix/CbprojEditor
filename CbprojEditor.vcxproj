@@ -135,6 +135,7 @@
     <ClCompile Include="Src\DfmEdit.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
     <ClCompile Include="Src\EditedFiles.cpp" />
+    <ClCompile Include="Src\EmptyHandlers.cpp" />
     <ClCompile Include="Src\ExplorerScan.cpp" />
     <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
@@ -197,6 +198,7 @@
     <ClInclude Include="Src\DfmEdit.h" />
     <ClInclude Include="Src\DfmLexer.h" />
     <ClInclude Include="Src\EditedFiles.h" />
+    <ClInclude Include="Src\EmptyHandlers.h" />
     <ClInclude Include="Src\ExplorerScan.h" />
     <ClInclude Include="Src\ExplorerView.h" />
     <ClInclude Include="Src\FileView.h" />

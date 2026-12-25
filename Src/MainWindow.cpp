@@ -14,6 +14,7 @@
 
 #include "AboutDialog.h"
 #include "CloneDialog.h"
+#include "EmptyHandlers.h"
 #include "FolderDialog.h"
 #include "NewFileDialog.h"
 #include "ProjectEdit.h"
@@ -228,6 +229,12 @@ std::vector<std::filesystem::path> AskForFiles(HWND owner, const wchar_t* title,
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
 {
     return EqualNoCase(a.native(), b.native());
+}
+
+/// Such as a source and its header.
+bool SameUnit(const std::filesystem::path& a, const std::filesystem::path& b)
+{
+    return SamePath(std::filesystem::path(a).replace_extension(), std::filesystem::path(b).replace_extension());
 }
 
 /// For a text in a menu, where a single ampersand would underline the next character.
@@ -1626,8 +1633,8 @@ bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string
     return true;
 }
 
-std::vector<code::FileUses> MainWindow::OnFindUses(const std::filesystem::path& form, const std::string& className,
-                                                  const std::string& variable, const std::vector<std::string>& members)
+/// The sources, headers and forms of all projects, each one once.
+std::vector<std::filesystem::path> MainWindow::ProjectFiles() const
 {
     const auto less = [](const std::filesystem::path& a, const std::filesystem::path& b) {
         return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
@@ -1641,10 +1648,15 @@ std::vector<code::FileUses> MainWindow::OnFindUses(const std::filesystem::path& 
             }
         }
     }
-    for (const wchar_t* extension : {L".dfm", L".h", L".cpp"}) {
-        files.erase(std::filesystem::path(form).replace_extension(extension));
-    }
-    return code::FindInFiles({files.begin(), files.end()},
+    return {files.begin(), files.end()};
+}
+
+std::vector<code::FileUses> MainWindow::OnFindUses(const std::filesystem::path& form, const std::string& className,
+                                                  const std::string& variable, const std::vector<std::string>& members)
+{
+    std::vector<std::filesystem::path> files = ProjectFiles();
+    std::erase_if(files, [&form](const std::filesystem::path& file) { return SameUnit(file, form); });
+    return code::FindInFiles(files,
                              [this](const std::filesystem::path& file, std::string& bytes) { return OnReadForm(file, bytes); },
                              className, variable, members);
 }
@@ -2199,9 +2211,72 @@ void MainWindow::UndoRedo(bool undo)
     }
 }
 
+/// Removes the empty event handlers from the units that are to be saved, as C++Builder does it, each unit in one step
+/// to undo. A unit that is not understood for certain, or whose files cannot all be saved, stays as it is.
+std::vector<MainWindow::Emptied> MainWindow::RemoveEmptyHandlers()
+{
+    std::vector<std::filesystem::path> units;
+    for (const std::filesystem::path& file : edited_.Modified()) {
+        const std::wstring extension = file.extension().wstring();
+        if ((EqualNoCase(extension, L".cpp") || EqualNoCase(extension, L".h") || EqualNoCase(extension, L".dfm")) &&
+            std::ranges::none_of(units, [&file](const auto& unit) { return SameUnit(unit, file); })) {
+            units.push_back(file);
+        }
+    }
+    std::vector<Emptied> result;
+    if (units.empty()) {
+        return result;
+    }
+    const std::vector<std::filesystem::path> all = ProjectFiles();
+    for (const std::filesystem::path& unit : units) {
+        std::vector<std::filesystem::path> files;
+        for (const wchar_t* extension : {L".dfm", L".h", L".cpp"}) {
+            files.push_back(std::filesystem::path(unit).replace_extension(extension));
+        }
+        std::error_code error;
+        const bool writable = std::ranges::all_of(files, [&](const std::filesystem::path& file) {
+            const DWORD attributes = GetFileAttributesW(file.c_str());
+            return attributes == INVALID_FILE_ATTRIBUTES ? edited_.Modified(file)
+                                                         : !(attributes & FILE_ATTRIBUTE_READONLY) &&
+                                                               !(edited_.Modified(file) && edited_.ChangedOutside(file));
+        });
+        // What uses its methods can only be told for the unit of an open project.
+        std::vector<std::filesystem::path> others = all;
+        if (!writable || std::erase_if(others, [&unit](const auto& file) { return SameUnit(file, unit); }) == 0) {
+            continue;
+        }
+        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        try {
+            const handlers::Unit before{edited_.Open(files[0]), edited_.Open(files[1]), edited_.Open(files[2])};
+            handlers::Unit after = before;
+            std::vector<std::string> methods = handlers::RemoveEmpty(
+                after, [&](const std::string& className, const std::string& variable, const std::vector<std::string>& names) {
+                    return code::FindUsedMethods(
+                        others, [this](const std::filesystem::path& file, std::string& bytes) { return OnReadForm(file, bytes); },
+                        className, variable, names);
+                });
+            if (!methods.empty()) {
+                std::vector<EditedFiles::Edit> edits;
+                if (after.form != before.form) { // a method may be there without an event
+                    edits.push_back({files[0], before.form, std::move(after.form)});
+                }
+                edits.push_back({files[1], before.header, std::move(after.header)});
+                edits.push_back({files[2], before.source, std::move(after.source)});
+                edited_.Change(std::move(edits));
+                result.push_back({std::move(files), std::move(methods)});
+            }
+        } catch (const xml::Error&) { // saved as it is
+        }
+        SetCursor(previous);
+    }
+    return result;
+}
+
 /// Writes all changed files. Returns false if one of them could not be saved.
 bool MainWindow::Save()
 {
+    const std::vector<Emptied> emptied = RemoveEmptyHandlers();
+    std::vector<std::filesystem::path> failed;
     bool saved = true;
     std::wstring names;
     for (const std::filesystem::path& file : edited_.Modified()) {
@@ -2217,16 +2292,43 @@ bool MainWindow::Save()
             MessageBoxW(hwnd_, (L"Cannot save " + file.wstring() + L"\n\n" + error).c_str(), kTitle,
                         MB_OK | MB_ICONERROR);
             saved = false;
+            failed.push_back(file);
             continue;
         }
         names += (names.empty() ? L"" : L", ") + file.filename().wstring();
+    }
+    std::vector<std::string> methods;
+    for (const Emptied& unit : emptied) {
+        const auto among = [&failed](const std::filesystem::path& file) {
+            return std::ranges::any_of(failed, [&file](const auto& other) { return SamePath(other, file); });
+        };
+        if (std::ranges::none_of(unit.files, among)) {
+            methods.insert(methods.end(), unit.methods.begin(), unit.methods.end());
+            continue;
+        }
+        // Without one of its files the others would not fit any more, so they get their methods back.
+        edited_.Undo(unit.files.back());
+        for (const std::filesystem::path& file : unit.files) {
+            if (edited_.Modified(file) && !among(file)) {
+                edited_.Save(file);
+            }
+        }
     }
     MarkModified();
     if (tree_.Filtered()) {
         SearchContents(); // which reads the files
     }
     UpdateState();
-    SetStatus(names.empty() ? summary_ : L"Saved " + names);
+    std::wstring status = names.empty() ? summary_ : L"Saved " + names;
+    constexpr size_t kMaxMethods = 4;
+    for (size_t i = 0; i < std::min(methods.size(), kMaxMethods); ++i) {
+        status += (i > 0 ? L", " : methods.size() == 1 ? L". Removed the empty event handler " : L". Removed empty event handlers: ") +
+                  FromUtf8(methods[i]);
+    }
+    if (methods.size() > kMaxMethods) {
+        status += std::format(L" and {} more", methods.size() - kMaxMethods);
+    }
+    SetStatus(status);
     return saved;
 }
 

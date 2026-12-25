@@ -427,6 +427,115 @@ Gap StartOfPublished(std::string_view text, std::string_view masked, const Class
     Refuse(L"The section __published is only there under a condition (#if).");
 }
 
+// --- Empty methods ---
+
+bool IsBlank(std::string_view text)
+{
+    return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+}
+
+/// The line without the white space around it.
+std::string_view TrimmedLine(std::string_view text, size_t start)
+{
+    std::string_view line = text.substr(start, NextLine(text, start) - start);
+    const size_t begin = line.find_first_not_of(" \t\r\n");
+    return begin == std::string_view::npos ? std::string_view()
+                                           : line.substr(begin, line.find_last_not_of(" \t\r\n") + 1 - begin);
+}
+
+/// A line such as kSeparator, of any length, or two of them that got into one line.
+bool IsSeparator(std::string_view line)
+{
+    return line.starts_with("//--") && line.find_first_not_of("/-") == std::string_view::npos;
+}
+
+/// Whether the line above says something about what begins at the start of a line.
+bool HasNoteAbove(std::string_view text, size_t start)
+{
+    if (start == 0) {
+        return false;
+    }
+    const std::string_view line = TrimmedLine(text, LineStart(text, start - 1));
+    return (line.starts_with("//") && !IsSeparator(line)) || line.starts_with("/*") || line.ends_with("*/") ||
+           (line.starts_with("#") && line.find("pragma") != std::string_view::npos);
+}
+
+/// Whether nothing else is on the lines of a part of the text, not even a comment, and none is above it.
+bool StandsAlone(std::string_view text, size_t begin, size_t end)
+{
+    const size_t start = LineStart(text, begin);
+    return IsBlank(text.substr(start, begin - start)) && IsBlank(text.substr(end, NextLine(text, end) - end)) &&
+           !HasNoteAbove(text, start);
+}
+
+/// A piece of a text with whole lines.
+struct Lines {
+    size_t begin = 0;
+    size_t end = 0;
+};
+
+/// "void __fastcall Name(...);" on lines of its own and nothing else with this name.
+const Member* FindPlainMethod(std::string_view header, std::string_view masked, const Class& type,
+                              const std::vector<Directive>& directives, std::string_view name)
+{
+    const std::vector<Token> all = cpp::Tokens(masked);
+    if (std::ranges::count(all, name, &Token::text) != 1) {
+        return nullptr;
+    }
+    const auto member = std::ranges::find_if(type.members, [name](const Member& m) {
+        return m.kind == Member::Kind::Method && FindName(m, name);
+    });
+    if (member == type.members.end() || !member->published || !StandsAlone(header, member->begin, member->end)) {
+        return nullptr;
+    }
+    const std::vector<size_t> conditions = ConditionsAt(directives, type.begin);
+    if (ConditionsAt(directives, member->begin) != conditions || ConditionsAt(directives, member->end) != conditions) {
+        return nullptr;
+    }
+    const std::vector<Token> tokens = cpp::Tokens(masked.substr(member->begin, member->end - member->begin));
+    const bool plain = tokens.size() > 5 && IsName(tokens[0].text) && tokens[1].text == "__fastcall" && tokens[2].text == name &&
+                       tokens[3].text == "(" && Closing(tokens, 3) == tokens.size() - 2 && tokens.back().text == ";";
+    return plain ? &*member : nullptr;
+}
+
+/// The lines of "void __fastcall TClass::Name(...) { }", if that is all of the method.
+std::optional<Lines> FindEmptyBody(std::string_view source, std::string_view masked, const std::vector<Token>& tokens,
+                                   const std::vector<Directive>& directives, std::string_view className, std::string_view name)
+{
+    size_t at = tokens.size();
+    int depth = 0;
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const std::string_view token = tokens[i].text;
+        depth += token == "{" ? 1 : token == "}" ? -1 : 0;
+        if (token == name) {
+            if (at != tokens.size() || depth != 0) {
+                return std::nullopt; // used somewhere, or inside of a namespace
+            }
+            at = i;
+        }
+    }
+    if (at == tokens.size() || at < 4 || at + 1 >= tokens.size() || tokens[at - 1].text != "::" || tokens[at - 2].text != className ||
+        tokens[at - 3].text != "__fastcall" || !IsName(tokens[at - 4].text) || tokens[at + 1].text != "(") {
+        return std::nullopt;
+    }
+    if (at > 4 && tokens[at - 5].text != "}" && tokens[at - 5].text != ";" && tokens[at - 5].text != ")") { // the last one of a macro
+        return std::nullopt;
+    }
+    const size_t close = Closing(tokens, at + 1);
+    if (close + 2 >= tokens.size() || tokens[close + 1].text != "{" || tokens[close + 2].text != "}") {
+        return std::nullopt;
+    }
+    const size_t begin = tokens[at - 4].at;
+    const size_t end   = tokens[close + 2].End();
+    const auto text = [source](size_t from, size_t to) { return source.substr(from, to - from); };
+    if (text(begin, tokens[at].at) != masked.substr(begin, tokens[at].at - begin) ||
+        !IsBlank(text(tokens[close].End(), tokens[close + 1].at)) || !IsBlank(text(tokens[close + 1].End(), tokens[close + 2].at)) ||
+        !StandsAlone(source, begin, end) || !ConditionsAt(directives, begin).empty() || !ConditionsAt(directives, end).empty()) {
+        return std::nullopt;
+    }
+    return Lines{LineStart(source, begin), NextLine(source, end)};
+}
+
 // --- Uses ---
 
 std::string LineText(std::string_view text, size_t at)
@@ -783,6 +892,87 @@ std::optional<size_t> FindBody(std::string_view source, std::string_view classNa
     return std::nullopt;
 }
 
+std::vector<EmptyMethod> FindEmptyMethods(std::string_view header, std::string_view source, std::string_view className)
+{
+    CheckEncoding(header);
+    CheckEncoding(source);
+    const std::string maskedHeader = cpp::Masked(header);
+    const std::string maskedSource = cpp::Masked(source);
+    const Class type = ReadClass(maskedHeader, className);
+    const std::vector<Directive> headerDirectives = Directives(header);
+    const std::vector<Directive> sourceDirectives = Directives(source);
+    const std::vector<Token> tokens = cpp::Tokens(maskedSource);
+    int depth = 0;
+    for (const Token& token : tokens) {
+        depth += token.text == "{" ? 1 : token.text == "}" ? -1 : 0;
+        if (depth < 0) {
+            break;
+        }
+    }
+    if (depth != 0 || !ConditionsAt(sourceDirectives, source.size()).empty()) {
+        Refuse(L"The braces or the conditions (#if) in the source do not fit together.");
+    }
+    // Everything but code and comments: a macro may use a method, and a string may name it.
+    std::string others;
+    for (const std::string_view text : {header, source}) {
+        cpp::ForEachPart(text, [&others](cpp::Part part, std::string_view piece) {
+            if (part == cpp::Part::String || part == cpp::Part::Directive) {
+                (others += piece) += '\n';
+            }
+        });
+    }
+    std::vector<EmptyMethod> methods;
+    for (const Member& member : type.members) {
+        if (member.kind != Member::Kind::Method || !member.published) {
+            continue;
+        }
+        const std::string_view name = member.names.front().name;
+        if (!FindEmptyBody(source, maskedSource, tokens, sourceDirectives, className, name) ||
+            !FindPlainMethod(header, maskedHeader, type, headerDirectives, name) || HasWord(others, name)) {
+            continue;
+        }
+        const std::string_view text = std::string_view(maskedHeader).substr(member.begin, member.end - member.begin);
+        const size_t open = text.find('(');
+        methods.push_back({std::string(name), std::string(cpp::Tokens(text).front().text),
+                           std::string(text.substr(open + 1, text.rfind(')') - open - 1))});
+    }
+    return methods;
+}
+
+std::string RemoveDeclaration(const std::string& header, std::string_view className, std::string_view method)
+{
+    const std::string masked = cpp::Masked(header);
+    const Class type = ReadClass(masked, className);
+    const Member* const member = FindPlainMethod(header, masked, type, Directives(header), method);
+    if (!member) {
+        Refuse(L"The declaration of \"" + FromUtf8(method) + L"\" is not understood.");
+    }
+    const size_t begin = LineStart(header, member->begin);
+    return header.substr(0, begin) + header.substr(NextLine(header, member->end));
+}
+
+std::string RemoveBody(const std::string& source, std::string_view className, std::string_view method)
+{
+    const std::string masked = cpp::Masked(source);
+    const std::optional<Lines> body =
+        FindEmptyBody(source, masked, cpp::Tokens(masked), Directives(source), className, method);
+    if (!body) {
+        Refuse(L"The method \"" + FromUtf8(method) + L"\" is not empty.");
+    }
+    size_t end = body->end;
+    while (end < source.size() && TrimmedLine(source, end).empty()) {
+        end = NextLine(source, end);
+    }
+    const std::string_view above =
+        body->begin == 0 ? std::string_view() : TrimmedLine(source, LineStart(source, body->begin - 1));
+    if (IsSeparator(above) && end < source.size() && IsSeparator(TrimmedLine(source, end))) {
+        end = NextLine(source, end);
+    } else if (!above.empty() || end == source.size()) { // otherwise one of two gaps goes
+        end = body->end;
+    }
+    return source.substr(0, body->begin) + source.substr(end);
+}
+
 std::optional<size_t> FindDeclaration(std::string_view header, std::string_view className, std::string_view method)
 {
     const std::string masked = cpp::Masked(header);
@@ -967,6 +1157,17 @@ bool HasWord(std::string_view text, std::string_view word)
         }
     }
     return false;
+}
+
+bool HasWordOutsideComments(std::string_view text, std::string_view word)
+{
+    bool found = false;
+    if (HasWord(text, word)) {
+        cpp::ForEachPart(text, [&](cpp::Part part, std::string_view piece) {
+            found = found || (part != cpp::Part::Comment && HasWord(piece, word));
+        });
+    }
+    return found;
 }
 
 std::vector<Use> FindWord(std::string_view text, std::string_view word)
