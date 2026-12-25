@@ -145,8 +145,8 @@ Visits Read(const std::filesystem::path& file)
     return visits;
 }
 
-/// A history that cannot be written is no reason to disturb the user.
-void Write(const std::filesystem::path& file, const Visits& visits)
+/// Returns false if that fails, which is no reason to disturb the user.
+bool Write(const std::filesystem::path& file, const Visits& visits)
 {
     std::string bytes;
     for (const Visited& visit : visits) {
@@ -154,7 +154,7 @@ void Write(const std::filesystem::path& file, const Visits& visits)
     }
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
-    WriteFileBytes(file, bytes);
+    return WriteFileBytes(file, bytes).empty();
 }
 
 /// Puts new visits at the top, in place of those that are the same.
@@ -208,7 +208,14 @@ bool NavigationHistory::Visit(const Place& place)
             --at_;
         }
     }
-    Arrive(place);
+    Place there = place;
+    if (const Place& present = trail_[at_]; same && place.filesystem && !present.filesystem) {
+        // The tab "Filesystem" shows the file as well, but the way back leads to the projects.
+        there.group      = present.group;
+        there.project    = present.project;
+        there.filesystem = false;
+    }
+    Arrive(there);
     return !same;
 }
 
@@ -262,9 +269,9 @@ void NavigationHistory::Remove(const std::vector<Visited>& visits)
     std::erase_if(all, [&visits](const Visited& present) {
         return std::ranges::any_of(visits, [&present](const Visited& visit) { return SameEntry(present, visit); });
     });
-    Write(LastFile(), Merge(Read(LastFile()), InGroups(unsaved_), kMaxGroups, SameGroup));
-    Write(ListFile(), all);
-    unsaved_.clear();
+    if (Write(LastFile(), Merge(Read(LastFile()), InGroups(unsaved_), kMaxGroups, SameGroup)) && Write(ListFile(), all)) {
+        unsaved_.clear();
+    }
 }
 
 void NavigationHistory::Clear()
@@ -288,8 +295,9 @@ void NavigationHistory::Save()
 {
     if (!unsaved_.empty()) {
         const Lock lock;
-        Write(LastFile(), Merge(Read(LastFile()), InGroups(unsaved_), kMaxGroups, SameGroup));
-        Write(ListFile(), List());
-        unsaved_.clear();
+        if (Write(LastFile(), Merge(Read(LastFile()), InGroups(unsaved_), kMaxGroups, SameGroup)) &&
+            Write(ListFile(), List())) {
+            unsaved_.clear(); // otherwise the next time
+        }
     }
 }

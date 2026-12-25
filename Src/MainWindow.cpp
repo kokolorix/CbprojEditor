@@ -1403,6 +1403,7 @@ void MainWindow::OnLoaded(WPARAM run)
     LoadRequest& request = result->request;
     std::optional<Place> place = std::exchange(request.place, std::nullopt);
     const bool another = !request.add;
+    const bool reload  = request.reload;
     const bool focus   = place.has_value(); // it was asked for
     if (!request.reload && result->error.empty()) {
         ShowPage(false); // what was opened is there
@@ -1470,7 +1471,9 @@ void MainWindow::OnLoaded(WPARAM run)
     UpdateState();
     if (another) {
         const std::filesystem::path group = open_.temporary ? std::filesystem::path() : open_.files.front();
-        history_.Open(group);
+        if (!reload) { // otherwise the way back and forward stays
+            history_.Open(group);
+        }
         if (!place && !group.empty() && !view_.filesystem) {
             place = history_.Last(group);
         }
@@ -2058,6 +2061,7 @@ bool MainWindow::GoTo(const Place& place, bool focus)
     }
     if (!selected) { // it belongs to no project, or a filter hides it
         loose_ = place.file;
+        SetStatus(place.file.wstring() + L" (not in the tree)");
     }
     if (place.filesystem || !SamePath(place.file, file_.Path())) { // the explorer does not tell
         ShowSelection();

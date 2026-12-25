@@ -173,6 +173,20 @@ void Choose(HWND hwnd, Dialog& dialog)
     }
 }
 
+/// While the filter has the focus, the dark style of Windows hardly shows what is selected.
+bool MarkSelected(NMLVCUSTOMDRAW& draw)
+{
+    const HWND list = draw.nmcd.hdr.hwndFrom;
+    if (!Theme::IsDark() || draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT || GetFocus() == list ||
+        !ListView_GetItemState(list, static_cast<int>(draw.nmcd.dwItemSpec), LVIS_SELECTED)) {
+        return false;
+    }
+    draw.nmcd.uItemState &= ~static_cast<UINT>(CDIS_SELECTED);
+    draw.clrText   = Theme::Colors().text;
+    draw.clrTextBk = Theme::Colors().selection;
+    return true;
+}
+
 INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     auto* dialog = reinterpret_cast<Dialog*>(GetWindowLongPtrW(hwnd, DWLP_USER));
@@ -190,6 +204,10 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const auto* header = reinterpret_cast<const NMHDR*>(lParam);
         if (!dialog || header->idFrom != IDC_HISTORY_LIST) {
             break;
+        }
+        if (header->code == NM_CUSTOMDRAW && MarkSelected(*reinterpret_cast<NMLVCUSTOMDRAW*>(lParam))) {
+            SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, CDRF_NEWFONT);
+            return TRUE;
         }
         if (LRESULT result = 0; header->code == NM_CUSTOMDRAW && Theme::DrawListView(lParam, result)) {
             SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, result);
