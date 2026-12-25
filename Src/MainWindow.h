@@ -18,6 +18,7 @@
 #include "FilterBar.h"
 #include "FormDesigner.h"
 #include "Loader.h"
+#include "NavigationHistory.h"
 #include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
@@ -47,7 +48,7 @@ public:
     /// Reads .cbproj or .groupproj files in the background and then shows them, several in a
     /// temporary group. Until then, and on an error, the current content stays.
     ///
-    /// @param place  Where to go then.
+    /// @param place  Where to go then; without it to the last place there.
     void Open(std::vector<std::filesystem::path> files, std::optional<Place> place = std::nullopt);
     /// Likewise, but adds their projects to the current content: to the group that is open, otherwise
     /// to a temporary group that is made from it.
@@ -147,6 +148,11 @@ private:
     bool AffectsTree(const std::filesystem::path& file) const;
     void ShowFile(const std::filesystem::path& path, bool editable);
     void RevealInFile(const TextPosition& position);
+    std::optional<Place> CurrentPlace() const;
+    void RecordPlace();
+    void GoHistory(bool back);
+    void ShowHistoryList();
+    void UpdateHistoryCommands();
     bool FormShown() const;
     bool Designing() const { return view_.designer && FormShown(); }
     void ShowDesigner();
@@ -222,6 +228,8 @@ private:
 
     EditedFiles edited_;
     std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
+    NavigationHistory history_{Settings::File().parent_path()};
+    bool looseNamed_ = false;     ///< The status bar names the file in loose_.
     std::filesystem::path loose_; ///< The file shown instead of the selected one, as the page on the left does not have it.
     std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.

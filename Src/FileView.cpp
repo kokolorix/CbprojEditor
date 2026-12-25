@@ -552,6 +552,14 @@ void FileView::Reveal(const TextPosition& position)
     sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
 }
 
+TextPosition FileView::Caret() const
+{
+    const sptr_t position = sci_(SCI_GETCURRENTPOS);
+    const sptr_t line     = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
+    const sptr_t first    = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    return {static_cast<size_t>(line), static_cast<size_t>(sci_(SCI_COUNTCODEUNITS, static_cast<uptr_t>(first), position)), 0};
+}
+
 void FileView::Clear()
 {
     if (!Visible()) {

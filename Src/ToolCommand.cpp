@@ -4,7 +4,6 @@
 #include <shlwapi.h>
 
 #include <algorithm>
-#include <cwchar>
 #include <filesystem>
 #include <format>
 #include <regex>
@@ -164,17 +163,33 @@ std::wstring FillArguments(const std::wstring& source, const Values& values)
     return result;
 }
 
-/// Arguments for cmd.exe: what has a meaning for it outside of quotation marks gets a ^.
-std::wstring EscapeArguments(const std::wstring& arguments)
+/// The arguments as a program would get them.
+std::vector<std::wstring> SplitArguments(const std::wstring& arguments)
+{
+    std::vector<std::wstring> result;
+    int count = 0;
+    // The first one would be read by the rules for a program.
+    if (wchar_t** parts = CommandLineToArgvW((L"x " + arguments).c_str(), &count)) {
+        result.assign(parts + 1, parts + count);
+        LocalFree(parts);
+    }
+    return result;
+}
+
+/// Whether cmd.exe or a program would not take the text as one argument without quotation marks.
+bool NeedsQuotes(const std::wstring& text)
+{
+    return text.empty() || text.find_first_of(L" \t\"&|<>()^,;=") != std::wstring::npos;
+}
+
+/// The arguments for cmd.exe. Those with a character that has a meaning for it are quoted, not marked with ^, as a
+/// batch file that passes them on would lose that.
+std::wstring CmdList(const std::wstring& arguments)
 {
     std::wstring result;
-    bool quoted = false;
-    for (const wchar_t c : arguments) {
-        quoted ^= c == L'"';
-        if (!quoted && std::wcschr(L"&|<>()^", c)) {
-            result += L'^';
-        }
-        result += c;
+    for (const std::wstring& argument : SplitArguments(arguments)) {
+        result += result.empty() ? L"" : L" ";
+        result += NeedsQuotes(argument) ? L'"' + Escape(argument, L"\"\"", true) + L'"' : argument;
     }
     return result;
 }
@@ -201,9 +216,9 @@ std::wstring FillCmd(const std::wstring& source, const Values& values, Call& cal
               }
               bool quote = false;
               if (EqualNoCase(name, kArguments)) {
-                  value = EscapeArguments(value);
+                  value = CmdList(value);
               } else {
-                  quote = !quotes.Open() && value.find_first_of(L" \t\"&|<>()^,;=") != std::wstring::npos;
+                  quote = !quotes.Open() && NeedsQuotes(value);
                   if (quote || quotes.Open()) {
                       // Doubled, as cmd.exe would see the end of the quotes otherwise.
                       value = Escape(value, L"\"\"", quote || next == L'"');
@@ -226,18 +241,13 @@ std::wstring FillCmd(const std::wstring& source, const Values& values, Call& cal
 std::wstring PowerShellList(const std::wstring& arguments)
 {
     std::wstring list;
-    int count = 0;
-    // The first one would be read by the rules for a program.
-    if (wchar_t** parts = CommandLineToArgvW((L"x " + arguments).c_str(), &count)) {
-        for (int i = 1; i < count; ++i) {
-            list += i > 1 ? L",'" : L"'";
-            for (const wchar_t* c = parts[i]; *c; ++c) {
-                const bool quote = *c == L'\'' || (*c >= L'\x2018' && *c <= L'\x201B'); // it takes them all as one
-                list.append(quote ? 2 : 1, *c);
-            }
-            list += L'\'';
+    for (const std::wstring& argument : SplitArguments(arguments)) {
+        list += list.empty() ? L"'" : L",'";
+        for (const wchar_t c : argument) {
+            const bool quote = c == L'\'' || (c >= L'\x2018' && c <= L'\x201B'); // it takes them all as one
+            list.append(quote ? 2 : 1, c);
         }
-        LocalFree(parts);
+        list += L'\'';
     }
     return L"$(" + (list.empty() ? std::wstring(L"@()") : list) + L")";
 }
@@ -269,6 +279,9 @@ bool IsPath(const std::wstring& command)
 {
     static const std::wregex pattern(
         LR"re((?:[a-z]:\\|\\\\|\.{1,2}\\|\$\(\w+\)|%\w+%)[^"'|;&<>]*\.(?:exe|com|cmd|bat|ps1))re", std::regex::icase);
+    if (command.find(L'\\') != std::wstring::npos && PathFileExistsW(command.c_str())) {
+        return true;
+    }
     static const std::wregex placeholder(LR"(\$\(\w+\))"); // such as the target of the project
     return std::regex_match(command, pattern) || std::regex_match(command, placeholder);
 }
@@ -344,7 +357,7 @@ const std::vector<Placeholder>& Placeholders()
         {L"ProjectName", L"Its name without the extension", L"project"},
         {L"Config", L"Active configuration", L"project"},
         {L"Platform", L"Active platform", L"project"},
-        {L"Target", L"File that the project builds", L"project"},
+        {L"Target", L"File that the project builds", L"known output file of a project"},
         {},
         {L"File", L"File that is shown", L"file"},
         {L"FileDir", L"Its folder", L"file"},

@@ -1,7 +1,5 @@
 #include "DialogText.h"
 
-#include <windowsx.h>
-
 #include <algorithm>
 
 #include "Theme.h"
@@ -36,9 +34,11 @@ void DrawListLine(const DRAWITEMSTRUCT& draw)
     if (draw.itemID == static_cast<UINT>(-1)) {
         return;
     }
-    const bool selected = draw.itemState & ODS_SELECTED;
-    std::wstring text(static_cast<size_t>(ListBox_GetTextLen(draw.hwndItem, draw.itemID)), L'\0');
-    ListBox_GetText(draw.hwndItem, draw.itemID, text.data());
+    const bool combo    = draw.CtlType == ODT_COMBOBOX;
+    const bool selected = draw.itemState & ODS_SELECTED && !(draw.itemState & ODS_COMBOBOXEDIT);
+    const LRESULT length = SendMessageW(draw.hwndItem, combo ? CB_GETLBTEXTLEN : LB_GETTEXTLEN, draw.itemID, 0);
+    std::wstring text(static_cast<size_t>(std::max<LRESULT>(length, 0)), L'\0');
+    SendMessageW(draw.hwndItem, combo ? CB_GETLBTEXT : LB_GETTEXT, draw.itemID, reinterpret_cast<LPARAM>(text.data()));
     FillRect(draw.hDC, &draw.rcItem, Theme::Brush(selected ? Theme::Colors().selection : Theme::Colors().window));
     SetBkMode(draw.hDC, TRANSPARENT);
     SetTextColor(draw.hDC, selected && !Theme::IsDark() ? GetSysColor(COLOR_HIGHLIGHTTEXT) : Theme::Colors().text);

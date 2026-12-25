@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "DialogText.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -79,6 +80,9 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX:
         return Theme::ColorText(wParam);
+    case WM_DRAWITEM:
+        DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
     case WM_COMMAND: {
         const HWND name = GetDlgItem(hwnd, IDC_PROPERTY_NAME);
         switch (MAKELONG(LOWORD(wParam), HIWORD(wParam))) {

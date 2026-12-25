@@ -307,7 +307,9 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         ReadFields(hwnd, dialog);
         break;
     case IDC_TOOLS_SAVE_TEXT: // on its own, as a check box draws its text black in dark mode
-        SendDlgItemMessageW(hwnd, IDC_TOOLS_SAVE, BM_CLICK, 0, 0);
+        if (code == STN_CLICKED || code == STN_DBLCLK) { // it also tells when it is enabled
+            SendDlgItemMessageW(hwnd, IDC_TOOLS_SAVE, BM_CLICK, 0, 0);
+        }
         break;
     case IDC_TOOLS_BROWSE_COMMAND:
         Browse(hwnd, IDC_TOOLS_COMMAND, false);
@@ -351,11 +353,8 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CTLCOLORLISTBOX:
         return Theme::ColorText(wParam);
     case WM_DRAWITEM:
-        if (wParam == IDC_TOOLS_LIST) {
-            DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
-            return TRUE;
-        }
-        break;
+        DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
     case WM_COMMAND:
         if (dialog) {
             OnCommand(hwnd, *dialog, LOWORD(wParam), HIWORD(wParam));

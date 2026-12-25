@@ -731,6 +731,40 @@ std::vector<Property> EvaluateProject(const Project& project, std::string_view t
     return properties;
 }
 
+fs::path TargetPath(const Project& project, const std::vector<Property>& evaluated)
+{
+    const auto value = [&evaluated](const wchar_t* name) {
+        const auto found = std::ranges::find_if(evaluated, [name](const Property& other) { return EqualNoCase(other.name, name); });
+        return found == evaluated.end() ? std::wstring() : found->value;
+    };
+    const fs::path directory = project.path.parent_path();
+    if (const std::wstring output = value(L"FinalOutput"); !output.empty()) {
+        return (directory / output).lexically_normal();
+    }
+    std::wstring folder = value(L"FinalOutputDir");
+    if (folder.empty()) { // that of a package is in the options of the IDE
+        folder = value(project.package ? L"CBuilderBPLOutputPath" : L"IntermediateOutputDir");
+    }
+    if (folder.empty()) {
+        return {};
+    }
+    std::wstring name = value(L"OutputName");
+    if (name.empty()) {
+        name = project.path.stem().wstring();
+    }
+    std::wstring extension = value(L"OutputExt");
+    if (!extension.empty()) {
+        extension = L'.' + extension;
+    } else {
+        extension = fs::path(project.name).extension().wstring();
+        if (extension == L".lib" && EqualNoCase(value(L"Platform"), L"Win64")) {
+            extension = L".a";
+        }
+    }
+    name = value(L"DllPrefix") + name + value(L"DllSuffix") + extension + value(L"DllVersion");
+    return (directory / folder / name).lexically_normal();
+}
+
 Project LoadProject(const fs::path& file, std::string_view text, const UnsavedText& unsaved)
 {
     const xml::Node root = ParseMsBuildFile(text);

@@ -79,6 +79,12 @@
 #define IDC_ORDER_UP        1113
 #define IDC_ORDER_DOWN      1114
 
+#define IDD_HISTORY         115
+#define IDC_HISTORY_FILTER  1121
+#define IDC_HISTORY_LIST    1122
+#define IDC_HISTORY_REMOVE  1123
+#define IDC_HISTORY_CLEAR   1124
+
 #define IDD_TOOLS           120
 #define IDC_TOOLS_LIST      1201
 #define IDC_TOOLS_ADD       1202
@@ -154,6 +160,14 @@
 #define IDM_VIEW_DESIGNER     40018
 #define IDM_VIEW_FORM_GRID    40019
 #define IDM_VIEW_FORM_GUIDES  40020
+
+#define IDM_VIEW_BACK         40091
+#define IDM_VIEW_FORWARD      40092
+#define IDM_VIEW_HISTORY      40093
+
+// View > History Length, consecutive in the order of kHistoryLengths
+#define IDM_HISTORY_LENGTH_FIRST 40094
+#define IDM_HISTORY_LENGTH_LAST  40098
 
 // View > Show Symbols
 #define IDM_SHOW_SPACE_TAB     40041

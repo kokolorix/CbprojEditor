@@ -80,6 +80,8 @@ public:
     void SetHidden(bool hidden);
     /// In bytes from the start of the text.
     size_t CaretPosition() const { return static_cast<size_t>(sci_(SCI_GETCURRENTPOS)); }
+    /// The same as a line and a column, without a length.
+    TextPosition Caret() const;
     /// False as well if the file cannot be shown.
     bool HasText() const { return Visible() && file_.error.empty(); }
     /// Language, encoding and line ends for the status bar; empty if there is no text.
