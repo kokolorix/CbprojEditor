@@ -12,6 +12,14 @@ it clears the list; the arrow next to *Open* in the toolbar opens the same list.
 Files are read in the background; the status bar shows the
 progress of a large group, and Escape cancels it.
 
+The projects of a group are in the order in which they are built; View → Sort Projects
+shows them by name instead, which changes nothing in the file.
+
+Project → Show in File Explorer, also in the context menu of the tree, opens the folder of the
+selected file, project or group. Copy Path copies its name, its full path or the relative
+one: that of a file from its project, that of a project from its group. In the *Filesystem* it is
+relative to the folder shown at the top.
+
 Each project has the nodes *Contains* and *Requires*, as C++Builder shows them
 for a package. An application or a DLL requires the packages it is linked with
 (`LinkPackageImports`), or without runtime packages the static libraries. If the
@@ -104,6 +112,26 @@ A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
 
+F1, or Help → C++Builder Help, opens the online help of C++Builder, the
+[DocWiki](https://docwiki.embarcadero.com), in the browser, as the IDE does it for
+what has the focus. It is also in the context menus of the text, the designer and
+the properties:
+
+- **C++ and Pascal:** the word at the caret. In `Button1->Font->Color` that is the
+  property of the class that `Button1` is declared with, in the unit or in its
+  header; on `Button1` itself it is this class. Casts and `this` count as well.
+- **Form files:** the property or the event at the caret, otherwise the component.
+- **Form designer:** the selected component, in the list its selected property or
+  event, in the palette the selected class.
+- **Options of a project:** the page about the compiler or the linker that the
+  option is for.
+
+For a class of its own it is the one of the VCL that it derives from. What has no
+page that is known, such as a method, is looked up with the search of the DocWiki.
+Without anything of these its main page opens. The pages are those for the
+version of C++Builder that is installed, see *Settings*, or for the latest one. The
+status bar shows the address.
+
 ## Command line
 ```
 CbprojEditor [group or projects] [file] [--group <file>] [--project <file>] [--file <file>] [--line <number>] [--column <number>]
@@ -175,6 +203,14 @@ change. Without a change the file is not written at all.
   only the lines with matches are shown.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
+- **Active project:** Project → Activate Project makes the project of the selected node the
+  active one. As in C++Builder that is not in the group but in the `.groupproj.local` next
+  to it, which is made if it is missing. If C++Builder has the group open at
+  the same time, it may write its own active project there later.
+- **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
+  shows all of them in a list, to be moved with buttons or the mouse. The `.groupproj` then has
+  its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.
+  Dependencies between projects stay as they are and still come first.
 
 The target platforms cannot be edited in the list, only in the text.
 
@@ -305,6 +341,48 @@ The properties and their defaults come from `Res/VclCatalog.txt`, the palette an
 the parameters of the events from `Res/VclPalette.txt`. `Tools/VclCatalog.cpp` and
 `Tools/VclPalette.cpp` write them from the run-time type information, the packages
 and the headers of C++Builder.
+The units of the types for the online help are in `Res/VclUnits.txt`, which
+`Tools/VclCatalog.cpp` writes as well.
+
+## Tools
+Tools → Configure Tools, also on the settings page, keeps a list of up to 50 programs and commands. They are in
+the Tools menu and in the context menu of the project tree, the first ten with a digit: Alt+T, 1 starts the first
+one. There are three types:
+
+- **Program:** a program or a document with its arguments.
+- **PowerShell:** a script or commands for Windows PowerShell. It starts with the execution policy *Bypass*.
+- **Cmd:** a batch file or commands for cmd.exe.
+
+For the last two the console can stay open after the end. Unless that is turned off for a tool, all changed files
+are saved before it starts. What a tool has changed in a file shows after F5.
+
+The command, the arguments and the folder can have placeholders. The button `$` lists them with their present
+values:
+
+| Placeholder | Value |
+| --- | --- |
+| `$(Group)`, `$(GroupDir)`, `$(GroupName)` | the project group, its folder, its name without the extension |
+| `$(Project)`, `$(ProjectDir)`, `$(ProjectName)` | likewise the project of the selected node, otherwise the active one |
+| `$(Config)`, `$(Platform)`, `$(Target)` | its active configuration and platform, and the file that it builds |
+| `$(File)`, `$(FileDir)`, `$(FileName)`, `$(FileExt)` | the file in the middle |
+| `$(Line)`, `$(Column)`, `$(Selection)` | the caret and the selected text; in the designer the place of the component |
+| `$(DebuggerArgs)`, `$(DebuggerHost)`, `$(DebuggerDir)` | parameters, host application and working directory of the debugger options |
+
+Every property of the project works as well, such as `$(IncludePath)`, with the value for the active configuration
+and platform. `$(Target)` does not know a suffix `$(Auto)` or an output folder that only the options of C++Builder
+name, and its name is only right for Windows. A tool does not start if a file that it names is missing, such as `$(Group)` without a group.
+
+A value with spaces gets quotation marks by itself, and characters such as `&` in it are no commands. Only
+`$(DebuggerArgs)` stands for several arguments. In PowerShell a value works within `"..."`, but not within `'...'`.
+cmd.exe cannot take a selection of several lines, and a batch file replaces percent signs in its arguments once more.
+PowerShell scripts and batch files also find the values in variables such as `CBP_File`.
+
+| Example | Type | Command | Arguments |
+| --- | --- | --- | --- |
+| Visual Studio Code at the caret | Program | `code` | `-g $(File):$(Line):$(Column)` |
+| Build | Cmd | `call "$(BDS)\bin\rsvars.bat"` | `&& msbuild $(Project) /p:Config=$(Config) /p:Platform=$(Platform)` |
+| Run with the debugger parameters | Program | `$(Target)` | `$(DebuggerArgs)` |
+| Search the selection | PowerShell | `Get-ChildItem $(ProjectDir) -Recurse -Include *.cpp, *.h` | `\| Select-String -SimpleMatch $(Selection)` |
 
 ## Visual Studio
 Project → Generate Visual Studio Solution makes a `.slnx` next to the open group or
@@ -397,7 +475,7 @@ stays. The folder of the program must be writable for that.
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
 the theme, the widths of the panes, whether the properties are shown, the active
 tab, the options of the filters and the folders chosen for the explorer, the zoom
-and the options of the file view, the recent files and whether to look for
+and the options of the file view, the recent files, the tools and whether to look for
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its

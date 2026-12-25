@@ -25,6 +25,7 @@
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "TabStrip.h"
+#include "ToolCommand.h"
 #include "Unit.h"
 #include "VisualStudio.h"
 
@@ -93,10 +94,12 @@ private:
     void UpdateIcons();
     void SaveView();
     void ApplyTextOptions();
+    void ApplyProjectOrder();
     void FillRecentMenu();
     void ShowRecentMenu();
     void ShowUpdateState();
     void ShowUpdates(bool about);
+    void ShowHelp();
     void Layout();
     void OnCommand(int id);
     std::vector<std::filesystem::path> AskForProjects(const wchar_t* title);
@@ -131,10 +134,12 @@ private:
     void UpdateFindCommands();
 
     // Changing the projects and the group
-    bool Edit(const std::filesystem::path& file, size_t hash,
+    bool Edit(const std::filesystem::path& file, std::optional<size_t> hash,
               const std::function<std::string(const std::string&)>& change,
               const std::function<std::vector<EditedFiles::Edit>()>& others = {});
     void ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded = {});
+    void ShowActiveProject();
+    bool IsActiveProjectFile(const std::filesystem::path& file) const;
     void FinishEditing();
     void OnFileCommand(int code);
     void CommitText();
@@ -177,6 +182,11 @@ private:
     void MoveToFolder(const std::wstring& id);
     void FillMoveMenu(HMENU menu);
     bool CanMoveSelected() const;
+    void FillToolsMenu(HMENU menu);
+    void ConfigureTools();
+    void RunTool(const Tool& tool);
+    const Project* ToolProject() const;
+    tools::Values ToolValues() const;
     std::filesystem::path MainSource(const Project& project) const;
     std::vector<EditedFiles::Edit> EditMainSource(const std::filesystem::path& file,
                                                   const std::function<std::string(const std::string&)>& change) const;
@@ -191,6 +201,14 @@ private:
     void StartGenerating(vs::Request request);
     void OnGenerated(WPARAM run);
     void ShowGenerated(const vs::Report& report);
+    bool CanActivateSelected() const;
+    void ActivateSelected();
+    std::optional<size_t> SelectedBuildPlace() const;
+    void MoveInBuildOrder(bool sooner);
+    void ChangeBuildOrder();
+    std::filesystem::path SelectedPath() const;
+    void ShowSelectedInExplorer();
+    void CopySelectedPath(int id);
     void AddProperty();
     void RemoveProperty();
 
@@ -246,6 +264,8 @@ private:
     SettingsPage settingsPage_;
     HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.
     std::vector<std::wstring> moveTargets_; ///< The IDs of the folders in it, read when it opens.
+    HMENU toolsMenu_ = nullptr;
+    std::vector<Tool> tools_;    ///< The entries of the menu, read when it opens.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
     bool restart_ = false;

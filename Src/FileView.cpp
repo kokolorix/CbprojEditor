@@ -517,10 +517,12 @@ void FileView::ShowEditMenu(POINT point)
     add(SCI_CLEAR, L"&Delete\tDel", writable && selected);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
-    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO) {
+    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
@@ -602,6 +604,22 @@ sptr_t FileView::CharactersBefore(sptr_t position) const
     const auto start = static_cast<uptr_t>(sci_(SCI_POSITIONFROMLINE, line));
     return sci_(SCI_INDEXPOSITIONFROMLINE, line, SC_LINECHARACTERINDEX_UTF32) +
            sci_(SCI_COUNTCHARACTERS, start, position);
+}
+
+std::pair<size_t, size_t> FileView::CaretPlace() const
+{
+    const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+    const sptr_t line  = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret));
+    const sptr_t start = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    return {static_cast<size_t>(line) + 1,
+            static_cast<size_t>(sci_(SCI_COUNTCHARACTERS, static_cast<uptr_t>(start), caret)) + 1};
+}
+
+std::wstring FileView::SelectedText() const
+{
+    std::string text(static_cast<size_t>(sci_(SCI_GETSELTEXT)) + 1, '\0'); // with the terminator
+    sci_(SCI_GETSELTEXT, 0, text.data());
+    return FromUtf8(text.c_str());
 }
 
 /// As in ClipWatch: lines and columns count from 1, and a tab is one column.

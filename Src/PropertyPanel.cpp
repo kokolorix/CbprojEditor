@@ -145,6 +145,18 @@ const Property* PropertyPanel::Removable() const
     return row && sections_[row->section].level && Editable(*property) ? property : nullptr;
 }
 
+std::wstring PropertyPanel::SelectedName() const
+{
+    const Property* property = PropertyOf(SelectedItem());
+    return property ? property->name : std::wstring();
+}
+
+bool PropertyPanel::HasFocus() const
+{
+    const HWND focus = GetFocus();
+    return focus && (focus == list_ || focus == value_ || focus == cell_);
+}
+
 /// In the edit control below the list; nothing for an item that does not exist.
 void PropertyPanel::ShowValue(int item)
 {

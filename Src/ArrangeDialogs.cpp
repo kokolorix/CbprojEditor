@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <numeric>
 
+#include "DialogText.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -212,23 +213,6 @@ void EnableMoves(HWND hwnd)
     }
 }
 
-/// The list itself would show the selected line white on white in dark mode.
-void DrawLine(const DRAWITEMSTRUCT& draw)
-{
-    if (draw.itemID == static_cast<UINT>(-1)) {
-        return;
-    }
-    const bool selected = draw.itemState & ODS_SELECTED;
-    std::wstring text(static_cast<size_t>(ListBox_GetTextLen(draw.hwndItem, draw.itemID)), L'\0');
-    ListBox_GetText(draw.hwndItem, draw.itemID, text.data());
-    FillRect(draw.hDC, &draw.rcItem, Theme::Brush(selected ? Theme::Colors().selection : Theme::Colors().window));
-    SetBkMode(draw.hDC, TRANSPARENT);
-    SetTextColor(draw.hDC, selected && !Theme::IsDark() ? GetSysColor(COLOR_HIGHLIGHTTEXT) : Theme::Colors().text);
-    RECT rect = draw.rcItem;
-    InflateRect(&rect, -MulDiv(4, static_cast<int>(GetDpiForWindow(draw.hwndItem)), 96), 0);
-    DrawTextW(draw.hDC, text.c_str(), -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-}
-
 INT_PTR CALLBACK OrderProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     INT_PTR result = FALSE;
@@ -253,7 +237,7 @@ INT_PTR CALLBACK OrderProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return FALSE; // the focus is set
     }
     if (msg == WM_DRAWITEM && wParam == IDC_ORDER_LIST) {
-        DrawLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
         return TRUE;
     }
     auto* order = reinterpret_cast<Order*>(GetWindowLongPtrW(hwnd, DWLP_USER));

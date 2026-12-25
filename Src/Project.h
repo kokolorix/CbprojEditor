@@ -130,6 +130,11 @@ Project LoadProject(const std::filesystem::path& file);
 using UnsavedText = std::function<const std::string*(const std::filesystem::path& file)>;
 /// Likewise from a text that is not saved yet, and with such option sets.
 Project LoadProject(const std::filesystem::path& file, std::string_view text, const UnsavedText& unsaved = {});
+/// What the project sets for its active configuration and platform, with its option sets and without macros.
+/// The text is that of the .cbproj. Throws xml::Error.
+std::vector<Property> EvaluateProject(const Project& project, std::string_view text, const UnsavedText& unsaved = {});
+/// The file that the project builds, by the rules of CodeGear.Cpp.Targets; empty if its folder is unknown.
+std::filesystem::path TargetPath(const Project& project, const std::vector<Property>& evaluated);
 /// Never throws; the error is in the project.
 Project LoadProjectOrError(const std::filesystem::path& file);
 
@@ -141,6 +146,11 @@ std::vector<std::filesystem::path> ProjectPaths(const std::filesystem::path& gro
 /// remaining projects are missing.
 ProjectGroup LoadProjectGroup(const std::filesystem::path& file, LoadProgress* progress = nullptr,
                               std::stop_token stop = {});
+
+/// The file next to a .groupproj in which C++Builder keeps the active project, for each user.
+std::filesystem::path ActiveProjectFile(const std::filesystem::path& group);
+/// The index of the project that the text of that file names, otherwise of the first one.
+size_t FindActiveProject(const ProjectGroup& group, std::string_view text);
 
 /// Reads projects into a temporary group, each one once. Those of a .groupproj are added one by
 /// one. A file that cannot be read is in the group with its error set.

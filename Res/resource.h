@@ -6,6 +6,7 @@
 #define IDR_MAIN 100
 #define IDR_VCL_CATALOG 110 // see Tools/VclCatalog.cpp
 #define IDR_VCL_PALETTE 111 // see Tools/VclPalette.cpp
+#define IDR_VCL_UNITS   116 // see Tools/VclCatalog.cpp
 
 #ifndef IDC_STATIC
 #define IDC_STATIC (-1)
@@ -85,6 +86,27 @@
 #define IDC_HISTORY_REMOVE  1123
 #define IDC_HISTORY_CLEAR   1124
 
+#define IDD_TOOLS           120
+#define IDC_TOOLS_LIST      1201
+#define IDC_TOOLS_ADD       1202
+#define IDC_TOOLS_REMOVE    1203
+#define IDC_TOOLS_UP        1204
+#define IDC_TOOLS_DOWN      1205
+#define IDC_TOOLS_NAME      1206
+#define IDC_TOOLS_KIND      1207
+#define IDC_TOOLS_COMMAND   1208
+#define IDC_TOOLS_ARGUMENTS 1209
+#define IDC_TOOLS_FOLDER    1210
+#define IDC_TOOLS_WINDOW    1211
+#define IDC_TOOLS_SAVE      1212
+#define IDC_TOOLS_SAVE_TEXT 1213
+#define IDC_TOOLS_NOTE      1214
+#define IDC_TOOLS_BROWSE_COMMAND   1215
+#define IDC_TOOLS_BROWSE_FOLDER    1216
+#define IDC_TOOLS_INSERT_COMMAND   1217
+#define IDC_TOOLS_INSERT_ARGUMENTS 1218
+#define IDC_TOOLS_INSERT_FOLDER    1219
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -122,6 +144,14 @@
 #define IDM_FOLDER_RENAME     40066
 #define IDM_GENERATE_SOLUTION 40067
 #define IDM_GENERATE_PROJECT  40068
+#define IDM_PROJECT_ACTIVATE  41101
+#define IDM_BUILD_SOONER      41102
+#define IDM_BUILD_LATER       41103
+#define IDM_BUILD_ORDER       41104
+#define IDM_SHOW_IN_EXPLORER  41105
+#define IDM_COPY_NAME         41106
+#define IDM_COPY_RELATIVE     41107
+#define IDM_COPY_FULL         41108
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073
@@ -131,6 +161,9 @@
 #define IDM_HELP_UPDATES      40081
 #define IDM_HELP_UPDATES_AUTO 40082
 #define IDM_HELP_ABOUT        40083
+#define IDM_HELP_TOPIC        40089
+#define IDM_SORT_BUILD_ORDER  40084 // consecutive for CheckMenuRadioItem
+#define IDM_SORT_NAME         40085
 #define IDM_VIEW_EXPAND_ALL   40011
 #define IDM_VIEW_COLLAPSE_ALL 40012
 #define IDM_VIEW_PROPERTIES   40013
@@ -172,3 +205,7 @@
 #define IDM_MOVE_OUT          40200
 #define IDM_MOVE_FIRST        40201
 #define IDM_MOVE_LAST         40999
+
+// Tools: one for each tool, from the first one on
+#define IDM_TOOLS_CONFIGURE   42000
+#define IDM_TOOL_FIRST        42001

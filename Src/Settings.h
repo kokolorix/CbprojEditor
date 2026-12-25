@@ -8,6 +8,7 @@
 #include "CodeStyles.h"
 #include "NavigationHistory.h"
 #include "Theme.h"
+#include "ToolCommand.h"
 
 /// What the application remembers, in %LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini:
 ///
@@ -36,6 +37,7 @@
 ///     ShowLineEnds=0
 ///     ShowIndentGuides=0
 ///     Filesystem=0
+///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
 ///     CheckForUpdates=1
@@ -50,6 +52,14 @@
 ///     SearchRegex=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
+///     [Tool1]
+///     Name="Editor"
+///     Kind=program
+///     Command="notepad.exe"
+///     Arguments=""$(File)""
+///     Folder=""
+///     Window=normal
+///     SaveFirst=1
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
@@ -57,8 +67,11 @@
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
-/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects. The roots
-/// of the explorer are there only if the user has chosen some. BDSLIB is only read, never written;
+/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects.
+/// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
+/// of the explorer are there only if the user has chosen some. Each tool has a section, numbered from 1
+/// without a gap; Kind is program, powershell or cmd, and Window normal, open or hidden. Windows takes one
+/// pair of quotation marks from a value, so these are there twice if they belong to it. BDSLIB is only read, never written;
 /// without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
@@ -85,6 +98,7 @@ struct View {
     bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
+    bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool checkForUpdates = true; ///< By itself, see Updater.
@@ -122,6 +136,12 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+constexpr size_t kMaxTools = 50;
+
+/// In the order of the menu.
+std::vector<Tool> LoadTools();
+void SaveTools(const std::vector<Tool>& tools);
 
 /// The folder with the libraries of C++Builder, if it is set.
 std::filesystem::path LoadBdsLib();

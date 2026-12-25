@@ -33,6 +33,10 @@ struct ExplorerItem {
     std::vector<PropertySection> Properties() const;
 };
 
+/// Opens a window of the Windows Explorer with the file or folder selected, without waiting for
+/// it. Returns false if the path is not there.
+bool ShowInFileExplorer(const std::filesystem::path& path);
+
 /// The tree of folders and ZIP archives, taken over from ClipWatch: with a filter for file names, a
 /// search in the files and, for both, the choice between a tree and a flat list.
 ///
@@ -173,8 +177,10 @@ private:
     std::optional<ExplorerItem> ItemOf(HTREEITEM item) const;
     void NotifySelection(bool focus);
     void CopySelection() const;
-    void CopyPaths() const;
-    void ShowInFileExplorer() const;
+    enum class PathKind { Name, Relative, Full };
+    void CopyPaths(PathKind kind) const;
+    std::wstring RelativePath(const ExplorerItem& item) const;
+    void ShowSelectionInFileExplorer() const;
     void AskForFolders();
 
     std::wstring Text(int id) const;

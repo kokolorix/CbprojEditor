@@ -80,6 +80,8 @@ public:
     void SetHidden(bool hidden);
     /// In bytes from the start of the text.
     size_t CaretPosition() const { return static_cast<size_t>(sci_(SCI_GETCURRENTPOS)); }
+    /// In UTF-8, as the user sees it now.
+    std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
     /// The same as a line and a column, without a length.
     TextPosition Caret() const;
     /// False as well if the file cannot be shown.
@@ -89,6 +91,10 @@ public:
     /// Line and column of the caret or of the selection, and how much is selected; empty if there is
     /// no text.
     std::wstring SelectionText() const;
+    /// Line and column of the caret, from 1 and in characters as in the status bar.
+    std::pair<size_t, size_t> CaretPlace() const;
+    /// What is selected; several selections one after the other.
+    std::wstring SelectedText() const;
 
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);
@@ -133,7 +139,6 @@ private:
     void SetFile(const std::wstring& path, TextFile file, std::string bytes);
     void SetText();
     bool ReplaceText(const TextFile& file);
-    std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
     void UpdateReadOnly();
     void OnTyped(const SCNotification& change);
     void OnInsertCheck(const SCNotification& change);

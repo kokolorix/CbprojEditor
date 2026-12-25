@@ -626,6 +626,12 @@ void ApplyToControl(HWND hwnd)
         SetDarkPainter(hwnd, PaintProgressBar);
     } else if (IsClass(hwnd, WC_EDITW) && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE)) {
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_CFD" : nullptr, nullptr); // its border
+    } else if (IsClass(hwnd, WC_COMBOBOXW)) {
+        SetWindowTheme(hwnd, dark_ ? L"DarkMode_CFD" : nullptr, nullptr);
+        COMBOBOXINFO info{sizeof(info)};
+        if (GetComboBoxInfo(hwnd, &info)) {
+            ApplyToControl(info.hwndList);
+        }
     } else if (const LONG_PTR type = GetWindowLongPtrW(hwnd, GWL_STYLE) & BS_TYPEMASK;
                IsClass(hwnd, WC_BUTTONW) && (type == BS_AUTORADIOBUTTON || type == BS_GROUPBOX)) {
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);

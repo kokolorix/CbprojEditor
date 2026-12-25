@@ -484,24 +484,6 @@ const wchar_t* TargetExtension(std::wstring_view appType, std::wstring_view proj
     return L".exe";
 }
 
-/// The active project's path from the .groupproj.local next to the group, if there is one.
-std::optional<std::wstring> ReadActiveProject(const fs::path& group)
-{
-    fs::path local = group;
-    local += L".local";
-    try {
-        const xml::Node root = xml::Load(local);
-        if (const xml::Node* personality = root.Child(L"Default.Personality")) {
-            if (const xml::Node* projects = personality->Child(L"Projects")) {
-                return std::wstring(projects->Attribute(L"ActiveProject"));
-            }
-        }
-    } catch (const xml::Error&) {
-        // The IDE's own state; the group is complete without it.
-    }
-    return std::nullopt;
-}
-
 xml::Node ParseMsBuildFile(std::string_view text)
 {
     xml::Node root = xml::Parse(text);
@@ -560,6 +542,33 @@ OptionSet LoadOptionSet(const fs::path& directory, std::wstring_view include, co
         set.sections.front().properties.push_back({L"Error", set.error});
     }
     return set;
+}
+
+/// Takes over what a group of the project, or the import of an option set, sets.
+void ReadSettings(const xml::Node& group, const fs::path& directory, const UnsavedText& unsaved,
+                  std::vector<Property>& general, Settings& settings)
+{
+    if (group.name == L"PropertyGroup") {
+        const std::wstring_view condition = group.Attribute(L"Condition");
+        if (condition.empty()) {
+            std::ranges::move(ReadProperties(group), std::back_inserter(general));
+        } else if (const auto key = SettingsKey(condition)) {
+            std::ranges::move(ReadProperties(group), std::back_inserter(settings.properties[*key]));
+        }
+    } else if (group.name == L"Import") {
+        const std::wstring_view include = group.Attribute(L"Project");
+        if (EqualNoCase(fs::path(include).extension().wstring(), L".optset")) {
+            // Without a condition of the usual form it applies everywhere, like Base.
+            const std::wstring key = SettingsKey(group.Attribute(L"Condition")).value_or(L"Base");
+            settings.optionSets[key].push_back(LoadOptionSet(directory, include, unsaved));
+        }
+    }
+}
+
+ConfigurationItem ReadConfiguration(const xml::Node& node)
+{
+    return {std::wstring(node.Attribute(L"Include")), std::wstring(node.ChildText(L"Key")),
+            std::wstring(node.ChildText(L"CfgParent"))};
 }
 
 /// The paths of the projects in a .groupproj.
@@ -680,6 +689,64 @@ std::vector<fs::path> ProjectPaths(const fs::path& group, std::string_view text)
     return ProjectPaths(ParseMsBuildFile(text), group.parent_path());
 }
 
+std::vector<Property> EvaluateProject(const Project& project, std::string_view text, const UnsavedText& unsaved)
+{
+    std::vector<Property> general;
+    Settings settings;
+    std::vector<ConfigurationItem> configurations;
+    for (const xml::Node& group : ParseMsBuildFile(text).children) {
+        ReadSettings(group, project.path.parent_path(), unsaved, general, settings);
+        if (group.name == L"ItemGroup") {
+            for (const xml::Node& node : group.children) {
+                if (node.name == L"BuildConfiguration") {
+                    configurations.push_back(ReadConfiguration(node));
+                }
+            }
+        }
+    }
+    std::vector<Property> properties;
+    for (const auto& [name, value] :
+         Evaluate(general, settings, configurations, project.activeConfiguration,
+                  project.activePlatform.empty() ? L"Win32" : project.activePlatform)) {
+        properties.push_back({name, value});
+    }
+    return properties;
+}
+
+fs::path TargetPath(const Project& project, const std::vector<Property>& evaluated)
+{
+    const auto value = [&evaluated](const wchar_t* name) {
+        const auto found = std::ranges::find_if(evaluated, [name](const Property& other) { return EqualNoCase(other.name, name); });
+        return found == evaluated.end() ? std::wstring() : found->value;
+    };
+    const fs::path directory = project.path.parent_path();
+    if (const std::wstring output = value(L"FinalOutput"); !output.empty()) {
+        return (directory / output).lexically_normal();
+    }
+    std::wstring folder = value(L"FinalOutputDir");
+    if (folder.empty()) { // that of a package is in the options of the IDE
+        folder = value(project.package ? L"CBuilderBPLOutputPath" : L"IntermediateOutputDir");
+    }
+    if (folder.empty() && project.package) {
+        return {};
+    }
+    std::wstring name = value(L"OutputName");
+    if (name.empty()) {
+        name = project.path.stem().wstring();
+    }
+    std::wstring extension = value(L"OutputExt");
+    if (!extension.empty()) {
+        extension = L'.' + extension;
+    } else {
+        extension = fs::path(project.name).extension().wstring();
+        if (extension == L".lib" && EqualNoCase(value(L"Platform"), L"Win64")) {
+            extension = L".a";
+        }
+    }
+    name = value(L"DllPrefix") + name + value(L"DllSuffix") + extension + value(L"DllVersion");
+    return (directory / folder / name).lexically_normal();
+}
+
 Project LoadProject(const fs::path& file, std::string_view text, const UnsavedText& unsaved)
 {
     const xml::Node root = ParseMsBuildFile(text);
@@ -704,25 +771,13 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
     Settings settings;
     PropertySection general{L"Project", {}, L""};
     for (const xml::Node& group : root.children) {
+        ReadSettings(group, directory, unsaved, general.properties, settings);
         if (group.name == L"PropertyGroup") {
             take(appType, group, L"AppType");
             take(projectType, group, L"ProjectType");
             take(mainSource, group, L"MainSource");
             take(project.activeConfiguration, group, L"Config");
             take(project.activePlatform, group, L"Platform");
-            const std::wstring_view condition = group.Attribute(L"Condition");
-            if (condition.empty()) {
-                std::ranges::move(ReadProperties(group), std::back_inserter(general.properties));
-            } else if (const auto key = SettingsKey(condition)) {
-                std::ranges::move(ReadProperties(group), std::back_inserter(settings.properties[*key]));
-            }
-        } else if (group.name == L"Import") {
-            const std::wstring_view include = group.Attribute(L"Project");
-            if (EqualNoCase(fs::path(include).extension().wstring(), L".optset")) {
-                // Without a condition of the usual form it applies everywhere, like Base.
-                const std::wstring key = SettingsKey(group.Attribute(L"Condition")).value_or(L"Base");
-                settings.optionSets[key].push_back(LoadOptionSet(directory, include, unsaved));
-            }
         } else if (group.name == L"ItemGroup") {
             for (const xml::Node& node : group.children) {
                 const std::wstring_view include = node.Attribute(L"Include");
@@ -730,8 +785,7 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
                     continue;
                 }
                 if (node.name == L"BuildConfiguration") {
-                    configurations.push_back({std::wstring(include), std::wstring(node.ChildText(L"Key")),
-                                              std::wstring(node.ChildText(L"CfgParent"))});
+                    configurations.push_back(ReadConfiguration(node));
                     continue;
                 }
                 Item item;
@@ -861,17 +915,11 @@ ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std:
     group.name = file.stem().wstring();
     LoadProjects(group, ProjectPaths(root, file.parent_path()), progress, stop);
 
-    if (!group.projects.empty()) {
-        group.active = 0;
+    std::string local; // the group is complete without it
+    if (!ReadFileBytes(ActiveProjectFile(file), local).empty()) {
+        local.clear();
     }
-    if (const auto active = ReadActiveProject(file)) {
-        const auto it = std::ranges::find_if(group.projects, [&active](const Project& project) {
-            return EqualNoCase(project.path.native(), *active);
-        });
-        if (it != group.projects.end()) {
-            group.active = static_cast<size_t>(it - group.projects.begin());
-        }
-    }
+    group.active = FindActiveProject(group, local);
 
     for (const xml::Node& properties : root.children) {
         if (properties.name == L"PropertyGroup") {
@@ -880,6 +928,35 @@ ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std:
     }
     DescribeGroup(group);
     return group;
+}
+
+fs::path ActiveProjectFile(const fs::path& group)
+{
+    fs::path file = group;
+    file += L".local";
+    return file;
+}
+
+size_t FindActiveProject(const ProjectGroup& group, std::string_view text)
+{
+    if (group.projects.empty()) {
+        return ProjectGroup::kNoActive;
+    }
+    try {
+        const xml::Node root = text.empty() ? xml::Node() : xml::Parse(text);
+        const xml::Node* personality = root.Child(L"Default.Personality");
+        if (const xml::Node* projects = personality ? personality->Child(L"Projects") : nullptr) {
+            const std::wstring_view active = projects->Attribute(L"ActiveProject");
+            for (size_t i = 0; i < group.projects.size(); ++i) {
+                if (EqualNoCase(group.projects[i].path.native(), active)) {
+                    return i;
+                }
+            }
+        }
+    } catch (const xml::Error&) {
+        // The IDE's own state; the group is complete without it.
+    }
+    return 0;
 }
 
 ProjectGroup LoadTemporaryGroup(const std::vector<fs::path>& files, LoadProgress* progress, std::stop_token stop)

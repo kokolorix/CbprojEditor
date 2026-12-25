@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "DocWiki.h"
 #include "FormEdit.h"
 #include "FormModel.h"
 #include "FormProperties.h"
@@ -104,6 +105,9 @@ public:
     void Reveal(size_t offset);
     /// The place of the selection in the text; nothing if it is only in an ancestor.
     std::optional<TextPosition> SelectedPosition() const;
+
+    /// What the online help has about the property with the focus, or about what is selected.
+    docwiki::Topic HelpTopic() const;
 
     /// For the status bar.
     std::wstring SelectionText() const;

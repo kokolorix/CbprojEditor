@@ -135,6 +135,7 @@
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
     <ClCompile Include="Src\Dfm.cpp" />
+    <ClCompile Include="Src\DocWiki.cpp" />
     <ClCompile Include="Src\DfmEdit.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
     <ClCompile Include="Src\EditedFiles.cpp" />
@@ -184,6 +185,8 @@
     <ClCompile Include="Src\PaletteView.cpp" />
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
+    <ClCompile Include="Src\ToolCommand.cpp" />
+    <ClCompile Include="Src\ToolsDialog.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
     <ClCompile Include="Src\UnitCode.cpp" />
@@ -209,6 +212,7 @@
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
     <ClInclude Include="Src\Dfm.h" />
+    <ClInclude Include="Src\DocWiki.h" />
     <ClInclude Include="Src\DfmEdit.h" />
     <ClInclude Include="Src\DfmLexer.h" />
     <ClInclude Include="Src\EditedFiles.h" />
@@ -257,6 +261,8 @@
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\Updater.h" />
+    <ClInclude Include="Src\ToolCommand.h" />
+    <ClInclude Include="Src\ToolsDialog.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />

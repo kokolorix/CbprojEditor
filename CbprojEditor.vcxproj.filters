@@ -69,6 +69,9 @@
     <ClCompile Include="Src\ContentSearch.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\DocWiki.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Dfm.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -148,6 +151,12 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\DialogText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ToolCommand.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ToolsDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FolderDialog.cpp">
@@ -310,6 +319,9 @@
     <ClInclude Include="Src\ContentSearch.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\DocWiki.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Dfm.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -389,6 +401,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\DialogText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ToolCommand.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ToolsDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FolderDialog.h">
