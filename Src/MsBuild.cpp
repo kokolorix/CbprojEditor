@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <cwctype>
 
 #include "BdsLib.h"
 #include "Project.h"
