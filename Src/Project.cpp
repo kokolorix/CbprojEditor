@@ -867,9 +867,9 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
     SortByName(project.files);
 
     // A project from before there were platforms is for Win32.
-    const std::wstring platform = project.activePlatform.empty() ? L"Win32" : project.activePlatform;
+    const std::wstring activePlatform = project.activePlatform.empty() ? L"Win32" : project.activePlatform;
     for (const std::wstring& folder : SplitList(ValueOf(
-             Evaluate(general.properties, settings, configurations, project.activeConfiguration, platform), L"IncludePath"))) {
+             Evaluate(general.properties, settings, configurations, project.activeConfiguration, activePlatform), L"IncludePath"))) {
         if (folder.find(L"$(") == std::wstring::npos) {
             project.includeFolders.push_back((directory / folder / L"").lexically_normal().parent_path().wstring());
         }
@@ -877,13 +877,13 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
     // A package names what it requires as items, the others as an option. A static library links nothing.
     if (extension != L".bpl" && extension != L".lib") {
         std::ranges::move(LinkedLibraries(directory, general.properties, settings, configurations,
-                                          project.activeConfiguration, platform),
+                                          project.activeConfiguration, activePlatform),
                           std::back_inserter(project.references));
     }
     if (!project.references.empty()) {
         const std::vector<std::wstring> folders = LibraryFolders(
             directory,
-            Evaluate(general.properties, settings, configurations, project.activeConfiguration, platform),
+            Evaluate(general.properties, settings, configurations, project.activeConfiguration, activePlatform),
             WithParents(configurations, project.activeConfiguration));
         for (SourceFile& reference : project.references) {
             FindLibrary(reference, folders);

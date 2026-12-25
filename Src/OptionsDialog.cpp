@@ -202,6 +202,14 @@ std::filesystem::path PicturePath(const Dialog& dialog, int index)
     return path.empty() ? std::filesystem::path() : (dialog.project.parent_path() / path).lexically_normal();
 }
 
+constexpr int kPictureEdge = 2; // pixels around a picture
+
+/// Of the picture in its control.
+int SideIn(const RECT& place)
+{
+    return static_cast<int>(std::min(place.right - place.left, place.bottom - place.top)) - 2 * kPictureEdge;
+}
+
 /// Reads the picture and tells what is wrong with it.
 void LoadPicture(HWND hwnd, Dialog& dialog, int index)
 {
@@ -215,7 +223,9 @@ void LoadPicture(HWND hwnd, Dialog& dialog, int index)
         info = L"Cannot be read: " + error;
     } else if (kPictureSizes[index] == 0) {
         const std::wstring sizes = IconSizes(bytes);
-        const int size = MulDiv(48, static_cast<int>(GetDpiForWindow(hwnd)), USER_DEFAULT_SCREEN_DPI);
+        RECT place{};
+        GetClientRect(Item(hwnd, IDC_OPTIONS_ICON_PICTURE + index), &place);
+        const int size = SideIn(place);
         picture.icon = sizes.empty() ? nullptr
                                      : static_cast<HICON>(LoadImageW(nullptr, path.c_str(), IMAGE_ICON, size, size, LR_LOADFROMFILE));
         info = picture.icon ? L"Sizes: " + sizes : L"This is not an icon.";
@@ -244,8 +254,7 @@ void DrawPicture(const DRAWITEMSTRUCT& draw, const Picture& picture)
     RECT area = draw.rcItem;
     FillRect(draw.hDC, &area, Theme::Brush(Theme::Colors().window));
     FrameRect(draw.hDC, &area, Theme::Brush(Theme::Colors().shadow));
-    InflateRect(&area, -2, -2);
-    const int side = std::min(area.right - area.left, area.bottom - area.top);
+    const int side = SideIn(area);
     const int x = area.left + (area.right - area.left - side) / 2;
     const int y = area.top + (area.bottom - area.top - side) / 2;
     if (picture.icon) {

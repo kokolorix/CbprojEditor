@@ -435,6 +435,30 @@ void SetDarkPainter(HWND hwnd, void (*paint)(HWND, HDC))
     SetWindowSubclass(hwnd, DarkPaintProc, 1, reinterpret_cast<DWORD_PTR>(paint));
 }
 
+/// The border of a control whose visual style has only a light one.
+LRESULT CALLBACK BorderProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
+{
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, BorderProc, id);
+    }
+    const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+    const bool sunken = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_CLIENTEDGE) != 0;
+    if (msg == WM_NCPAINT && dark_ && (sunken || GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_BORDER)) {
+        RECT edge{};
+        GetWindowRect(hwnd, &edge);
+        OffsetRect(&edge, -edge.left, -edge.top);
+        if (HDC dc = GetWindowDC(hwnd)) {
+            FrameRect(dc, &edge, Theme::Brush(palette_.shadow));
+            if (sunken) {
+                InflateRect(&edge, -1, -1);
+                FrameRect(dc, &edge, Theme::Brush(palette_.window));
+            }
+            ReleaseDC(hwnd, dc);
+        }
+    }
+    return result;
+}
+
 bool IsClass(HWND hwnd, const wchar_t* name)
 {
     wchar_t actual[64]{};
@@ -637,6 +661,9 @@ void ApplyToControl(HWND hwnd)
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);
         SetDarkPainter(hwnd, type == BS_GROUPBOX ? PaintGroupBox : PaintRadioButton); // their text would be black
     } else { // scroll bars, buttons and tooltips
+        if (IsClass(hwnd, WC_EDITW) || IsClass(hwnd, WC_LISTBOXW)) {
+            SetWindowSubclass(hwnd, BorderProc, 2, 0);
+        }
         SetWindowTheme(hwnd, dark_ ? L"DarkMode_Explorer" : nullptr, nullptr);
     }
     InvalidateRect(hwnd, nullptr, TRUE);

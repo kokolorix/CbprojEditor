@@ -440,6 +440,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             FinishEditing();
             return 0;
         }
+        if (LOWORD(wParam) == kValueId) { // a notification of the edit control, not a command
+            return 0;
+        }
         if (LOWORD(wParam) == kFileId && HIWORD(wParam) > FileView::kFindToggled) {
             OnFileCommand(HIWORD(wParam));
             return 0;
