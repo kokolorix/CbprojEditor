@@ -160,6 +160,7 @@
     <ClCompile Include="Src\ProjectEdit.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\CloneDialog.cpp" />
+    <ClCompile Include="Src\CommandLine.cpp" />
     <ClCompile Include="Src\ComponentIcon.cpp" />
     <ClCompile Include="Src\CppText.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
@@ -226,6 +227,7 @@
     <ClInclude Include="Src\ProjectEdit.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\CloneDialog.h" />
+    <ClInclude Include="Src\CommandLine.h" />
     <ClInclude Include="Src\ComponentIcon.h" />
     <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\DialogText.h" />

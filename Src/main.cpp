@@ -14,6 +14,7 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "CommandLine.h"
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
@@ -34,6 +35,22 @@ namespace {
 
 int Run(HINSTANCE hInstance, int nCmdShow)
 {
+    // Also from "Open with" in Explorer.
+    CommandLine line;
+    int argc = 0;
+    if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+        line = CommandLine::Parse({argv + std::min(argc, 1), argv + argc});
+        LocalFree(argv);
+    }
+    if (line.help || !line.error.empty()) {
+        const std::wstring text = line.error.empty() ? CommandLine::Usage() : line.error + L"\n\n" + CommandLine::Usage();
+        MessageBoxW(nullptr, text.c_str(), L"CbprojEditor", MB_OK | (line.error.empty() ? MB_ICONINFORMATION : MB_ICONERROR));
+        return line.error.empty() ? 0 : 1;
+    }
+    if (MainWindow::HandOver(line)) {
+        return 0;
+    }
+
     const Settings::View view = Settings::LoadView();
     Theme::Initialize(view.theme); // the windows and menus take their colors from it
 
@@ -45,12 +62,7 @@ int Run(HINSTANCE hInstance, int nCmdShow)
         return 1;
     }
 
-    // Files on the command line, as from "Open with" in Explorer.
-    int argc = 0;
-    if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
-        window.Open({argv + std::min(argc, 1), argv + argc});
-        LocalFree(argv);
-    }
+    window.Open(line);
 
     HACCEL accelerators = LoadAcceleratorsW(hInstance, MAKEINTRESOURCEW(IDR_MAIN));
     MSG msg{};

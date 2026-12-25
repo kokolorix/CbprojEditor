@@ -213,6 +213,13 @@ SettingsPage::~SettingsPage()
     DeleteFonts();
 }
 
+void SettingsPage::Close()
+{
+    if (hwnd_) {
+        DestroyWindow(hwnd_);
+    }
+}
+
 void SettingsPage::Show(HWND owner)
 {
     if (!hwnd_) {
