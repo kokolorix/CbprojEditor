@@ -66,6 +66,7 @@ constexpr Shortcut kShortcuts[]{
     {kFormGroup, L"Shift+Arrow", L"Resize by 1 pixel"},
     {kFormGroup, L"Alt+Drag", L"Move or resize without grid and guidelines"},
     {kFormGroup, L"Ctrl+X, Ctrl+C, Ctrl+V", L"Cut, copy and paste components"},
+    {kFormGroup, L"Ctrl+H", L"Hide or show the non-visual components"},
     {kFormGroup, L"F2", L"Rename the component"},
     {kFormGroup, L"Del", L"Delete the components; among the properties: reset"},
     {kFormGroup, L"Shift+Click", L"With a component of the palette: add more of them"},
