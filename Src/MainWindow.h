@@ -185,6 +185,8 @@ private:
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading.
     HIMAGELIST icons_ = nullptr;
+    std::vector<HBITMAP> menuBitmaps_;
+    bool iconsHidden_ = false; ///< The components that are not visual, in the designer; not kept.
     HFONT font_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 

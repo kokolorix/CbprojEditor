@@ -51,6 +51,9 @@
     <ClCompile Include="Src\RibbonPainter.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ArrangeDialogs.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\BdsLib.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -85,6 +88,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FindBar.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FormArrange.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\FormDesigner.cpp">
@@ -265,6 +271,9 @@
     <ClInclude Include="Src\ActionBars.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\ArrangeDialogs.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\BdsLib.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -299,6 +308,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FindBar.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FormArrange.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FormDesigner.h">

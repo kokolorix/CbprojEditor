@@ -8,8 +8,6 @@
 namespace form {
 namespace {
 
-constexpr int kFrameWidth   = 16; // what a form with Width and Height has more than its client area
-constexpr int kFrameHeight  = 39;
 constexpr int kToolWidth    = 23;
 constexpr int kToolHeight   = 22;
 
@@ -193,6 +191,15 @@ const Box* Layout::Find(const Component* component) const
 {
     const auto it = index_.find(component);
     return it != index_.end() ? &boxes_[it->second] : nullptr;
+}
+
+void Layout::DropIcons()
+{
+    std::erase_if(boxes_, [](const Box& box) { return box.icon; });
+    index_.clear();
+    for (size_t i = 0; i < boxes_.size(); ++i) {
+        index_[boxes_[i].component] = i;
+    }
 }
 
 RECT Layout::InParent(const Component& component) const

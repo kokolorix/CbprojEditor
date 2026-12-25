@@ -268,6 +268,7 @@ bool FormView::OnKey(WPARAM key)
                                                : key == 'X'                           ? Command::Cut
                                                : key == 'C'                           ? Command::Copy
                                                : key == 'V'                           ? Command::Paste
+                                               : key == 'H'                           ? Command::ToggleIcons
                                                                                       : std::optional<Command>();
         if (command) {
             Finish(nudging_);
@@ -356,6 +357,9 @@ void FormView::Rebuild()
         }
     }
     layout_ = form::Layout(*model_, pages_, Measuring(), moved.places.empty() ? form::Layout::Moved() : moved);
+    if (!icons_) {
+        layout_.DropIcons();
+    }
     UpdateScrollBars();
     Redraw();
 }
@@ -453,6 +457,17 @@ std::optional<RECT> FormView::BoundsOf(const form::Component& component) const
     return layout_.InParent(component);
 }
 
+std::optional<form::Placed> FormView::PlacedOf(const form::Component& component) const
+{
+    const std::optional<RECT> bounds = BoundsOf(component);
+    if (!bounds) {
+        return std::nullopt;
+    }
+    const int edges = Edges(component);
+    return form::Placed{&component, *bounds, (edges & kMove) != 0, (edges & (kLeft | kRight)) != 0,
+                        (edges & (kTop | kBottom)) != 0};
+}
+
 std::optional<RECT> FormView::ClientOf(const form::Component& component) const
 {
     const form::Box* box = model_ ? layout_.Find(&component) : nullptr;
@@ -481,6 +496,24 @@ void FormView::SetAids(bool grid, bool guidelines)
     showGuidelines_ = guidelines;
     DropGuidelines();
     Redraw();
+}
+
+void FormView::SetLocked(bool locked)
+{
+    if (locked_ != locked) {
+        Finish(false);
+        locked_ = locked;
+        Redraw();
+    }
+}
+
+void FormView::ShowIcons(bool show)
+{
+    if (icons_ != show) {
+        Finish(false);
+        icons_ = show;
+        Rebuild();
+    }
 }
 
 // --- Size and place of the view ---
@@ -784,7 +817,7 @@ void FormView::PaintGuidelines(HDC dc)
 
 // --- Changing place and size ---
 
-int FormView::Possible(const form::Component& component) const
+int FormView::Edges(const form::Component& component) const
 {
     const form::Box* box = layout_.Find(&component);
     if (!editable_ || !box) {

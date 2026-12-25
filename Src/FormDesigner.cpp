@@ -11,6 +11,7 @@
 #include "Project.h"
 #include "StringsDialog.h"
 #include "Theme.h"
+#include "resource.h"
 
 namespace {
 
@@ -132,8 +133,9 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
                                                          : wParam == 'X'                 ? std::optional(Cut)
                                                          : wParam == 'C'                 ? std::optional(Copy)
                                                          : wParam == 'V'                 ? std::optional(Paste)
+                                                         : wParam == 'H'                 ? std::optional(ToggleIcons)
                                                                                          : std::nullopt;
-        if (command && designer->selection_.items.empty()) {
+        if (command && (designer->selection_.items.empty() || command == ToggleIcons)) {
             designer->OnViewCommand(*command);
             return 0;
         }
@@ -338,6 +340,15 @@ void FormDesigner::FinishDrop(bool lost)
 
 // --- Content ---
 
+/// The form of the file with other bytes.
+form::Model FormDesigner::Load(const std::string& bytes) const
+{
+    return form::Load(
+        path_, bytes,
+        [this](const std::filesystem::path& from, const std::wstring& include) { return owner_->OnFindHeader(from, include); },
+        [this](const std::filesystem::path& file, std::string& content) { return owner_->OnReadForm(file, content); });
+}
+
 void FormDesigner::Show(const std::filesystem::path& path, const std::string& bytes, bool editable)
 {
     const bool same = EqualNoCase(path.native(), path_.native());
@@ -354,12 +365,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     std::optional<form::Model> model;
     problem_.clear();
     try {
-        model = form::Load(
-            path, bytes,
-            [this](const std::filesystem::path& from, const std::wstring& include) {
-                return owner_->OnFindHeader(from, include);
-            },
-            [this](const std::filesystem::path& file, std::string& content) { return owner_->OnReadForm(file, content); });
+        model = Load(bytes);
         if (EncodeTextFile(model->document->file.text, model->document->file) != bytes) {
             editable_ = false; // a change would alter other places as well
         }
@@ -877,6 +883,37 @@ bool FormDesigner::Change(std::vector<form::Change> changes)
     return after != bytes_ && owner_->OnFormEdit(path_, std::string(bytes_), after, {});
 }
 
+/// The commands of the Edit menu, as they are there.
+void AppendArranging(HMENU menu, HWND window, const std::function<bool(FormDesigner::Command)>& possible)
+{
+    const HMENU bar = GetMenu(GetAncestor(window, GA_ROOT));
+    const auto append = [&](HMENU to, UINT id) {
+        wchar_t text[80]{};
+        MENUITEMINFOW item{sizeof(item)};
+        item.fMask      = MIIM_STRING | MIIM_STATE | MIIM_BITMAP | MIIM_ID;
+        item.dwTypeData = text;
+        item.cch        = ARRAYSIZE(text);
+        GetMenuItemInfoW(bar, id, FALSE, &item);
+        item.wID    = id;
+        item.fState = (item.fState & MFS_CHECKED) |
+                      (possible(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID)) ? MFS_ENABLED : MFS_GRAYED);
+        InsertMenuItemW(to, static_cast<UINT>(GetMenuItemCount(to)), TRUE, &item);
+    };
+    const HMENU position = CreatePopupMenu(); // as in the context menu of C++Builder
+    for (UINT id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_SCALE; ++id) {
+        append(position, id);
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(position), L"Pos&ition");
+    append(menu, IDM_FORM_TAB_ORDER);
+    append(menu, IDM_FORM_CREATION_ORDER);
+    const HMENU flip = CreatePopupMenu();
+    append(flip, IDM_FORM_FLIP_ALL);
+    append(flip, IDM_FORM_FLIP_SELECTED);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(flip), L"Flip C&hildren");
+    append(menu, IDM_FORM_LOCK);
+    append(menu, IDM_FORM_HIDE);
+}
+
 /// For the selection or, with the property, for the selected row.
 void FormDesigner::ShowMenu(POINT point, bool property)
 {
@@ -910,6 +947,8 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         append(kDelete, mine, L"&Delete\tDel");
         append(kRename, mine && !Several(), L"Re&name\tF2");
         separate();
+        AppendArranging(menu, panel_, [this](Command arrange) { return CanRun(arrange); });
+        separate();
         for (pages = component; pages && !pages->Is(L"TPageControl");) {
             pages = pages->Is(L"TTabSheet") ? pages->parent : nullptr;
         }
@@ -923,6 +962,10 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
                                                           point.y, 0, panel_, nullptr));
     DestroyMenu(menu);
+    if (command >= IDM_FORM_ALIGN_GRID && command <= IDM_FORM_HIDE) {
+        SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, command, 0);
+        return;
+    }
     switch (command) {
     case kText: owner_->OnShowFormText(); break;
     case kParent: OnViewSelect({component->parent}); break;

@@ -14,6 +14,9 @@
 /// form, before any scaling.
 namespace form {
 
+constexpr int kFrameWidth  = 16; ///< What a form with Width and Height has more than its client area.
+constexpr int kFrameHeight = 39;
+
 /// Which page of a page control is shown, if it is not the one that the form names.
 using Pages = std::map<std::vector<std::wstring>, std::wstring>;
 
@@ -71,6 +74,8 @@ public:
     const Box* Find(const Component* component) const;
     /// From the back to the front.
     const std::vector<Box>& Boxes() const { return boxes_; }
+    /// Without those that are not visual.
+    void DropIcons();
     /// The bounds in the parent.
     RECT InParent(const Component& component) const;
     /// From its constraints and those of what is in it; for the form those of its client area.

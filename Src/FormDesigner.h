@@ -61,6 +61,22 @@ public:
         ~Owner() = default;
     };
 
+    /// What the Edit menu does with the components, in the order of the commands from IDM_FORM_ALIGN_GRID on.
+    enum class Command {
+        AlignToGrid,
+        BringToFront,
+        SendToBack,
+        Align,
+        Size,
+        Scale,
+        TabOrder,
+        CreationOrder,
+        FlipAll,
+        FlipSelected,
+        Lock,        ///< The owner keeps this one and the next, see SetLocked() and ShowNonVisual().
+        HideNonVisual,
+    };
+
     static constexpr int kMinStructure = 15; ///< Height of the structure, in percent of the panel.
     static constexpr int kMaxStructure = 85;
 
@@ -98,6 +114,12 @@ public:
 
     /// See FormView::SetAids.
     void SetAids(bool grid, bool guidelines) { view_.SetAids(grid, guidelines); }
+
+    void SetLocked(bool locked);
+    void ShowNonVisual(bool show) { view_.ShowIcons(show); }
+    /// Whether the command does something with the selection.
+    bool CanRun(Command command);
+    void Run(Command command);
 
     int StructureHeight() const { return structureHeight_; }
     void SetStructureHeight(int percent) { structureHeight_ = percent; }
@@ -163,12 +185,17 @@ private:
     bool ShowMethod(const Code& code, const std::string& method);
     void ShowInherited(const form::Method& method);
 
+    form::Model Load(const std::string& bytes) const;
     void Try(const std::function<void()>& command);
     bool Ask(const std::wstring& question) const;
     std::wstring ClipboardText() const;
     void StartRename();
     void ReleaseTool();
 
+    /// Those in the same parent as the first one, with their places.
+    std::vector<form::Placed> PlacedSelection() const;
+    void Reorder(const std::function<std::string()>& change);
+    void AskOrder(Command command);
     void ShowMenu(POINT point, bool property);
     void Select(form::Selection selection, std::vector<form::Path> others = {});
     /// Marks the selection in the form.
@@ -223,6 +250,7 @@ private:
     std::optional<form::Model> model_;
     std::wstring problem_;
     bool editable_ = false;
+    bool locked_ = false;
     form::Selection selection_;
     std::vector<form::Path> others_; ///< The other ones of several components.
     std::vector<Node> nodes_;

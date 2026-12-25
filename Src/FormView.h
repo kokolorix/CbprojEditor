@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "FormArrange.h"
 #include "FormLayout.h"
 #include "FormModel.h"
 #include "FormPainter.h"
@@ -18,7 +19,7 @@ class FormView {
 public:
     using Place = form::Place;
 
-    enum class Command { Delete, Cut, Copy, Paste, Rename };
+    enum class Command { Delete, Cut, Copy, Paste, Rename, ToggleIcons };
 
     class Owner {
     public:
@@ -72,6 +73,10 @@ public:
     void ClearTool();
     /// The dots of the grid, and the lines where controls line up. Without the dots the grid is still there.
     void SetAids(bool grid, bool guidelines);
+    /// The mouse and the keys then neither move nor resize anything.
+    void SetLocked(bool locked);
+    /// Whether the components that are not visual are shown.
+    void ShowIcons(bool show);
     /// Where the children of a component are, from the corner of the client area of the form; nothing if it is not
     /// shown.
     std::optional<RECT> ClientOf(const form::Component& component) const;
@@ -87,6 +92,13 @@ public:
     void SetZoom(int percent);
     /// Place and size of a component as shown, also while it is moved; nothing if it has none.
     std::optional<RECT> BoundsOf(const form::Component& component) const;
+    /// Likewise with what can be changed about that, also if the controls are locked.
+    std::optional<form::Placed> PlacedOf(const form::Component& component) const;
+    /// All of the form, with the pages that are behind and what is hidden.
+    form::Layout Whole() { return form::Layout(*model_, pages_, Measuring(), {}, true); }
+    form::Layout::Measure Measuring();
+    /// The page of a page control that is shown; nullptr if it has none.
+    const form::Component* ActivePage(const form::Component& pageControl) const { return layout_.ActivePage(pageControl); }
     /// The size that the component can have, for the form that of its client area.
     form::Limits LimitsOf(const form::Component& component) const { return layout_.LimitsOf(component); }
     /// Applies places together with all that follows from them. The caller then changes the form accordingly.
@@ -106,7 +118,6 @@ private:
     bool OnKey(WPARAM key);
 
     void Rebuild();
-    form::Layout::Measure Measuring();
     void UpdateScrollBars();
     void Scroll(int bar, int request);
     void ScrollTo(int x, int y);
@@ -131,7 +142,9 @@ private:
     RECT HandleRect(const RECT& rect, int edges) const;
     int HandleAt(POINT point) const;
     /// Which edges can be dragged, and whether it can be moved.
-    int Possible(const form::Component& component) const;
+    int Possible(const form::Component& component) const { return locked_ ? 0 : Edges(component); }
+    /// Likewise if nothing is locked.
+    int Edges(const form::Component& component) const;
 
     void OnButtonDown(POINT point);
     void OnMouseMove(POINT point);
@@ -175,6 +188,8 @@ private:
     std::wstring toolClass_;
     const form::Component* toolHost_ = nullptr; ///< Where it would go.
     RECT toolPlace_{};
+    bool locked_ = false;
+    bool icons_ = true;
     bool showGuidelines_ = true;
     std::optional<form::Guidelines> guidelines_; ///< While the mouse moves something.
     std::vector<form::Guideline> lines_;         ///< Those that are shown.
