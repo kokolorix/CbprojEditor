@@ -5,7 +5,7 @@
 // This is a program for C++Builder, not a part of CbprojEditor. With the bin folder of C++Builder in the PATH:
 //
 //   bcc32x -tC -tR -tU -tV VclCatalog.cpp rtl.bpi vcl.bpi
-//   VclCatalog ..\Res\VclCatalog.txt
+//   VclCatalog ..\Res\VclCatalog.txt ..\Res\VclUnits.txt
 //
 // The lines of the file, whose fields are separated by spaces:
 //
@@ -20,6 +20,11 @@
 //   <space><place> <property> <type> [<default> | ro]   what the class adds to its base class or changes
 //
 // The place is where C++Builder writes the property, relative to the others.
+//
+// Res/VclUnits.txt has the units of all public types, also of those that are not published, for the online
+// help. It has a line for each unit:
+//
+//   <unit> <types...>
 
 #include <vcl.h>
 #include <System.Rtti.hpp>
@@ -308,12 +313,44 @@ void WriteClass(FILE* file, std::set<std::string>& written, PTypeInfo type)
     }
 }
 
+/// Types in others have their name in front, such as "TCustomButton.TButtonStyle".
+bool WriteUnits(const wchar_t* path, System::Rtti::TRttiContext& context)
+{
+    std::map<std::string, std::set<std::string>> units;
+    const auto types = context.GetTypes();
+    for (int i = 0; i < types.Length; ++i) {
+        if (!types[i]->IsPublicType) {
+            continue;
+        }
+        const std::string full = Narrow(types[i]->QualifiedName); // "Vcl.StdCtrls.TCustomButton.TButtonStyle"
+        const std::string name = NameOf(types[i]->Handle);
+        if (name.empty() || full.size() < name.size() + 2 || full.find_first_of("<>, :@") != std::string::npos ||
+            full.compare(full.size() - name.size(), name.size(), name) != 0) { // generic ones
+            continue;
+        }
+        units[full.substr(0, full.size() - name.size() - 1)].insert(name);
+    }
+    FILE* const file = _wfopen(path, L"wb");
+    if (!file) {
+        return false;
+    }
+    for (const auto& unit : units) {
+        fprintf(file, "%s", unit.first.c_str());
+        for (const std::string& name : unit.second) {
+            fprintf(file, " %s", name.c_str());
+        }
+        fprintf(file, "\n");
+    }
+    fclose(file);
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "VclCatalog <file>\n");
+    if (argc != 3) {
+        fprintf(stderr, "VclCatalog <file> <file for the units>\n");
         return 1;
     }
     Application->Initialize();
@@ -349,7 +386,7 @@ int wmain(int argc, wchar_t** argv)
     AddActionBarClasses(context);
 
     FILE* const file = _wfopen(argv[1], L"wb");
-    if (!file) {
+    if (!file || !WriteUnits(argv[2], context)) {
         return 1;
     }
     for (const auto& enumeration : enumerations) {

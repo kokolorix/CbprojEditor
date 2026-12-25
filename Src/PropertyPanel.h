@@ -34,6 +34,10 @@ public:
     /// selection stays if the properties are the same ones.
     void Show(const std::vector<PropertySection>& sections, const std::filesystem::path& file = {});
     void Select(const std::wstring& level, const std::wstring& name);
+    /// The name of the selected property; empty without one.
+    std::wstring SelectedName() const;
+    /// Whether the focus is in the list or in a value.
+    bool HasFocus() const;
     /// The selected property if it belongs to a level of the file and can be removed.
     const Property* Removable() const;
 

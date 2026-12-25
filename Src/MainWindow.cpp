@@ -16,6 +16,7 @@
 #include "ArrangeDialogs.h"
 #include "Clipboard.h"
 #include "CloneDialog.h"
+#include "DocWiki.h"
 #include "EmptyHandlers.h"
 #include "FolderDialog.h"
 #include "HistoryDialog.h"
@@ -1267,6 +1268,9 @@ void MainWindow::OnCommand(int id)
         }
         file_.FindNext(id == IDM_EDIT_FIND_NEXT);
         break;
+    case IDM_HELP_TOPIC:
+        ShowHelp();
+        break;
     case IDM_HELP_UPDATES:
     case IDM_HELP_ABOUT:
         ShowUpdates(id == IDM_HELP_ABOUT);
@@ -1310,6 +1314,37 @@ void MainWindow::OnCommand(int id)
     default:
         break;
     }
+}
+
+/// Of C++Builder, for what has the focus: the word at the caret, the component or property of a form, or the
+/// option of a project.
+void MainWindow::ShowHelp()
+{
+    const HWND focus = GetFocus();
+    docwiki::Topic topic; // the main page
+    if (Designing() && (focus == designer_.ViewHandle() || IsChild(designer_.PanelHandle(), focus))) {
+        topic = designer_.HelpTopic();
+    } else if (properties_.HasFocus()) {
+        topic = docwiki::ForOption(properties_.SelectedName());
+    } else if (!Designing() && file_.HasText() && IsChild(file_.Handle(), focus)) {
+        const std::string text = file_.Text();
+        const size_t caret     = file_.CaretPosition();
+        const std::filesystem::path path(file_.Path());
+        const Language language = LanguageOf(path);
+        if (language == Language::Form) {
+            topic = docwiki::ForForm(text, caret);
+        } else if (language == Language::Cpp || language == Language::Pascal) {
+            std::string header;
+            if (const auto file = std::filesystem::path(path).replace_extension(L".h"); file != path) {
+                OnReadForm(file, header);
+            }
+            topic = docwiki::ForCode(text, caret, header);
+        } else {
+            topic = docwiki::ForWord(text, caret);
+        }
+    }
+    const bool opened = docwiki::Open(hwnd_, topic);
+    SetStatus((opened ? L"Help: " : L"The browser cannot be opened: ") + docwiki::Url(topic));
 }
 
 /// The commands of the menu bar with their state; 0 stands for a separator.
@@ -1380,7 +1415,8 @@ void MainWindow::ShowPropertyMenu(POINT point)
         ClientToScreen(properties_.ListHandle(), &point);
     }
     HMENU menu = CreatePopupMenu();
-    AppendCommands(menu, {IDM_PROPERTY_ADD, IDM_PROPERTY_REMOVE, 0, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON});
+    AppendCommands(menu, {IDM_PROPERTY_ADD, IDM_PROPERTY_REMOVE, 0, IDM_EDIT_COPY_VALUE, IDM_EDIT_COPY_JSON, 0,
+                          IDM_HELP_TOPIC});
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }

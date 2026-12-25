@@ -517,10 +517,12 @@ void FileView::ShowEditMenu(POINT point)
     add(SCI_CLEAR, L"&Delete\tDel", writable && selected);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
-    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO) {
+    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines

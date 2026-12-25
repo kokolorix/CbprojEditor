@@ -84,6 +84,7 @@ Catalog::Catalog()
             added.place = static_cast<int>(Number(fields[0]));
             added.name  = fields[1];
             added.type  = &TypeNamed(fields[2]);
+            added.owner = current;
             if (fields.size() > 3) {
                 added.readOnly = fields[3] == L"ro";
                 if (!added.readOnly) {
@@ -270,6 +271,22 @@ std::optional<int> PlaceOf(const Class& type, std::wstring_view path)
         inner = below ? below->place : kInner - 1; // what is not published comes last
     }
     return property->place * kInner + inner;
+}
+
+const Type* TypeWithValue(std::wstring_view name)
+{
+    const auto in = [name](const auto& names) {
+        return std::ranges::any_of(names, [name](const auto& entry) { return EqualNoCase(entry.first, name); });
+    };
+    const wchar_t* const special = in(ColorNames()) ? L"TColor" : in(CursorNames()) ? L"TCursor" : nullptr;
+    for (const Type& type : All().types) {
+        if (special ? type.name == special
+                    : type.kind == Type::Kind::Enumeration && type.name != L"Boolean" &&
+                          std::ranges::any_of(type.names, [name](const std::wstring& n) { return EqualNoCase(n, name); })) {
+            return &type;
+        }
+    }
+    return nullptr;
 }
 
 std::wstring ToText(const Type& type, long long value)

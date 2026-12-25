@@ -112,6 +112,26 @@ A click on a value, or F2, selects it for copying in part or as a whole. Ctrl+C
 copies the value of the selected row, Ctrl+Shift+C all properties of the node
 as JSON.
 
+F1, or Help → C++Builder Help, opens the online help of C++Builder, the
+[DocWiki](https://docwiki.embarcadero.com), in the browser, as the IDE does it for
+what has the focus. It is also in the context menus of the text, the designer and
+the properties:
+
+- **C++ and Pascal:** the word at the caret. In `Button1->Font->Color` that is the
+  property of the class that `Button1` is declared with, in the unit or in its
+  header; on `Button1` itself it is this class. Casts and `this` count as well.
+- **Form files:** the property or the event at the caret, otherwise the component.
+- **Form designer:** the selected component, in the list its selected property or
+  event, in the palette the selected class.
+- **Options of a project:** the page about the compiler or the linker that the
+  option is for.
+
+For a class of its own it is the one of the VCL that it derives from. What has no
+page that is known, such as a method, is looked up with the search of the DocWiki.
+Without anything of these its main page opens. The pages are those for the
+version of C++Builder that is installed, see *Settings*, or for the latest one. The
+status bar shows the address.
+
 ## Command line
 ```
 CbprojEditor [group or projects] [file] [--group <file>] [--project <file>] [--file <file>] [--line <number>] [--column <number>]
@@ -321,6 +341,8 @@ The properties and their defaults come from `Res/VclCatalog.txt`, the palette an
 the parameters of the events from `Res/VclPalette.txt`. `Tools/VclCatalog.cpp` and
 `Tools/VclPalette.cpp` write them from the run-time type information, the packages
 and the headers of C++Builder.
+The units of the types for the online help are in `Res/VclUnits.txt`, which
+`Tools/VclCatalog.cpp` writes as well.
 
 ## Tools
 Tools → Configure Tools, also on the settings page, keeps a list of up to 50 programs and commands. They are in

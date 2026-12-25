@@ -31,6 +31,7 @@ struct Property {
     std::optional<long long> standard; ///< The value that a form does not store.
     int place = 0;                     ///< Where C++Builder writes it, relative to the others.
     bool readOnly = false;
+    const Class* owner = nullptr;      ///< Which publishes it, the class itself or one of its base classes.
 };
 
 struct Class {
@@ -57,6 +58,9 @@ const Class* GuessClass(std::wstring_view name, bool control);
 std::optional<int> PlaceOf(const Class& type, std::wstring_view path);
 /// Likewise the property itself.
 const Property* FindPath(const Class& type, std::wstring_view path);
+
+/// The enumeration, color or cursor type that has a value of this name; nullptr if there is none.
+const Type* TypeWithValue(std::wstring_view name);
 
 /// The value as in a form: "True", "[akLeft, akTop]", "clBtnFace", "crDefault" or a number.
 std::wstring ToText(const Type& type, long long value);
