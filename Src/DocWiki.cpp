@@ -17,6 +17,7 @@
 #include "FormProperties.h"
 #include "Project.h"
 #include "TextFile.h"
+#include "VclPalette.h"
 #include "resource.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -75,22 +76,26 @@ std::unordered_map<std::wstring, Place> ReadUnits()
     return units;
 }
 
+std::wstring Wide(std::string_view text)
+{
+    return FromUtf8(text);
+}
+
 /// The title of the page; empty if the type is unknown.
 std::wstring PageOf(std::wstring_view type)
 {
     static const std::unordered_map<std::wstring, Place> units = ReadUnits();
     const auto it = units.find(Lower(type.substr(0, type.find(L':')))); // "TActionClientItem:csButton"
-    return it != units.end() ? it->second.unit + L"." + it->second.name : std::wstring();
+    if (it != units.end()) {
+        return it->second.unit + L"." + it->second.name;
+    }
+    const vcl::Creation* component = vcl::FindCreation(type); // such as those of the ribbon, which not each C++Builder has
+    return component ? Wide(component->unit) + L"." + component->className : std::wstring();
 }
 
 Topic Search(Wiki wiki, std::wstring_view text)
 {
     return {wiki, std::wstring(text), true};
-}
-
-std::wstring Wide(std::string_view text)
-{
-    return FromUtf8(text);
 }
 
 /// The word that contains the place or ends there; empty if there is none.
@@ -157,10 +162,8 @@ public:
             if (const vcl::Class* own = vcl::FindClass(OwnBase(index)); own && own->Find(name)) {
                 return ForProperty(*own, name);
             }
-            for (const Tokens* tokens : {&headerTokens_, &tokens_}) { // a class of its own
-                if (const std::wstring base = BaseOf(*tokens, word); !base.empty()) {
-                    return ForType(base);
-                }
+            if (const std::wstring base = Known(word); !base.empty()) { // a class of its own
+                return ForType(base);
             }
         }
         return Alone(name);
@@ -262,11 +265,24 @@ private:
         return {};
     }
 
-    static std::wstring DeclaredAt(const Tokens& tokens, size_t name)
+    /// The type itself, or the one that a class of the unit derives from; empty for anything else.
+    std::wstring Known(std::string_view type) const
+    {
+        if (!IsName(type)) {
+            return {};
+        }
+        if (IsType(type)) {
+            return Wide(type);
+        }
+        std::wstring base = BaseOf(headerTokens_, type);
+        return base.empty() ? BaseOf(tokens_, type) : base;
+    }
+
+    std::wstring DeclaredAt(const Tokens& tokens, size_t name) const
     {
         const std::string_view next = name + 1 < tokens.size() ? tokens[name + 1].text : std::string_view();
         if (next == ":" && name + 2 < tokens.size() && IsType(tokens[name + 2].text)) { // Pascal
-            return Wide(tokens[name + 2].text);
+            return Known(tokens[name + 2].text);
         }
         if (next.empty() || std::string_view(";,=)({[:").find(next) == std::string_view::npos) {
             return {};
@@ -288,12 +304,12 @@ private:
         const std::string_view type = tokens[at - 1].text;
         if (type == ">" && at > 1) { // std::unique_ptr<TStringList>
             back({">", "*", "const"});
-            return at > 0 && IsType(tokens[at - 1].text) ? Wide(tokens[at - 1].text) : std::wstring();
+            return at > 0 && IsName(tokens[at - 1].text) ? Known(tokens[at - 1].text) : std::wstring();
         }
         if (type == "auto" && next == "=" && name + 3 < tokens.size() && tokens[name + 2].text == "new") {
-            return IsType(tokens[name + 3].text) ? Wide(tokens[name + 3].text) : std::wstring();
+            return Known(tokens[name + 3].text);
         }
-        return IsType(type) ? Wide(type) : std::wstring();
+        return Known(type);
     }
 
     /// The class of the VCL that the class derives from whose method contains the token.
@@ -304,10 +320,8 @@ private:
                 !IsName(tokens_[i - 3].text)) {
                 continue;
             }
-            for (const Tokens* tokens : {&headerTokens_, &tokens_}) {
-                if (std::wstring base = BaseOf(*tokens, tokens_[i - 3].text); !base.empty()) {
-                    return base;
-                }
+            if (std::wstring base = Known(tokens_[i - 3].text); !base.empty()) {
+                return base;
             }
         }
         return {};
