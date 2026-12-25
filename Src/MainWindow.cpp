@@ -3343,6 +3343,7 @@ void MainWindow::ActivateSelected()
         Edit(file, std::nullopt, [&path](const std::string& text) { return ProjectEdit::SetActiveProject(text, path); });
     ShowActiveProject(); // also if another program has done it already
     if (changed) {
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
         SetStatus(path.filename().wstring() + L" is the active project now (Ctrl+Z undoes it)");
     }
 }
@@ -3373,6 +3374,7 @@ void MainWindow::MoveInBuildOrder(bool sooner)
     if (Edit(group, tree_.Content().hash,
              [&](const std::string& text) { return ProjectEdit::OrderProjects(text, group, order); })) {
         ShowEdited(group);
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
         SetStatus(std::format(L"{} is number {} of {} in the build order now (Ctrl+Z undoes it)",
                               order[target].filename().wstring(), target + 1, order.size()));
     }
@@ -3401,6 +3403,7 @@ void MainWindow::ChangeBuildOrder()
     std::ranges::transform(*places, std::back_inserter(order), [&present](size_t place) { return present[place]; });
     if (Edit(group, hash, [&](const std::string& text) { return ProjectEdit::OrderProjects(text, group, order); })) {
         ShowEdited(group);
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
         SetStatus(L"The build order is changed (Ctrl+Z undoes it)");
     }
 }
