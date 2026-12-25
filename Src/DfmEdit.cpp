@@ -213,27 +213,4 @@ std::string RemoveProperty(const std::string& text, const Owner& owner, std::wst
     return result;
 }
 
-std::string AddInherited(const std::string& text, const Object& parent, const Object* before,
-                         const std::vector<std::pair<std::wstring, std::wstring>>& components)
-{
-    // Behind what is in front of it.
-    size_t at = parent.properties.empty() ? parent.headerEnd : parent.properties.back().value.span.end;
-    for (const std::unique_ptr<Object>& child : parent.children) {
-        if (child.get() == before) {
-            break;
-        }
-        at = child->span.end;
-    }
-    const std::string lineEnd = LineEnd(text, at);
-    std::string indent = IndentOf(text, parent.span.begin);
-    std::string added;
-    std::string ends;
-    for (const auto& [name, className] : components) {
-        indent += kStep;
-        added += lineEnd + indent + "inherited " + ToUtf8(name) + ": " + ToUtf8(className);
-        ends = lineEnd + indent + "end" + ends;
-    }
-    return text.substr(0, at) + added + ends + text.substr(at);
-}
-
 } // namespace dfm

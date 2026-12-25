@@ -5,8 +5,12 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <map>
+#include <memory>
+#include <set>
 #include <utility>
 
+#include "FormEdit.h"
 #include "FormLayout.h"
 #include "FormPainter.h"
 #include "Project.h"
@@ -1007,64 +1011,134 @@ std::vector<Assignment> Reset(const Target& target, const Row& row)
 
 namespace {
 
-/// @param text  That of the model, or what other changes have made of it.
-void ApplyOne(const Model& model, std::string& text, const Selection& selection, const std::vector<Assignment>& assignments)
+/// The spaces in front of a place, up to the beginning of its line.
+std::string_view IndentAt(std::string_view text, size_t at)
 {
-    std::unique_ptr<dfm::Object> parsed = dfm::Parse(text);
-    const dfm::Object* root = parsed.get();
-    const Component* component = model.FindPath(selection.path);
-    if (!component) {
-        Refuse(L"The component does not exist any more.");
+    size_t begin = at;
+    while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) {
+        --begin;
+    }
+    return text.substr(begin, at - begin);
+}
+
+std::string LineEndOf(std::string_view text)
+{
+    return text.find('\n') == std::string_view::npos || text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
+}
+
+/// The components of the model in a text that has at least the same objects.
+class Objects {
+public:
+    Objects(const Model& model, const dfm::Object& root) { Add(*model.root, root); }
+
+    /// nullptr if the text has nothing of the component.
+    const dfm::Object* Find(const Component& component) const
+    {
+        const auto it = objects_.find(&component);
+        return it != objects_.end() ? it->second : nullptr;
     }
 
-    // Down to the component in the file. Those that are only inherited have to be added first.
-    std::vector<const Component*> chain;
-    for (const Component* at = component; at; at = at->parent) {
-        chain.insert(chain.begin(), at);
+private:
+    void Add(const Component& component, const dfm::Object& object)
+    {
+        objects_[&component] = &object;
+        // Those without a name are the same ones in the same order.
+        std::vector<const Component*> nameless;
+        for (const auto& child : component.children) {
+            if (child->name.empty() && child->own) {
+                nameless.push_back(child.get());
+            }
+        }
+        std::ranges::sort(nameless, {}, [](const Component* child) { return child->own->span.begin; });
+        size_t next = 0;
+        std::map<std::wstring, const dfm::Object*, LessNoCase> named;
+        for (const auto& child : object.children) {
+            if (!child->name.empty()) {
+                named.emplace(child->name, child.get());
+            } else if (next < nameless.size()) {
+                Add(*nameless[next++], *child);
+            }
+        }
+        for (const auto& child : component.children) {
+            const auto it = child->name.empty() ? named.end() : named.find(child->name);
+            if (it != named.end()) {
+                Add(*child, *it->second);
+            }
+        }
     }
-    const auto find = [&chain](const dfm::Object* at) -> std::pair<const dfm::Object*, size_t> {
-        size_t depth = 1;
-        for (; depth < chain.size(); ++depth) {
-            const Component& wanted = *chain[depth];
-            const dfm::Object* next = nullptr;
-            for (size_t i = 0; i < at->children.size(); ++i) {
-                const dfm::Object& child = *at->children[i];
-                if (wanted.name.empty() ? wanted.own && child.span.begin == wanted.own->span.begin
-                                        : EqualNoCase(child.name, wanted.name)) {
-                    next = &child;
-                    break;
+
+    struct LessNoCase {
+        bool operator()(const std::wstring& a, const std::wstring& b) const
+        {
+            return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) ==
+                   CSTR_LESS_THAN;
+        }
+    };
+    std::map<const Component*, const dfm::Object*> objects_;
+};
+
+size_t EndOfProperties(const dfm::Object& object)
+{
+    return object.properties.empty() ? object.headerEnd : object.properties.back().value.span.end;
+}
+
+/// Adds what the text does not have yet of components that are only inherited, each one where the ancestor has it.
+std::string AddMissing(const Model& model, std::string text, const std::vector<const Component*>& components)
+{
+    for (;;) { // the outer ones first
+        const std::unique_ptr<dfm::Object> root = dfm::Parse(text);
+        const Objects objects(model, *root);
+        std::map<const Component*, std::set<const Component*>> missing; // by parent
+        for (const Component* component : components) {
+            for (; component->parent && !objects.Find(*component); component = component->parent) {
+                if (objects.Find(*component->parent)) {
+                    missing[component->parent].insert(component);
                 }
             }
-            if (!next) {
-                break;
+        }
+        if (missing.empty()) {
+            return text;
+        }
+        std::map<size_t, std::string, std::greater<>> added; // from the end on, so that the places stay
+        for (const auto& [parent, children] : missing) {
+            const dfm::Object& object = *objects.Find(*parent);
+            const std::string indent  = std::string(IndentAt(text, object.span.begin)) + "  ";
+            const std::string lineEnd = LineEndOf(text);
+            // As C++Builder writes them: all that is only drawn comes first, then the windows, and what is not visual
+            // comes last.
+            Components order;
+            std::ranges::transform(parent->children, std::back_inserter(order), [](const auto& child) { return child.get(); });
+            std::ranges::stable_sort(order, {}, [](const Component* child) { return RoleOf(*child); });
+            for (size_t i = 0; i < order.size(); ++i) {
+                const Component& child = *order[i];
+                if (!children.contains(&child)) {
+                    continue;
+                }
+                // Before the first one that comes later in the ancestor, or at the end.
+                const dfm::Object* before = nullptr;
+                for (size_t j = i + 1; j < order.size() && !before; ++j) {
+                    before = objects.Find(*order[j]);
+                }
+                size_t at = EndOfProperties(object);
+                for (const auto& present : object.children) {
+                    if (present.get() == before) {
+                        break;
+                    }
+                    at = present->span.end;
+                }
+                added[at] += lineEnd + indent + "inherited " + ToUtf8(child.name) + ": " + ToUtf8(child.className) + lineEnd +
+                             indent + "end";
             }
-            at = next;
         }
-        return {at, depth};
-    };
-    if (const auto [at, depth] = find(root); depth < chain.size()) {
-        std::vector<std::pair<std::wstring, std::wstring>> missing;
-        for (size_t i = depth; i < chain.size(); ++i) {
-            missing.emplace_back(chain[i]->name, chain[i]->className);
+        for (const auto& [at, lines] : added) {
+            text.insert(at, lines);
         }
-        // Before the first one that comes later in the ancestor.
-        const dfm::Object* before = nullptr;
-        const auto& siblings = chain[depth - 1]->children;
-        bool passed = false;
-        for (const auto& sibling : siblings) {
-            if (sibling.get() == chain[depth]) {
-                passed = true;
-            } else if (passed && sibling->own) {
-                before = sibling->own;
-                break;
-            }
-        }
-        text   = dfm::AddInherited(text, *at, before, missing);
-        parsed = dfm::Parse(text);
-        root   = parsed.get();
     }
+}
 
-    const vcl::Class* const like = Resolve(model, selection).like;
+/// Changes a component whose text stands alone, without what is in it.
+void ApplyOne(std::string& text, const vcl::Class* like, const Selection& selection, const std::vector<Assignment>& assignments)
+{
     const dfm::Order order = [like](std::wstring_view name) -> std::optional<int> {
         // These are no properties and come after them.
         int last = 1'000'000'000;
@@ -1076,29 +1150,9 @@ void ApplyOne(const Model& model, std::string& text, const Selection& selection,
         }
         return like ? vcl::PlaceOf(*like, name) : std::nullopt;
     };
-    // An object without a name is found by its place, which the first change moves; so it stays the same.
-    std::vector<size_t> indexes;
-    {
-        const dfm::Object* at = root;
-        for (size_t depth = 1; depth < chain.size(); ++depth) {
-            const Component& wanted = *chain[depth];
-            const auto it = std::ranges::find_if(at->children, [&wanted](const auto& child) {
-                return wanted.name.empty() ? wanted.own && child->span.begin == wanted.own->span.begin
-                                           : EqualNoCase(child->name, wanted.name);
-            });
-            if (it == at->children.end()) {
-                Refuse(L"The component is not in the text of the form.");
-            }
-            indexes.push_back(static_cast<size_t>(it - at->children.begin()));
-            at = it->get();
-        }
-    }
+    std::unique_ptr<dfm::Object> object = dfm::Parse(text);
     for (const Assignment& assignment : assignments) {
-        const dfm::Object* object = root;
-        for (const size_t index : indexes) {
-            object = object->children[index].get();
-        }
-        const dfm::Owner* owner = object;
+        const dfm::Owner* owner = object.get();
         for (const auto& [collection, index] : selection.items) {
             const dfm::Property* property = owner->Find(collection);
             if (!property || index >= property->value.items.size()) {
@@ -1110,8 +1164,7 @@ void ApplyOne(const Model& model, std::string& text, const Selection& selection,
                                                : dfm::RemoveProperty(text, *owner, assignment.path);
         if (changed != text) {
             text   = std::move(changed);
-            parsed = dfm::Parse(text); // also a check that it is still a form
-            root   = parsed.get();
+            object = dfm::Parse(text); // also a check that it is still a form
         }
     }
 }
@@ -1120,15 +1173,45 @@ void ApplyOne(const Model& model, std::string& text, const Selection& selection,
 
 std::string Apply(const Model& model, std::vector<Change> changes)
 {
-    // Those without a name are found by their place. So they come first, and the last one of them before the others.
-    std::ranges::stable_sort(changes, std::greater(), [&model](const Change& change) {
-        const Component* component = model.FindPath(change.selection.path);
-        return component && component->name.empty() && component->own ? component->own->span.begin : size_t{0};
-    });
-    std::string text = model.document->file.text;
+    std::vector<const Component*> components;
     for (const Change& change : changes) {
-        ApplyOne(model, text, change.selection, change.assignments);
+        components.push_back(model.FindPath(change.selection.path));
+        if (!components.back()) {
+            Refuse(L"The component does not exist any more.");
+        }
     }
+    std::string text = AddMissing(model, model.document->file.text, components);
+    const std::unique_ptr<dfm::Object> root = dfm::Parse(text);
+    const Objects objects(model, *root);
+
+    struct Part {
+        size_t end = 0;
+        std::string text;
+        size_t rest = 0; ///< What was added behind it, so that it can be read alone.
+    };
+    std::map<size_t, Part, std::greater<>> parts; // by their beginning, the last one first
+    for (size_t i = 0; i < changes.size(); ++i) {
+        const dfm::Object* object = objects.Find(*components[i]);
+        if (!object) {
+            Refuse(L"The component is not in the text of the form.");
+        }
+        const std::string_view indent = IndentAt(text, object->span.begin);
+        const size_t begin = object->span.begin - indent.size();
+        const auto [it, isNew] = parts.try_emplace(begin);
+        Part& part = it->second;
+        if (isNew) {
+            const bool alone = object->children.empty();
+            const std::string rest = alone ? "" : LineEndOf(text) + std::string(indent) + "end";
+            part.end  = alone ? object->span.end : EndOfProperties(*object);
+            part.text = text.substr(begin, part.end - begin) + rest;
+            part.rest = rest.size();
+        }
+        ApplyOne(part.text, Resolve(model, changes[i].selection).like, changes[i].selection, changes[i].assignments);
+    }
+    for (const auto& [begin, part] : parts) {
+        text.replace(begin, part.end - begin, part.text, 0, part.text.size() - part.rest);
+    }
+    dfm::Parse(text);
     return text;
 }
 

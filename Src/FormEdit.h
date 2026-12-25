@@ -32,6 +32,16 @@ std::wstring WhyFixed(const Component& component);
 /// Without those that are in another one of them, in the order of the form.
 Components Outermost(const Model& model, const Components& components);
 
+/// Where the VCL stores a component among the others of its parent.
+vcl::Role RoleOf(const Component& component);
+/// Whether other controls can be in it.
+bool TakesControls(const Component& component);
+/// The text with the components of a parent in another order. In a form that is derived, C++Builder notes the place of
+/// those that are not where the ancestor has them.
+///
+/// @param order  All that the parent has.
+std::string Reorder(const Model& model, const Component& parent, const Components& order);
+
 /// Which names the form or its class have already.
 using Taken = std::function<bool(const std::wstring& name)>;
 /// Whether the header of the form knows a class that is not one of the VCL.
