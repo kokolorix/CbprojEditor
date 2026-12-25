@@ -322,6 +322,46 @@ the parameters of the events from `Res/VclPalette.txt`. `Tools/VclCatalog.cpp` a
 `Tools/VclPalette.cpp` write them from the run-time type information, the packages
 and the headers of C++Builder.
 
+## Tools
+Tools → Configure Tools, also on the settings page, keeps a list of up to 50 programs and commands. They are in
+the Tools menu and in the context menu of the project tree, the first ten with a digit: Alt+T, 1 starts the first
+one. There are three types:
+
+- **Program:** a program or a document with its arguments.
+- **PowerShell:** a script or commands for Windows PowerShell. It starts with the execution policy *Bypass*.
+- **Cmd:** a batch file or commands for cmd.exe.
+
+For the last two the console can stay open after the end. Unless that is turned off for a tool, all changed files
+are saved before it starts. What a tool has changed in a file shows after F5.
+
+The command, the arguments and the folder can have placeholders. The button `$` lists them with their present
+values:
+
+| Placeholder | Value |
+| --- | --- |
+| `$(Group)`, `$(GroupDir)`, `$(GroupName)` | the project group, its folder, its name without the extension |
+| `$(Project)`, `$(ProjectDir)`, `$(ProjectName)` | likewise the project of the selected node, otherwise the active one |
+| `$(Config)`, `$(Platform)`, `$(Target)` | its active configuration and platform, and the file that it builds |
+| `$(File)`, `$(FileDir)`, `$(FileName)`, `$(FileExt)` | the file in the middle |
+| `$(Line)`, `$(Column)`, `$(Selection)` | the caret and the selected text; in the designer the place of the component |
+| `$(DebuggerArgs)`, `$(DebuggerHost)`, `$(DebuggerDir)` | parameters, host application and working directory of the debugger options |
+
+Every property of the project works as well, such as `$(IncludePath)`, with the value for the active configuration
+and platform. `$(Target)` does not know a suffix `$(Auto)` or an output folder that only the options of C++Builder
+name, and its name is only right for Windows. A tool does not start if a file that it names is missing, such as `$(Group)` without a group.
+
+A value with spaces gets quotation marks by itself, and characters such as `&` in it are no commands. Only
+`$(DebuggerArgs)` stands for several arguments. In PowerShell a value works within `"..."`, but not within `'...'`.
+cmd.exe cannot take a selection of several lines, and a batch file replaces percent signs in its arguments once more.
+PowerShell scripts and batch files also find the values in variables such as `CBP_File`.
+
+| Example | Type | Command | Arguments |
+| --- | --- | --- | --- |
+| Visual Studio Code at the caret | Program | `code` | `-g $(File):$(Line):$(Column)` |
+| Build | Cmd | `call "$(BDS)\bin\rsvars.bat"` | `&& msbuild $(Project) /p:Config=$(Config) /p:Platform=$(Platform)` |
+| Run with the debugger parameters | Program | `$(Target)` | `$(DebuggerArgs)` |
+| Search the selection | PowerShell | `Get-ChildItem $(ProjectDir) -Recurse -Include *.cpp, *.h` | `\| Select-String -SimpleMatch $(Selection)` |
+
 ## Display
 
 View → Theme switches between light and dark; *System Setting* follows the app
@@ -356,7 +396,7 @@ stays. The folder of the program must be writable for that.
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
 the theme, the widths of the panes, whether the properties are shown, the active
 tab, the options of the filters and the folders chosen for the explorer, the zoom
-and the options of the file view, the recent files and whether to look for
+and the options of the file view, the recent files, the tools and whether to look for
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
