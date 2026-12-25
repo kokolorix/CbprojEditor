@@ -12,6 +12,14 @@ it clears the list; the arrow next to *Open* in the toolbar opens the same list.
 Files are read in the background; the status bar shows the
 progress of a large group, and Escape cancels it.
 
+The projects of a group are in the order in which they are built; View → Sort Projects
+shows them by name instead, which changes nothing in the file.
+
+Project → Show in File Explorer, also in the context menu of the tree, opens the folder of the
+selected file, project or group. Copy Path copies its name, its full path or the relative
+one: that of a file from its project, that of a project from its group. In the *Filesystem* it is
+relative to the folder shown at the top.
+
 Each project has the nodes *Contains* and *Requires*, as C++Builder shows them
 for a package. An application or a DLL requires the packages it is linked with
 (`LinkPackageImports`), or without runtime packages the static libraries. If the
@@ -195,6 +203,14 @@ change. Without a change the file is not written at all.
   only the lines with matches are shown.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
+- **Active project:** Project → Activate Project makes the project of the selected node the
+  active one. As in C++Builder that is not in the group but in the `.groupproj.local` next
+  to it, which is made if it is missing. If C++Builder has the group open at
+  the same time, it may write its own active project there later.
+- **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
+  shows all of them in a list, to be moved with buttons or the mouse. The `.groupproj` then has
+  its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.
+  Dependencies between projects stay as they are and still come first.
 
 The target platforms cannot be edited in the list, only in the text.
 
