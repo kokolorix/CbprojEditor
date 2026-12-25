@@ -316,7 +316,7 @@ shows the progress, and Escape cancels it.
 
 Only files with another content are written. All others keep their time, so that Visual
 Studio does not load them again and does not build them again. A comment or the formatting
-alone is no other content. A project or a solution that would change but does not come from
+alone is no other content, nor is what Visual Studio changes when it saves a solution. A project or a solution that would change but does not come from
 CbprojEditor is only replaced after a question.
 
 The projects call MSBuild of C++Builder, so the same compiler builds them as in the IDE.

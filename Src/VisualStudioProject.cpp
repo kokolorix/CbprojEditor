@@ -13,6 +13,7 @@
 #include <regex>
 #include <set>
 
+#include "BdsLib.h"
 #include "Project.h"
 #include "TextFile.h"
 
@@ -374,10 +375,23 @@ std::vector<const Evaluated*> Maker::WithFallbacks(const Evaluated& project) con
     return result;
 }
 
-/// Relative to the project; what begins with a macro stays.
+/// Relative to the project; what begins with a macro stays. A folder of the user becomes one again, so that
+/// the file is the same for all users.
 std::wstring Maker::ProjectPath(const std::wstring& path) const
 {
-    return path.starts_with(L"$(") || !IsRooted(path) ? path : RelativePath(directory_, path);
+    if (path.starts_with(L"$(") || !IsRooted(path)) {
+        return path;
+    }
+    for (const wchar_t* variable : {L"LOCALAPPDATA", L"APPDATA"}) {
+        const std::wstring folder = WithoutSlash(EnvironmentVariable(variable)) + L'\\';
+        const auto below = [&folder](const std::wstring& text) {
+            return folder.size() > 1 && EqualNoCase(std::wstring_view(text).substr(0, folder.size()), folder);
+        };
+        if (below(path) && !below(directory_.native())) {
+            return std::format(L"$({})\\{}", variable, path.substr(folder.size()));
+        }
+    }
+    return RelativePath(directory_, path);
 }
 
 List Maker::Folders(const std::wstring& list) const

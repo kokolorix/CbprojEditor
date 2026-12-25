@@ -311,6 +311,39 @@ void RemoveCycles(std::vector<Entry>& entries, const Indices& projects, std::vec
     }
 }
 
+/// For comparing solutions: without what Visual Studio adds, leaves out or sorts in another way when it saves one.
+void Normalize(xml::Node& node)
+{
+    if (node.name == L"Project") {
+        std::erase_if(node.attributes, [](const auto& attribute) { return attribute.first == L"Id"; });
+    }
+    for (xml::Node& child : node.children) {
+        Normalize(child);
+    }
+    if (node.name == L"Configurations") { // Debug and Release are there without being named
+        const auto isDefault = [](const xml::Node& child) {
+            return child.name == L"BuildType" && child.children.empty() &&
+                   (child.Attribute(L"Name") == L"Debug" || child.Attribute(L"Name") == L"Release");
+        };
+        if (std::ranges::count(node.children, L"BuildType", &xml::Node::name) == 2 &&
+            std::ranges::count_if(node.children, isDefault) == 2) {
+            std::erase_if(node.children, isDefault);
+        }
+    }
+    std::ranges::sort(node.children, {}, xml::Write);
+}
+
+bool SameFile(const std::string& a, const std::string& b)
+{
+    xml::Node x = xml::Parse(a);
+    xml::Node y = xml::Parse(b);
+    if (x.name == L"Solution" && y.name == L"Solution") {
+        Normalize(x);
+        Normalize(y);
+    }
+    return xml::SameContent(x, y);
+}
+
 /// Whether the file is there, but without the comment that this program puts at the beginning of its own.
 bool IsForeign(const fs::path& file)
 {
@@ -332,7 +365,7 @@ void WriteIfChanged(const fs::path& file, const std::string& text, const fs::pat
         same = present == text;
         if (!same) {
             try {
-                same = xml::SameContent(xml::Parse(present), xml::Parse(text));
+                same = SameFile(present, text);
             } catch (const xml::Error&) {
                 // It is damaged, so it is replaced.
             }
@@ -649,6 +682,21 @@ void Run::FindDependencies()
         }
         ++progress_.done;
     });
+    if (!settings_.allProjects.empty()) { // otherwise it may well be in another group
+        for (const Entry& entry : entries_) {
+            const auto more = settings_.dependencies.find(entry.source.name);
+            if (!entry.wanted || more == settings_.dependencies.end()) {
+                continue;
+            }
+            for (const std::wstring& name : more->second) {
+                if (!byName_.contains(name)) {
+                    report_.notes.push_back(std::format(L"{} depends on {} in the settings, but {} does not have that",
+                                                        entry.source.name, name,
+                                                        settings_.allProjects.filename().wstring()));
+                }
+            }
+        }
+    }
     if (!Canceled()) {
         RemoveCycles(entries_, byName_, report_.notes);
     }
