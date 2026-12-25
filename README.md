@@ -183,9 +183,16 @@ forms above are looked up through the headers of the project.
   Ctrl+X, Ctrl+C and Ctrl+V use the text format of C++Builder. In the tree a
   component can be dragged into another parent.
 - **Move and resize:** the mouse moves and resizes on a grid of 8 pixels, with
-  Alt freely. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
+  Alt freely. View → Form Grid shows its dots on the form. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
   stays as it is.
+- **Guidelines:** as in C++Builder, lines appear while the mouse moves or resizes a
+  control or draws a new one, and it snaps to them from 8 pixels on, before
+  the grid: blue where edges line up with those of other controls, also in other
+  containers, magenta where the texts are on one line, orange where the distance to a
+  neighbour is that of the margins of both, and dark red where the distance to the
+  edge of the parent is that of its padding and the margin. Of several components
+  the one under the mouse lines up. View → Form Guidelines turns them off.
 - **Properties and events:** the list below the tree has all of them, also those
   that the form does not set. Bold values are in this file, colored ones come
   from a form above. A click or F2 edits a value, with a list, a check box, the
@@ -253,9 +260,10 @@ mode of Windows, also while running. It is the default.
 
 File → Settings (Ctrl+,), or the gear in the toolbar, opens a page with all
 options, as in ClipWatch. Each of them is in the View menu as well and is saved
-at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
-minimap, the tab size and visible spaces, line ends and indent guides. Escape or the back
-button closes the page.
+at once: the theme, the properties, the grid and the guidelines of the form
+designer, and for the file view word wrap (Alt+Z), the minimap, the tab size and
+visible spaces, line ends and indent guides. Escape or the back button closes
+the page.
 
 ## About and updates
 Help → About CbprojEditor shows the version, the time of the build, the commit

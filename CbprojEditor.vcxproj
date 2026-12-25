@@ -162,6 +162,7 @@
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
     <ClCompile Include="Src\FormEdit.cpp" />
+    <ClCompile Include="Src\Guidelines.cpp" />
     <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyGrid.cpp" />
@@ -224,6 +225,7 @@
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
     <ClInclude Include="Src\FormEdit.h" />
+    <ClInclude Include="Src\Guidelines.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PaletteView.h" />
     <ClInclude Include="Src\ProjectUses.h" />

@@ -94,6 +94,8 @@
 #define IDM_VIEW_PROJECTS     40016 // consecutive for CheckMenuRadioItem
 #define IDM_VIEW_FILESYSTEM   40017
 #define IDM_VIEW_DESIGNER     40018
+#define IDM_VIEW_FORM_GRID    40019
+#define IDM_VIEW_FORM_GUIDES  40020
 
 // View > Show Symbols
 #define IDM_SHOW_SPACE_TAB     40041

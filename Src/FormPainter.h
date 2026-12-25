@@ -36,6 +36,9 @@ Font FontOf(const Component& component);
 /// The background: its own color or that of the parent.
 COLORREF ColorOf(const Component& component);
 
+/// Its size, whatever the scale is.
+TEXTMETRICW MetricsOf(const Font& font);
+
 /// Draws a form as it looks in Windows, in its own colors, whatever the theme of the application is. GDI+
 /// must be running.
 class Painter {
@@ -50,6 +53,8 @@ public:
     double Scale() const { return scale_; }
     int Scaled(int value) const;
     RECT Scaled(const RECT& rect) const;
+    /// The dots on the form, with their distance in its pixels; 0 for none.
+    void SetGrid(int distance) { grid_ = distance; }
     /// Forgets the pictures, as they belong to the text of the form.
     void Reset();
 
@@ -79,6 +84,7 @@ private:
     void ScrollBars(HDC dc, RECT& rect, bool horizontal, bool vertical);
     void Lines(HDC dc, const Component& component, const std::vector<std::wstring>& lines, RECT rect, bool checks);
     void PaintGrid(HDC dc, const Component& component, RECT rect);
+    void PaintDots(HDC dc, const Component& component, const RECT& rect, const Layout& layout);
     void PaintButton(HDC dc, const Component& component, const RECT& rect, bool flat);
     void PaintCheck(HDC dc, const Component& component, const RECT& rect, bool radio);
     void PaintLabel(HDC dc, const Component& component, const RECT& rect);
@@ -109,6 +115,7 @@ private:
     HIMAGELIST Images(const Component& component);
 
     double scale_ = 1;
+    int grid_ = 0;
     std::map<std::wstring, HTHEME> themes_;
     std::map<FontKey, HFONT> fonts_;
     std::map<const dfm::Value*, std::unique_ptr<Gdiplus::Bitmap>> pictures_;

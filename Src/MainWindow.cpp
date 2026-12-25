@@ -705,13 +705,16 @@ void MainWindow::SaveView()
     Settings::SaveView(view_);
 }
 
-/// To the file view and the menu.
+/// To the file view, the designer and the menu.
 void MainWindow::ApplyTextOptions()
 {
     const TextOptions& options = view_.text;
     file_.SetOptions(options);
     HMENU menu = GetMenu(hwnd_);
+    designer_.SetAids(view_.formGrid, view_.formGuidelines);
     for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
+                                 {IDM_VIEW_FORM_GRID, view_.formGrid},
+                                 {IDM_VIEW_FORM_GUIDES, view_.formGuidelines},
                                  {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
                                  {IDM_SHOW_LINE_ENDS, options.showLineEnds},
                                  {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
@@ -947,6 +950,12 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_WORD_WRAP:
         toggle(view_.text.wordWrap);
+        break;
+    case IDM_VIEW_FORM_GRID:
+        toggle(view_.formGrid);
+        break;
+    case IDM_VIEW_FORM_GUIDES:
+        toggle(view_.formGuidelines);
         break;
     case IDM_VIEW_MINIMAP:
         ShowMiniMap(!view_.miniMap);

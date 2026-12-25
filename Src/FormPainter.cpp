@@ -214,16 +214,34 @@ HTHEME Painter::ThemeFor(const wchar_t* name)
     return it->second;
 }
 
+HFONT CreateHandle(const Font& font, double scale)
+{
+    const int height = font.height == 0 ? -11 : font.height;
+    const int scaled = std::max(1, static_cast<int>(std::lround(std::abs(height) * scale)));
+    return CreateFontW(height < 0 ? -scaled : scaled, 0, 0, 0, font.bold ? FW_BOLD : FW_NORMAL, font.italic,
+                       font.underline, font.strikeOut, static_cast<DWORD>(font.charset), OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, font.name.c_str());
+}
+
+TEXTMETRICW MetricsOf(const Font& font)
+{
+    const HDC dc = GetDC(nullptr);
+    const HFONT handle = CreateHandle(font, 1);
+    const HGDIOBJ previous = SelectObject(dc, handle);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, previous);
+    DeleteObject(handle);
+    ReleaseDC(nullptr, dc);
+    return metrics;
+}
+
 HFONT Painter::Handle(const Font& font)
 {
     const int style = (font.bold ? 1 : 0) | font.italic << 1 | font.underline << 2 | font.strikeOut << 3;
     HFONT& handle = fonts_[{font.name, font.height, style, font.charset}];
     if (!handle) {
-        const int height = font.height == 0 ? -11 : font.height;
-        const int scaled = std::max(1, static_cast<int>(std::lround(std::abs(height) * scale_)));
-        handle = CreateFontW(height < 0 ? -scaled : scaled, 0, 0, 0, font.bold ? FW_BOLD : FW_NORMAL, font.italic,
-                             font.underline, font.strikeOut, static_cast<DWORD>(font.charset), OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, font.name.c_str());
+        handle = CreateHandle(font, scale_);
     }
     return handle;
 }
@@ -1228,6 +1246,41 @@ void Painter::PaintIcon(HDC dc, const Component& component, const RECT& rect)
     DrawComponentIcon(graphics, component.like, false);
 }
 
+/// As in C++Builder only on the form itself, not on a panel or behind a control with a window of its own.
+void Painter::PaintDots(HDC dc, const Component& component, const RECT& rect, const Layout& layout)
+{
+    constexpr int kNearest = 4; // closer dots would only be a gray area
+    if (grid_ <= 0 || grid_ * scale_ < kNearest || IsRectEmpty(&rect)) {
+        return;
+    }
+    const COLORREF back = ColorOf(component);
+    const bool dark = GetRValue(back) * 299 + GetGValue(back) * 587 + GetBValue(back) * 114 < 128000;
+    const int size  = std::max(1, static_cast<int>(scale_));
+    // One row for all: many single pixels take too long while something is dragged.
+    const HDC row = CreateCompatibleDC(dc);
+    const HBITMAP picture = CreateCompatibleBitmap(dc, Width(rect), size);
+    const HGDIOBJ previous = SelectObject(row, picture);
+    Fill(row, {0, 0, Width(rect), size}, back);
+    for (int i = 0; Scaled(i * grid_) < Width(rect); ++i) {
+        const int x = Scaled(i * grid_);
+        Fill(row, {x, 0, x + size, size}, dark ? RGB(0xB0, 0xB0, 0xB0) : RGB(0x40, 0x40, 0x40));
+    }
+    const int state = SaveDC(dc);
+    for (const Box& box : layout.Boxes()) {
+        if (box.component->parent == &component && !box.icon && box.component->Is(L"TWinControl")) {
+            const RECT covered = Scaled(box.bounds);
+            ExcludeClipRect(dc, covered.left, covered.top, covered.right, covered.bottom);
+        }
+    }
+    for (int i = 0; Scaled(i * grid_) < Height(rect); ++i) {
+        BitBlt(dc, rect.left, rect.top + Scaled(i * grid_), Width(rect), size, row, 0, 0, SRCCOPY);
+    }
+    RestoreDC(dc, state);
+    SelectObject(row, previous);
+    DeleteObject(picture);
+    DeleteDC(row);
+}
+
 void Painter::PaintBox(HDC dc, const Box& box, const Layout& layout)
 {
     if (IsRectEmpty(&box.visible)) {
@@ -1243,6 +1296,9 @@ void Painter::PaintBox(HDC dc, const Box& box, const Layout& layout)
         PaintIcon(dc, *box.component, Scaled(box.bounds));
     } else {
         PaintControl(dc, *box.component, Scaled(box.bounds), layout);
+        if (!box.component->parent && (box.component->Is(L"TCustomForm") || box.component->Is(L"TCustomFrame"))) {
+            PaintDots(dc, *box.component, Scaled(box.bounds), layout);
+        }
         if (IsActionBar(*box.component)) {
             for (const ActionBox& action : layout.Actions()) {
                 if (action.bar == box.component) {
