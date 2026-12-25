@@ -201,7 +201,7 @@ class Maker {
 public:
     Maker(const Context& context, const Source& source, const std::vector<Reference>& references)
         : context_(context), source_(source), references_(references), directory_(source.path.parent_path()),
-          stem_(source.path.stem().wstring())
+          stem_(source.path.stem().wstring()), configurations_(source.configurations)
     {
     }
 
@@ -211,6 +211,8 @@ private:
     void Evaluate();
     void EvaluateForToolset();
     std::wstring Obstacle() const;
+    std::wstring Obstacle(const Evaluated& project) const;
+    std::wstring LeaveOutPlatforms();
     const Evaluated& First() const { return evaluated_.front(); }
     const Evaluated* Find(const std::wstring& configuration, const std::wstring& platform) const;
     std::vector<const Evaluated*> WithFallbacks(const Evaluated& project) const;
@@ -260,7 +262,9 @@ private:
     const std::vector<Reference>& references_;
     const fs::path directory_;
     const std::wstring stem_;
+    std::vector<Configuration> configurations_; ///< Those that are generated.
     std::vector<Evaluated> evaluated_; ///< In the order of the configurations.
+    std::vector<Evaluated> others_;    ///< Of a platform that is not generated.
     std::wstring appType_;
     std::wstring pchHeader_;
     std::vector<Entry> entries_;
@@ -270,11 +274,20 @@ private:
 
 void Maker::Evaluate()
 {
-    for (const Configuration& configuration : context_.configurations) {
-        Evaluated& project   = evaluated_.emplace_back();
-        project.configuration = &configuration;
-        project.project       = std::make_unique<msbuild::Evaluation>(context_.files, source_.path,
-                                                                Globals(configuration), true);
+    const auto evaluate = [this](const Configuration& configuration) {
+        return Evaluated{.configuration = &configuration,
+                         .project       = std::make_unique<msbuild::Evaluation>(context_.files, source_.path,
+                                                                          Globals(configuration), true)};
+    };
+    for (const Configuration& configuration : source_.configurations) {
+        evaluated_.push_back(evaluate(configuration));
+    }
+    // Also without this platform, its lists of libraries may be the only ones, see WithFallbacks().
+    static const Configuration win32[]{{L"Debug", L"Win32", L"Win32"}, {L"Release", L"Win32", L"Win32"}};
+    if (!Find(L"Debug", L"Win32")) {
+        for (const Configuration& configuration : win32) {
+            others_.push_back(evaluate(configuration));
+        }
     }
     appType_ = First().Get(L"AppType");
     if (const auto headers = First().project->Items(L"PCHCompile"); !headers.empty()) {
@@ -308,7 +321,7 @@ void Maker::EvaluateForToolset()
     }
 }
 
-/// Why the toolset cannot build the project; empty if it can.
+/// Why the toolset cannot build the project on any platform; empty if it can.
 std::wstring Maker::Obstacle() const
 {
     const std::wstring projectType = First().Get(L"ProjectType");
@@ -335,29 +348,37 @@ std::wstring Maker::Obstacle() const
     if (First().project->Items(L"CppCompile").empty()) {
         return L"no C++ sources";
     }
-    for (const Evaluated& project : evaluated_) {
-        if (std::ranges::any_of(project.project->Items(L"DelphiCompile"), [](const msbuild::Item& item) {
-                return !HasExtension(item.include, {L".pas"});
-            })) {
-            return L"DelphiCompile without .pas";
-        }
-        if (!project.project->Items(L"LibFiles").empty() || !project.project->Items(L"DefFile").empty()) {
-            return L"library or .def files";
-        }
-        if (project.configuration->bdsPlatform == L"Win32" &&
-            !EqualNoCase(project.Get(L"BCC_UseClassicCompiler"), L"false")) {
-            return L"classic compiler bcc32";
-        }
+    return {};
+}
+
+/// Likewise, but only on the platform of this configuration.
+std::wstring Maker::Obstacle(const Evaluated& project) const
+{
+    if (std::ranges::any_of(project.project->Items(L"DelphiCompile"), [](const msbuild::Item& item) {
+            return !HasExtension(item.include, {L".pas"});
+        })) {
+        return L"DelphiCompile without .pas";
+    }
+    if (!project.project->Items(L"LibFiles").empty() || !project.project->Items(L"DefFile").empty()) {
+        return L"library or .def files";
+    }
+    if (project.configuration->bdsPlatform == L"Win32" &&
+        !EqualNoCase(project.Get(L"BCC_UseClassicCompiler"), L"false")) {
+        return L"classic compiler bcc32";
     }
     return {};
 }
 
 const Evaluated* Maker::Find(const std::wstring& configuration, const std::wstring& platform) const
 {
-    const auto it = std::ranges::find_if(evaluated_, [&](const Evaluated& project) {
-        return project.configuration->name == configuration && project.configuration->platform == platform;
-    });
-    return it != evaluated_.end() ? &*it : nullptr;
+    for (const std::vector<Evaluated>* projects : {&evaluated_, &others_}) {
+        for (const Evaluated& project : *projects) {
+            if (project.configuration->name == configuration && project.configuration->platform == platform) {
+                return &project;
+            }
+        }
+    }
+    return nullptr;
 }
 
 /// The configurations whose list of libraries is taken if the one of the project itself is empty, as C++Builder
@@ -533,7 +554,7 @@ void Maker::AddHead(Lines& lines, const wchar_t* kind) const
     lines.Add(Comment(L", " + std::wstring(kind)));
     lines.Add(std::format(L"<Project DefaultTargets=\"Build\" xmlns=\"{}\">", kNamespace));
     lines.Add(L"  <ItemGroup Label=\"ProjectConfigurations\">");
-    for (const Configuration& configuration : context_.configurations) {
+    for (const Configuration& configuration : configurations_) {
         lines.Add(std::format(L"    <ProjectConfiguration Include=\"{}\">", configuration.Key()));
         lines.Add(3, L"Configuration", configuration.name);
         lines.Add(3, L"Platform", configuration.platform);
@@ -623,7 +644,10 @@ void Maker::AddPackages(Lines& lines, Evaluated& project)
                 }
                 project.staticLibraries.clear();
             }
-            notes_.push_back(key + L" has no list of packages, that of " + candidate->configuration->Key() + L" is used");
+            if (candidate->configuration->name != project.configuration->name) { // that of Win32 is the usual case
+                notes_.push_back(key + L" has no list of packages, that of " + candidate->configuration->Key() +
+                                 L" is used");
+            }
             break;
         }
         if (imports.empty()) {
@@ -877,6 +901,11 @@ std::wstring Maker::ToolsetProject()
     for (const std::wstring& import : settings.imports) {
         text += L"  <Import Project=\"" + xml::Escape(FromSettings(import)) + L"\" />\r\n";
     }
+    if (text.find(L"<BcbBpiOutDir>") != std::wstring::npos) { // the linker does not make the folder, and the toolset only for Delphi units
+        text += L"  <Target Name=\"MakeBpiFolder\" BeforeTargets=\"PrepareForBuild\">\r\n"
+                L"    <MakeDir Directories=\"$(BcbBpiOutDir)\" />\r\n"
+                L"  </Target>\r\n";
+    }
     return text + L"  <ImportGroup Label=\"ExtensionTargets\" />\r\n</Project>\r\n";
 }
 
@@ -994,7 +1023,7 @@ std::string Maker::MakefileProject() const
         text = Replace(std::move(text), mark, xml::Escape(*value));
     }
     xml::Node project = xml::Parse(ToUtf8(text));
-    KeepConfigurations(project, context_.configurations);
+    KeepConfigurations(project, configurations_);
     if (!includes.empty()) {
         for (xml::Node& group : project.children) {
             for (xml::Node& property : group.children) {
@@ -1258,11 +1287,48 @@ std::string Maker::Filters() const
     return kUtf8Mark + ToUtf8(lines.Text());
 }
 
+/// Leaves out the optional platforms that the toolset cannot build. Returns why it cannot build another one, or
+/// nothing.
+std::wstring Maker::LeaveOutPlatforms()
+{
+    List obstructed;
+    std::wstring reason;
+    for (const Evaluated& project : evaluated_) {
+        if (const std::wstring obstacle = Obstacle(project); !obstacle.empty()) {
+            if (!project.configuration->optional) {
+                return obstacle;
+            }
+            reason = obstacle;
+            obstructed.push_back(project.configuration->platform);
+        }
+    }
+    const auto leftOut = [&obstructed](const Configuration& configuration) {
+        return Contains(obstructed, configuration.platform);
+    };
+    if (std::ranges::all_of(configurations_, leftOut)) {
+        return reason;
+    }
+    std::erase_if(configurations_, leftOut);
+    for (auto it = evaluated_.begin(); it != evaluated_.end();) {
+        if (leftOut(*it->configuration)) {
+            others_.push_back(std::move(*it));
+            it = evaluated_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return {};
+}
+
 ProjectFiles Maker::Make()
 {
     Evaluate();
     ProjectFiles result;
     result.makefileReason = Obstacle();
+    if (result.makefileReason.empty()) {
+        result.makefileReason = LeaveOutPlatforms();
+    }
+    result.configurations = configurations_;
     if (result.makefileReason.empty()) {
         EvaluateForToolset();
         CollectEntries();
@@ -1273,7 +1339,7 @@ ProjectFiles Maker::Make()
         result.project = MakefileProject();
         if (!context_.settings.userTemplate.empty()) {
             xml::Node user = xml::Parse(ReadTemplate(context_.settings.userTemplate));
-            KeepConfigurations(user, context_.configurations);
+            KeepConfigurations(user, configurations_);
             result.user = MakefileText(user, Comment());
         }
     }
