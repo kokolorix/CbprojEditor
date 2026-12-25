@@ -727,7 +727,7 @@ fs::path TargetPath(const Project& project, const std::vector<Property>& evaluat
     if (folder.empty()) { // that of a package is in the options of the IDE
         folder = value(project.package ? L"CBuilderBPLOutputPath" : L"IntermediateOutputDir");
     }
-    if (folder.empty()) {
+    if (folder.empty() && project.package) {
         return {};
     }
     std::wstring name = value(L"OutputName");

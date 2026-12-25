@@ -348,7 +348,7 @@ values:
 
 Every property of the project works as well, such as `$(IncludePath)`, with the value for the active configuration
 and platform. `$(Target)` does not know a suffix `$(Auto)` or an output folder that only the options of C++Builder
-name. A tool does not start if a file that it names is missing, such as `$(Group)` without a group.
+name, and its name is only right for Windows. A tool does not start if a file that it names is missing, such as `$(Group)` without a group.
 
 A value with spaces gets quotation marks by itself, and characters such as `&` in it are no commands. Only
 `$(DebuggerArgs)` stands for several arguments. In PowerShell a value works within `"..."`, but not within `'...'`.
