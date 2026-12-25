@@ -234,6 +234,7 @@
     <ClInclude Include="Src\Guidelines.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PaletteView.h" />
+    <ClInclude Include="Src\Places.h" />
     <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyGrid.h" />

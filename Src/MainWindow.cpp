@@ -421,6 +421,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
+            loose_.clear();
             ShowSelection();
             return 0;
         }
@@ -1279,14 +1280,16 @@ std::vector<std::filesystem::path> MainWindow::AskForProjects(const wchar_t* tit
                        {});
 }
 
-void MainWindow::Open(std::vector<std::filesystem::path> files)
+void MainWindow::Open(std::vector<std::filesystem::path> files, std::optional<Place> place)
 {
     FinishEditing();
     if (files.empty() || !ConfirmDiscard()) {
         return;
     }
     const bool temporary = files.size() > 1;
-    Load({std::move(files), temporary, false});
+    LoadRequest request{std::move(files), temporary};
+    request.place = std::move(place);
+    Load(std::move(request));
 }
 
 void MainWindow::Add(std::vector<std::filesystem::path> files)
@@ -1308,6 +1311,14 @@ void MainWindow::Load(LoadRequest request)
 {
     if (request.files.empty()) {
         return;
+    }
+    if (request.place) {
+        std::error_code error;
+        for (std::filesystem::path* path : {&request.place->project, &request.place->file}) {
+            if (std::filesystem::path full = std::filesystem::absolute(*path, error); !path->empty() && !error) {
+                *path = std::move(full);
+            }
+        }
     }
     for (std::filesystem::path& file : request.files) {
         std::error_code error;
@@ -1332,6 +1343,7 @@ void MainWindow::OnLoaded(WPARAM run)
     file_.SetLocked(false);
     FinishEditing();
     LoadRequest& request = result->request;
+    const std::optional<Place> place = std::exchange(request.place, std::nullopt);
     if (!request.reload && result->error.empty()) {
         ShowPage(false); // what was opened is there
     }
@@ -1368,6 +1380,7 @@ void MainWindow::OnLoaded(WPARAM run)
             MarkModified(); // of a project that was changed, removed and is back again
         }
     } else {
+        loose_.clear();
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
         edited_.Clear();
@@ -1391,6 +1404,9 @@ void MainWindow::OnLoaded(WPARAM run)
     UpdateSummary();
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
+    if (place) {
+        GoTo(*place);
+    }
 }
 
 /// The status text about the group.
@@ -1502,6 +1518,7 @@ void MainWindow::CloseFile()
 {
     CancelLoading();
     contentSearch_.Cancel();
+    loose_.clear();
     edited_.Clear();
     tree_.Clear();
     ShowFilterStatus();
@@ -1561,6 +1578,10 @@ void MainWindow::ShowProjectSelection()
 {
     const std::optional<PropertyFile> owner = SelectedPropertyFile();
     properties_.Show(tree_.SelectedSections(), owner ? owner->path : std::filesystem::path());
+    if (!loose_.empty()) {
+        ShowFile(loose_, true);
+        return;
+    }
     const std::wstring& path = tree_.SelectedFile();
     if (path.empty()) {
         file_.Clear();
@@ -1725,22 +1746,53 @@ void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
     if (!OnReadForm(file, bytes)) {
         return;
     }
-    if (view_.filesystem) {
-        explorer_.Select(file);
-        ShowSelection();
-    } else {
-        tree_.SelectFile(file);
+    Place place;
+    if (const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject()) {
+        place.project = project->path;
     }
-    if (!SamePath(file, file_.Path())) { // the tree does not show it, such as with a filter
-        ShowFile(file, fileEditable_);
-        ShowDesigner();
-        ShowFileStatus();
-        UpdateFindCommands();
-    }
+    place.file       = file;
+    place.filesystem = view_.filesystem;
     const std::string before = bytes.substr(0, std::min(position, bytes.size()));
     const size_t line = before.rfind('\n') + 1; // npos + 1 is 0
-    file_.Reveal({static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0});
-    SetFocus(file_.Handle());
+    place.position = TextPosition{static_cast<size_t>(std::ranges::count(before, '\n')), before.size() - line, 0};
+    GoTo(place);
+}
+
+bool MainWindow::GoTo(const Place& place, bool focus)
+{
+    std::error_code error;
+    if (!place.file.empty() && !edited_.Text(place.file) && !std::filesystem::is_regular_file(place.file, error)) {
+        SetStatus(L"Cannot find " + place.file.wstring());
+        return false;
+    }
+    FinishEditing();
+    ShowPage(place.filesystem);
+    loose_.clear();
+    const bool selected = place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
+    if (place.file.empty()) {
+        return selected;
+    }
+    if (!selected) { // it belongs to no project, or a filter hides it
+        loose_ = place.file;
+    }
+    if (place.filesystem || !SamePath(place.file, file_.Path())) { // the explorer does not tell
+        ShowSelection();
+    }
+    if (place.designer && FormShown() && *place.designer != view_.designer) {
+        SwitchDesigner(*place.designer);
+        SaveView();
+    }
+    if (place.position) {
+        file_.Reveal(*place.position);
+        if (Designing()) {
+            designer_.Reveal(*place.position);
+        }
+    }
+    ShowFileStatus();
+    if (focus) {
+        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    }
+    return true;
 }
 
 /// The header with the ancestor of a form: beside the form, among the files of the projects or where their
@@ -1795,6 +1847,11 @@ void MainWindow::OnFormStatus()
 void MainWindow::ShowExplorerSelection()
 {
     const std::vector<ExplorerItem> selection = explorer_.Selection();
+    if (!loose_.empty()) {
+        properties_.Show({});
+        ShowFile(loose_, true);
+        return;
+    }
     if (selection.size() != 1) {
         properties_.Show(selection.empty() ? std::vector<PropertySection>()
                                            : std::vector<PropertySection>{
@@ -1831,6 +1888,9 @@ void MainWindow::ShowPage(bool filesystem)
                                    IsChild(explorer_.Handle(), focus));
     const bool changed = view_.filesystem != filesystem;
     view_.filesystem = filesystem;
+    if (changed) {
+        loose_.clear();
+    }
     tabs_.SetActive(filesystem ? 1 : 0);
     explorer_.Show(filesystem);
     ShowWindow(filter_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
@@ -1855,6 +1915,7 @@ void MainWindow::OnExplorerSelection(bool focus)
     if (!view_.filesystem) {
         return;
     }
+    loose_.clear();
     ShowSelection();
     if (focus && (Designing() || file_.HasText())) {
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
@@ -1886,6 +1947,7 @@ void MainWindow::FilterProjects(ContentHits contents)
 {
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     if (tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)})) {
+        loose_.clear();
         ShowSelection();
     }
     SetCursor(previous);

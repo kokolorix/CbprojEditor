@@ -541,8 +541,10 @@ void FileView::Reveal(const TextPosition& position)
     }
     const sptr_t line  = std::min(static_cast<sptr_t>(position.line), sci_(SCI_GETLINECOUNT) - 1);
     const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
-    const sptr_t start = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
-                              static_cast<sptr_t>(position.column));
+    const sptr_t last  = sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
+    const sptr_t found = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
+                              static_cast<sptr_t>(position.column)); // 0 beyond the end of the text
+    const sptr_t start = found < first ? last : std::min(found, last);
     const sptr_t end   = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(start),
                               static_cast<sptr_t>(position.length));
     sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));

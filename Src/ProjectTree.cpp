@@ -783,6 +783,68 @@ void ProjectTree::SelectFile(const std::filesystem::path& file)
     SelectInProject([&file](const Node& node) { return node.source && EqualNoCase(node.source->path, file.native()); });
 }
 
+/// Whether the project has a node for the file, without making the nodes. The files that it requires are
+/// left out, as nobody looks at them.
+static bool Contains(const Project& project, const std::wstring& file)
+{
+    const auto same = [&file](const auto& entry) { return EqualNoCase(entry.path.c_str(), file); };
+    const auto among = [&same](const auto& self, const std::vector<BuildConfiguration>& configurations) -> bool {
+        return std::ranges::any_of(configurations, [&](const BuildConfiguration& configuration) {
+            return std::ranges::any_of(configuration.optionSets, same) || self(self, configuration.children);
+        });
+    };
+    return same(project) || std::ranges::any_of(project.files, [&same](const SourceFile& source) {
+               return same(source) || std::ranges::any_of(source.members, same);
+           }) || std::ranges::any_of(project.baseOptionSets, same) || among(among, project.configurations);
+}
+
+bool ProjectTree::Select(const std::filesystem::path& project, const std::filesystem::path& file)
+{
+    const auto shows = [&file](const Node& node) { return node.file && EqualNoCase(*node.file, file.native()); };
+    const auto select = [this](HTREEITEM item) {
+        if (item) {
+            TreeView_SelectItem(tree_, item); // expands those above it
+            TreeView_EnsureVisible(tree_, item);
+        }
+        return item != nullptr;
+    };
+    const HTREEITEM root = TreeView_GetRoot(tree_);
+    if (!root || (project.empty() && file.empty())) {
+        return false;
+    }
+    const bool group = !Info(root)->project;
+    if (group && !file.empty() && shows(*Info(root))) {
+        return select(root);
+    }
+    const Project* selected = SelectedProject();
+    const Project* active   = content_.active < content_.projects.size() ? &content_.projects[content_.active] : nullptr;
+    HTREEITEM best = nullptr;
+    int rank = 0;
+    for (HTREEITEM item = group ? TreeView_GetChild(tree_, root) : root; item; item = TreeView_GetNextSibling(tree_, item)) {
+        const Project& present = *Info(item)->project;
+        const bool wanted = !project.empty() && EqualNoCase(present.path.native(), project.native());
+        if (file.empty() ? !wanted : !Contains(present, file.native())) {
+            continue;
+        }
+        const int value = wanted ? 4 : &present == selected ? 3 : &present == active ? 2 : 1;
+        if (value > rank) {
+            best = item;
+            rank = value;
+        }
+    }
+    if (!best || file.empty() || shows(*Info(best))) {
+        return select(best);
+    }
+    // The node that is selected already may be one of several for the file.
+    if (const HTREEITEM present = TreeView_GetSelection(tree_); present && shows(*Info(present)) && SelectedProject() == Info(best)->project) {
+        return select(present);
+    }
+    if (!Filtered()) {
+        Populate(best);
+    }
+    return select(FindBelow(best, shows));
+}
+
 void ProjectTree::SelectFolder(const std::wstring& id)
 {
     SelectInProject([&id](const Node& node) { return node.folder && EqualNoCase(node.folder->id, id); });
