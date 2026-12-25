@@ -171,7 +171,7 @@ std::wstring_view Node::ChildText(std::wstring_view child) const
     return node ? std::wstring_view(node->text) : std::wstring_view();
 }
 
-Node Parse(std::string_view bytes)
+Node Parse(std::string_view bytes, Space space)
 {
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()), static_cast<UINT>(bytes.size())));
@@ -202,7 +202,9 @@ Node Parse(std::string_view bytes)
             break;
         }
         case XmlNodeType_EndElement:
-            Trim(open.back()->text);
+            if (space == Space::Trim) {
+                Trim(open.back()->text);
+            }
             open.pop_back();
             break;
         case XmlNodeType_Text:
@@ -229,13 +231,60 @@ Node Parse(std::string_view bytes)
     return std::move(document.children.front());
 }
 
-Node Load(const std::filesystem::path& file)
+Node Load(const std::filesystem::path& file, Space space)
 {
     std::string bytes;
     if (const std::wstring error = ReadFileBytes(file, bytes); !error.empty()) {
         throw Error(error);
     }
-    return Parse(bytes);
+    return Parse(bytes, space);
+}
+
+std::wstring Escape(std::wstring_view text)
+{
+    std::wstring result;
+    for (const wchar_t c : text) {
+        switch (c) {
+        case L'&': result += L"&amp;"; break;
+        case L'<': result += L"&lt;"; break;
+        case L'>': result += L"&gt;"; break;
+        case L'"': result += L"&quot;"; break;
+        case L'\'': result += L"&apos;"; break;
+        default: result += c;
+        }
+    }
+    return result;
+}
+
+std::string Write(const Node& root)
+{
+    std::wstring text;
+    const auto write = [&text](const auto& self, const Node& node, size_t depth) -> void {
+        const std::wstring indent(depth * 2, L' ');
+        text += indent + L'<' + node.name;
+        for (const auto& [name, value] : node.attributes) {
+            text += L' ' + name + L"=\"" + Escape(value) + L'"';
+        }
+        if (!node.children.empty()) {
+            text += L">\r\n";
+            for (const Node& child : node.children) {
+                self(self, child, depth + 1);
+            }
+            text += indent + L"</" + node.name + L">\r\n";
+        } else if (node.text.empty()) {
+            text += L" />\r\n";
+        } else {
+            text += L'>' + Escape(node.text) + L"</" + node.name + L">\r\n";
+        }
+    };
+    write(write, root, 0);
+    return ToUtf8(text);
+}
+
+bool SameContent(const Node& a, const Node& b)
+{
+    return a.name == b.name && a.text == b.text && a.attributes == b.attributes &&
+           std::ranges::equal(a.children, b.children, SameContent);
 }
 
 } // namespace xml

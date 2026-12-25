@@ -48,6 +48,12 @@
     <ClCompile Include="Src\ActionBars.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\BcbSwitches.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MsBuild.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\RibbonPainter.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -228,6 +234,12 @@
     <ClCompile Include="Src\VclPalette.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\VisualStudio.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VisualStudioProject.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="Doc\README.md">
@@ -262,6 +274,9 @@
     <ClInclude Include="Hlp\NamePattern.h">
       <Filter>Hlp</Filter>
     </ClInclude>
+    <ClInclude Include="Hlp\Parallel.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
     <ClInclude Include="Hlp\TextFile.h">
       <Filter>Hlp</Filter>
     </ClInclude>
@@ -281,6 +296,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ArrangeDialogs.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\BcbSwitches.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\BdsLib.h">
@@ -356,6 +374,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\MiniMap.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\MsBuild.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Project.h">
@@ -452,6 +473,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\VclPalette.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\VisualStudio.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\VisualStudioProject.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Res\resource.h">

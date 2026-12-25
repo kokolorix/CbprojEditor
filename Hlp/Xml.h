@@ -46,9 +46,22 @@ private:
     std::wstring message_;
 };
 
+enum class Space {
+    Trim, ///< None at the ends of a text.
+    Keep  ///< A text is as in the file, also the indentation between elements.
+};
+
 /// Returns the root element. Throws Error.
-Node Parse(std::string_view bytes);
+Node Parse(std::string_view bytes, Space space = Space::Trim);
 /// Likewise for a file.
-Node Load(const std::filesystem::path& file);
+Node Load(const std::filesystem::path& file, Space space = Space::Trim);
+
+/// The text of a new file, in UTF-8 with CRLF and two spaces for each level. An element with children
+/// loses its own text.
+std::string Write(const Node& root);
+/// Replaces the characters that have a meaning in XML, for a text or an attribute.
+std::wstring Escape(std::wstring_view text);
+/// Whether two trees are the same but for their places in the file.
+bool SameContent(const Node& a, const Node& b);
 
 } // namespace xml

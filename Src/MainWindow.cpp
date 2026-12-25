@@ -65,6 +65,7 @@ constexpr int kMinStatusWidth  = 100; // at 96 DPI, for the text on the left
 constexpr UINT kTextMessage    = WM_APP + 3; // the text in the editor differs from the file now
 constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
 constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
+constexpr UINT kGeneratedMessage = WM_APP + 6;
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -372,6 +373,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kSearchedMessage:
         OnContentsSearched(wParam);
         return 0;
+    case kGeneratedMessage:
+        OnGenerated(wParam);
+        return 0;
     case kTextMessage:
         MarkModified();
         UpdateTitle();
@@ -600,6 +604,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_DESTROY:
         loader_.Cancel();
+        generator_.Cancel();
         Updater::Stop();
         PostQuitMessage(0);
         return 0;
@@ -1147,6 +1152,10 @@ void MainWindow::OnCommand(int id)
     case IDM_PROJECT_REMOVE:
         RemoveSelected();
         break;
+    case IDM_GENERATE_SOLUTION:
+    case IDM_GENERATE_PROJECT:
+        GenerateVisualStudio(id == IDM_GENERATE_SOLUTION);
+        break;
     case IDM_PROPERTY_ADD:
         AddProperty();
         break;
@@ -1156,6 +1165,8 @@ void MainWindow::OnCommand(int id)
     case IDCANCEL: // IsDialogMessageW makes it from Escape
         if (loader_.Running()) {
             CancelLoading();
+        } else if (generator_.Running()) {
+            generator_.Stop();
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
@@ -1308,7 +1319,8 @@ void MainWindow::ShowTreeMenu(POINT point)
                                               IDM_NEW_OTHER, 0, IDM_NEW_FOLDER});
     AppendCommands(menu, {IDM_PROJECT_CLONE});
     FillMoveMenu(appendMenu(kMovePosition));
-    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD});
+    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD, 0,
+                          IDM_GENERATE_PROJECT});
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
@@ -1637,6 +1649,16 @@ void MainWindow::GoToHandedOver()
 
 void MainWindow::ShowProgress()
 {
+    if (!loader_.Running()) {
+        const size_t done  = generator_.Progress().done;
+        const size_t total = generator_.Progress().total;
+        const std::filesystem::path& file = generated_.only.empty() ? generated_.solution : generated_.only;
+        SetStatus(std::format(L"Generating for Visual Studio: {} (Esc cancels)", file.filename().wstring()));
+        SendMessageW(progress_, PBM_SETRANGE32, 0, static_cast<LPARAM>(std::max<size_t>(total, 1)));
+        SendMessageW(progress_, PBM_SETPOS, done, 0);
+        ShowWindow(progress_, SW_SHOWNA);
+        return;
+    }
     const size_t done  = loader_.Progress().done;
     const size_t total = loader_.Progress().total;
     std::wstring text  = L"Loading ";
@@ -1656,6 +1678,9 @@ void MainWindow::ShowProgress()
 
 void MainWindow::HideProgress()
 {
+    if (loader_.Running() || generator_.Running()) { // the other one goes on
+        return;
+    }
     KillTimer(hwnd_, kProgressTimer);
     ShowWindow(progress_, SW_HIDE);
     SetStatus(summary_);
@@ -2847,6 +2872,8 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_FOLDER_RENAME, folder},
                                       {IDM_PROJECT_CLONE, CanCloneSelected()},
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
+                                      {IDM_GENERATE_SOLUTION, CanGenerate(true)},
+                                      {IDM_GENERATE_PROJECT, CanGenerate(false)},
                                       {IDM_PROPERTY_ADD, project && levels},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -2859,6 +2886,135 @@ void MainWindow::UpdateEditCommands()
     const HMENU projectMenu = GetSubMenu(menu, kProjectMenu);
     EnableMenuItem(projectMenu, kNewPosition, MF_BYPOSITION | (writable ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(projectMenu, kMovePosition, MF_BYPOSITION | (CanMoveSelected() ? MF_ENABLED : MF_GRAYED));
+}
+
+// --- Visual Studio ---
+
+/// The solution for what is open, or the selected project.
+bool MainWindow::CanGenerate(bool solution) const
+{
+    if (generator_.Running()) {
+        return false;
+    }
+    if (solution) { // a temporary group has no place for one
+        return !tree_.Content().projects.empty() && tree_.Content().kind != ProjectGroup::Kind::Temporary;
+    }
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    return project && project->error.empty();
+}
+
+void MainWindow::GenerateVisualStudio(bool solution)
+{
+    FinishEditing();
+    if (!CanGenerate(solution)) {
+        return;
+    }
+    vs::Request request;
+    const ProjectGroup& group = tree_.Content();
+    request.group = group.path;
+    std::ranges::transform(group.projects, std::back_inserter(request.projects), &Project::path);
+    if (solution) {
+        request.solution = group.path.empty() ? request.projects.front() : group.path;
+        request.solution.replace_extension(L".slnx");
+    } else {
+        request.only = tree_.SelectedProject()->path;
+    }
+    if (ConfirmDiscard()) { // the generator reads the files on the disk
+        StartGenerating(std::move(request));
+    }
+}
+
+void MainWindow::StartGenerating(vs::Request request)
+{
+    generated_ = request;
+    generator_.Start(std::move(request), hwnd_, kGeneratedMessage);
+    SetTimer(hwnd_, kProgressTimer, kProgressInterval, nullptr);
+    UpdateEditCommands();
+}
+
+void MainWindow::OnGenerated(WPARAM run)
+{
+    const std::unique_ptr<vs::Report> report = generator_.Take(run);
+    if (!report) {
+        return;
+    }
+    HideProgress();
+    UpdateEditCommands();
+    ShowGenerated(*report);
+}
+
+namespace {
+
+/// One line for each entry, but not more than fit on a screen.
+std::wstring Lines(const std::vector<std::wstring>& entries)
+{
+    constexpr size_t kMaxLines = 15;
+    std::wstring result;
+    for (size_t i = 0; i < std::min(entries.size(), kMaxLines); ++i) {
+        result += L"\n" + entries[i];
+    }
+    return entries.size() > kMaxLines ? result + std::format(L"\nand {} more", entries.size() - kMaxLines) : result;
+}
+
+} // namespace
+
+/// The numbers go to the status bar. A window opens for what the user has to know or to decide only.
+void MainWindow::ShowGenerated(const vs::Report& report)
+{
+    const auto count = [](size_t number, const wchar_t* one, const wchar_t* more) {
+        return std::format(L"{} {}", number, number == 1 ? one : more);
+    };
+    std::wstring text = report.canceled ? L"Generating for Visual Studio canceled: "
+                                        : (generated_.only.empty() ? generated_.solution : generated_.only)
+                                                  .filename()
+                                                  .wstring() + L": ";
+    text += count(report.written.size(), L"file", L"files") + L" written, " + std::to_wstring(report.unchanged) +
+            L" unchanged";
+    if (!report.makefiles.empty()) {
+        text += L", " + count(report.makefiles.size(), L"makefile project", L"makefile projects");
+    }
+    if (!report.errors.empty()) {
+        text += L", " + count(report.errors.size(), L"error", L"errors");
+    }
+    if (!loader_.Running()) {
+        SetStatus(text);
+    }
+    if (report.canceled || !IsWindowEnabled(hwnd_)) { // no second window above another one
+        return;
+    }
+    if (!report.errors.empty()) {
+        MessageBoxW(hwnd_,
+                    ((generated_.only.empty() ? L"The solution was not written, as there are errors:\n"
+                                              : L"The project could not be generated:\n") +
+                     Lines(report.errors)).c_str(),
+                    kTitle, MB_OK | MB_ICONERROR);
+    } else if (!report.foreign.empty()) {
+        std::vector<std::wstring> names;
+        std::ranges::transform(report.foreign, std::back_inserter(names),
+                               [](const std::filesystem::path& file) { return file.wstring(); });
+        const std::wstring question =
+            L"These files do not come from CbprojEditor and were left as they are:\n" + Lines(names) +
+            L"\n\nReplace them?";
+        if (MessageBoxW(hwnd_, question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES &&
+            !generator_.Running()) {
+            vs::Request request = generated_;
+            request.replace = true;
+            StartGenerating(std::move(request));
+        }
+    } else {
+        std::wstring details;
+        if (!report.makefiles.empty()) {
+            details = L"These projects call MSBuild of C++Builder, as the toolset cannot build them:\n" +
+                      Lines(report.makefiles);
+        }
+        if (!report.notes.empty()) {
+            details += (details.empty() ? L"Notes:\n" : L"\n\nNotes:\n") + Lines(report.notes);
+        }
+        const bool known = details == std::exchange(generatedDetails_, details);
+        if (!known && !details.empty()) {
+            MessageBoxW(hwnd_, (text + L"\n\n" + details).c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
+        }
+    }
 }
 
 void MainWindow::AddFiles()
