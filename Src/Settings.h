@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "CodeStyles.h"
+#include "NavigationHistory.h"
 #include "Theme.h"
 
 /// What the application remembers, in %LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini:
@@ -38,6 +39,7 @@
 ///     SearchContents=0
 ///     SearchRequires=1
 ///     CheckForUpdates=1
+///     HistoryLength=200
 ///     [Explorer]
 ///     Root1=C:\Projects
 ///     FilterMatchCase=0
@@ -54,6 +56,7 @@
 /// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
+/// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects. The roots
 /// of the explorer are there only if the user has chosen some. BDSLIB is only read, never written;
 /// without it the folder is looked up, see BdsLibFolder().
@@ -85,6 +88,7 @@ struct View {
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool checkForUpdates = true; ///< By itself, see Updater.
+    int historyLength = NavigationHistory::kDefaultLength;
 };
 
 /// The tab with the folders, see ExplorerView.
