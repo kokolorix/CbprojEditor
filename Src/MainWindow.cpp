@@ -1626,6 +1626,7 @@ void MainWindow::GoToHandedOver()
     if (!place || !HasOpen(line)) { // something else was opened in the meantime
         return;
     }
+    RecordPlace(); // where the user comes from
     if (!GoTo(*place) && place->file.empty()) {
         SetStatus(L"The group does not show " + place->project.wstring());
     }
