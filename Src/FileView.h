@@ -80,6 +80,8 @@ public:
     void SetHidden(bool hidden);
     /// In bytes from the start of the text.
     size_t CaretPosition() const { return static_cast<size_t>(sci_(SCI_GETCURRENTPOS)); }
+    /// In UTF-8, as the user sees it now.
+    std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
     /// False as well if the file cannot be shown.
     bool HasText() const { return Visible() && file_.error.empty(); }
     /// Language, encoding and line ends for the status bar; empty if there is no text.
@@ -131,7 +133,6 @@ private:
     void SetFile(const std::wstring& path, TextFile file, std::string bytes);
     void SetText();
     bool ReplaceText(const TextFile& file);
-    std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
     void UpdateReadOnly();
     void OnTyped(const SCNotification& change);
     void OnInsertCheck(const SCNotification& change);

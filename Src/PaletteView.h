@@ -29,6 +29,8 @@ public:
     bool Create(HWND parent, int id, Owner& owner);
     HWND Handle() const { return hwnd_; }
 
+    /// nullptr if it is none, but a page.
+    const vcl::Creation* Selected() const;
     /// After the component was added or that was cancelled.
     void Release();
     void SetFont(HFONT font, UINT dpi);
@@ -45,7 +47,6 @@ private:
     void Fill();
     void Layout();
     void UpdateIcons();
-    const vcl::Creation* Selected() const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
     HWND hwnd_ = nullptr;

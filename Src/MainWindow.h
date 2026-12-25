@@ -95,6 +95,7 @@ private:
     void ShowRecentMenu();
     void ShowUpdateState();
     void ShowUpdates(bool about);
+    void ShowHelp();
     void Layout();
     void OnCommand(int id);
     std::vector<std::filesystem::path> AskForProjects(const wchar_t* title);

@@ -63,6 +63,9 @@
     <ClCompile Include="Src\ContentSearch.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\DocWiki.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Dfm.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -284,6 +287,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ContentSearch.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\DocWiki.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Dfm.h">

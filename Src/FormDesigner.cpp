@@ -959,10 +959,11 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     }
     separate();
     append(kText, SelectedPosition().has_value(), L"View as Te&xt\tAlt+F12");
+    append(IDM_HELP_TOPIC, true, L"C++Builder &Help\tF1");
     const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x,
                                                           point.y, 0, panel_, nullptr));
     DestroyMenu(menu);
-    if (command >= IDM_FORM_ALIGN_GRID && command <= IDM_FORM_HIDE) {
+    if ((command >= IDM_FORM_ALIGN_GRID && command <= IDM_FORM_HIDE) || command == IDM_HELP_TOPIC) {
         SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, command, 0);
         return;
     }
@@ -991,6 +992,30 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         break;
     default: break;
     }
+}
+
+docwiki::Topic FormDesigner::HelpTopic() const
+{
+    const HWND focus = GetFocus();
+    if (IsChild(palette_.Handle(), focus)) {
+        if (const vcl::Creation* component = palette_.Selected()) {
+            return docwiki::ForType(component->className);
+        }
+    }
+    const form::Target target = model_ ? form::Resolve(*model_, selection_) : form::Target();
+    if (!target.component) {
+        return {};
+    }
+    if (!target.like) {
+        return docwiki::ForType(target.className);
+    }
+    if (const form::Row* row = grid_.Selected(); row && (focus == grid_.Handle() || IsChild(grid_.Handle(), focus))) {
+        return docwiki::ForProperty(*target.like, row->path);
+    }
+    if (const Node* node = focus == tree_ ? NodeOf(TreeView_GetSelection(tree_)) : nullptr; node && !node->collection.empty()) {
+        return docwiki::ForProperty(*target.like, node->collection);
+    }
+    return docwiki::ForType(target.like->name);
 }
 
 // --- Places in the text ---

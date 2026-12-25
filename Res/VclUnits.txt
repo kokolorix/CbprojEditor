@@ -1,0 +1,8 @@
+System Exception
+System.Classes TComponent TStringList TStrings TNotifyEvent TPersistent
+System.UITypes TColor TCursor
+Vcl.Controls TControl TWinControl TAlign
+Vcl.Forms TForm TCustomForm
+Vcl.Graphics TFont TBitmap
+Vcl.StdCtrls TButton TCustomButton TCustomButton.TButtonStyle TEdit TCustomEdit TLabel
+Vcl.ComCtrls TListView TListColumns TListColumn

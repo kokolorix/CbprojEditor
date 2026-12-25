@@ -6,6 +6,7 @@
 #define IDR_MAIN 100
 #define IDR_VCL_CATALOG 110 // see Tools/VclCatalog.cpp
 #define IDR_VCL_PALETTE 111 // see Tools/VclPalette.cpp
+#define IDR_VCL_UNITS   115 // see Tools/VclCatalog.cpp
 
 #ifndef IDC_STATIC
 #define IDC_STATIC (-1)
@@ -123,6 +124,7 @@
 #define IDM_HELP_UPDATES      40081
 #define IDM_HELP_UPDATES_AUTO 40082
 #define IDM_HELP_ABOUT        40083
+#define IDM_HELP_TOPIC        40084
 #define IDM_VIEW_EXPAND_ALL   40011
 #define IDM_VIEW_COLLAPSE_ALL 40012
 #define IDM_VIEW_PROPERTIES   40013

@@ -133,6 +133,7 @@
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
     <ClCompile Include="Src\Dfm.cpp" />
+    <ClCompile Include="Src\DocWiki.cpp" />
     <ClCompile Include="Src\DfmEdit.cpp" />
     <ClCompile Include="Src\DfmLexer.cpp" />
     <ClCompile Include="Src\EditedFiles.cpp" />
@@ -201,6 +202,7 @@
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
     <ClInclude Include="Src\Dfm.h" />
+    <ClInclude Include="Src\DocWiki.h" />
     <ClInclude Include="Src\DfmEdit.h" />
     <ClInclude Include="Src\DfmLexer.h" />
     <ClInclude Include="Src\EditedFiles.h" />
