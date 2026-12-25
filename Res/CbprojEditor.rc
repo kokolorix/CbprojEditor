@@ -75,6 +75,19 @@ BEGIN
         MENUITEM "Rena&me Folder...",         IDM_FOLDER_RENAME
         MENUITEM "&Remove\tDel",              IDM_PROJECT_REMOVE // the text names what it removes
         MENUITEM SEPARATOR
+        MENUITEM "Ac&tivate Project",         IDM_PROJECT_ACTIVATE
+        MENUITEM "Build &Sooner",             IDM_BUILD_SOONER
+        MENUITEM "Build &Later",              IDM_BUILD_LATER
+        MENUITEM "&Build Order...",           IDM_BUILD_ORDER
+        MENUITEM SEPARATOR
+        MENUITEM "Show in File &Explorer",    IDM_SHOW_IN_EXPLORER
+        POPUP "Copy Pat&h"
+        BEGIN
+            MENUITEM "File &Name",        IDM_COPY_NAME
+            MENUITEM "&Relative Path",    IDM_COPY_RELATIVE
+            MENUITEM "&Full Path",        IDM_COPY_FULL
+        END
+        MENUITEM SEPARATOR
         MENUITEM "&Add Property...",          IDM_PROPERTY_ADD
         MENUITEM "Remove Pr&operty\tDel",     IDM_PROPERTY_REMOVE
     END
@@ -82,6 +95,11 @@ BEGIN
     BEGIN
         MENUITEM "Pro&jects\tCtrl+Shift+P",   IDM_VIEW_PROJECTS
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
+        POPUP "S&ort Projects"
+        BEGIN
+            MENUITEM "By &Build Order", IDM_SORT_BUILD_ORDER
+            MENUITEM "By &Name",        IDM_SORT_NAME
+        END
         MENUITEM SEPARATOR
         MENUITEM "&Expand All",      IDM_VIEW_EXPAND_ALL
         MENUITEM "&Collapse All",    IDM_VIEW_COLLAPSE_ALL

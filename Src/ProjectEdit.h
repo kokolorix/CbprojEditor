@@ -63,4 +63,15 @@ std::string AddProjects(std::string_view text, const std::filesystem::path& grou
 std::string RemoveProject(std::string_view text, const std::filesystem::path& group,
                           const std::filesystem::path& project);
 
+/// Puts the projects of a group into another order, which is the one in which they are built: in its list, their
+/// targets, and in the targets that build all of them. What does not belong to one of the projects stays where it is.
+std::string OrderProjects(std::string_view text, const std::filesystem::path& group,
+                          const std::vector<std::filesystem::path>& order);
+
+/// Sets the active project in the text of a .groupproj.local, see ActiveProjectFile(). Without a text it makes one.
+std::string SetActiveProject(std::string_view text, const std::filesystem::path& project);
+
+/// The path as a project or a group in the directory names it. It is the full path if it is on another drive.
+std::wstring RelativePath(const std::filesystem::path& file, const std::filesystem::path& directory);
+
 } // namespace ProjectEdit

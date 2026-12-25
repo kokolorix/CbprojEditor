@@ -108,7 +108,28 @@ bool IsProject(const fs::path& file)
     return EqualNoCase(extension, L".cbproj") || EqualNoCase(extension, L".groupproj");
 }
 
+/// The last part of a path, also of a folder in an archive, which ends with a separator.
+std::wstring NameOf(std::wstring path)
+{
+    while (path.size() > 1 && path.ends_with(L'\\')) {
+        path.pop_back();
+    }
+    const size_t separator = path.rfind(L'\\');
+    return separator == std::wstring::npos || separator + 1 == path.size() ? path : path.substr(separator + 1);
+}
+
 } // namespace
+
+bool ShowInFileExplorer(const fs::path& path)
+{
+    const PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str());
+    if (!item) {
+        return false;
+    }
+    const bool shown = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
+    ILFree(item);
+    return shown;
+}
 
 // --- ExplorerItem ---
 
@@ -1195,24 +1216,40 @@ void ExplorerView::CopySelection() const
     }
 }
 
-void ExplorerView::CopyPaths() const
+/// Below the folder in this view that holds the item; its name if the item is such a folder itself.
+std::wstring ExplorerView::RelativePath(const ExplorerItem& item) const
+{
+    const std::wstring title = item.Title();
+    std::wstring relative = NameOf(title);
+    for (const fs::path& root : roots_) { // the longest one if they are nested in each other
+        std::wstring above = root.wstring();
+        if (!above.ends_with(L'\\')) {
+            above += L'\\';
+        }
+        if (title.size() > above.size() && EqualNoCase(title.substr(0, above.size()), above) &&
+            (relative.size() > title.size() - above.size() || relative == NameOf(title))) {
+            relative = title.substr(above.size());
+        }
+    }
+    return relative;
+}
+
+void ExplorerView::CopyPaths(PathKind kind) const
 {
     std::wstring text;
     for (const ExplorerItem& item : Selection()) {
-        text += (text.empty() ? L"" : L"\r\n") + item.Title();
+        text += (text.empty() ? L"" : L"\r\n") + (kind == PathKind::Name       ? NameOf(item.Title())
+                                                 : kind == PathKind::Relative ? RelativePath(item)
+                                                                              : item.Title());
     }
     CopyToClipboard(hwnd_, text);
 }
 
-void ExplorerView::ShowInFileExplorer() const
+void ExplorerView::ShowSelectionInFileExplorer() const
 {
     const std::vector<ExplorerItem> selection = Selection();
-    if (selection.empty()) {
-        return;
-    }
-    if (const PIDLIST_ABSOLUTE item = ILCreateFromPathW(selection.front().file.c_str())) {
-        SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-        ILFree(item);
+    if (!selection.empty()) {
+        ::ShowInFileExplorer(selection.front().file);
     }
 }
 
@@ -1300,7 +1337,9 @@ void ExplorerView::OnContextMenu(POINT point)
         kOpen = 1,
         kAdd,
         kCopy,
-        kCopyPath,
+        kCopyName,
+        kCopyRelative,
+        kCopyFull,
         kShow,
         kOpenFolder,
         kUseAsRoot,
@@ -1322,7 +1361,11 @@ void ExplorerView::OnContextMenu(POINT point)
         separator();
     }
     add(kCopy, L"&Copy\tCtrl+C", usable);
-    add(kCopyPath, L"Copy &Path", usable);
+    const HMENU paths = CreatePopupMenu(); // goes with the menu
+    AppendMenuW(paths, MF_STRING, kCopyName, L"File &Name");
+    AppendMenuW(paths, MF_STRING, kCopyRelative, L"&Relative Path");
+    AppendMenuW(paths, MF_STRING, kCopyFull, L"&Full Path");
+    AppendMenuW(menu, MF_POPUP | (usable ? MF_ENABLED : MF_GRAYED), reinterpret_cast<UINT_PTR>(paths), L"Copy &Path");
     add(kShow, L"Show in File &Explorer", usable);
     separator();
     add(kOpenFolder, L"Open &Folder...");
@@ -1343,11 +1386,13 @@ void ExplorerView::OnContextMenu(POINT point)
     case kCopy:
         CopySelection();
         break;
-    case kCopyPath:
-        CopyPaths();
+    case kCopyName:
+    case kCopyRelative:
+    case kCopyFull:
+        CopyPaths(static_cast<PathKind>(command - kCopyName));
         break;
     case kShow:
-        ShowInFileExplorer();
+        ShowSelectionInFileExplorer();
         break;
     case kOpenFolder:
         AskForFolders();

@@ -185,6 +185,7 @@ View LoadView()
     view.formGuidelines = ReadInt(kView, L"FormGuidelines", view.formGuidelines, 0, 1) != 0;
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
+    view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
@@ -212,6 +213,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
     WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
     WriteInt(kView, L"Filesystem", view.filesystem);
+    WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);

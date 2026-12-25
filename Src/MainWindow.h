@@ -75,6 +75,7 @@ private:
     void UpdateIcons();
     void SaveView();
     void ApplyTextOptions();
+    void ApplyProjectOrder();
     void FillRecentMenu();
     void ShowRecentMenu();
     void ShowUpdateState();
@@ -110,10 +111,12 @@ private:
     void UpdateFindCommands();
 
     // Changing the projects and the group
-    bool Edit(const std::filesystem::path& file, size_t hash,
+    bool Edit(const std::filesystem::path& file, std::optional<size_t> hash,
               const std::function<std::string(const std::string&)>& change,
               const std::function<std::vector<EditedFiles::Edit>()>& others = {});
     void ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded = {});
+    void ShowActiveProject();
+    bool IsActiveProjectFile(const std::filesystem::path& file) const;
     void FinishEditing();
     void OnFileCommand(int code);
     void CommitText();
@@ -160,6 +163,14 @@ private:
     size_t AddToGroup(ProjectGroup more);
     bool CanRemoveSelected() const;
     void RemoveSelected();
+    bool CanActivateSelected() const;
+    void ActivateSelected();
+    std::optional<size_t> SelectedBuildPlace() const;
+    void MoveInBuildOrder(bool sooner);
+    void ChangeBuildOrder();
+    std::filesystem::path SelectedPath() const;
+    void ShowSelectedInExplorer();
+    void CopySelectedPath(int id);
     void AddProperty();
     void RemoveProperty();
 

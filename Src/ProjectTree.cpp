@@ -4,7 +4,9 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <numeric>
 #include <string_view>
+#include <utility>
 
 #include "TreeText.h"
 
@@ -377,7 +379,14 @@ void ProjectTree::Build()
 void ProjectTree::InsertProjects(HTREEITEM parent)
 {
     const bool single = content_.kind == ProjectGroup::Kind::Single;
-    for (size_t i = 0; i < content_.projects.size(); ++i) {
+    std::vector<size_t> order(content_.projects.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    if (byName_) {
+        std::ranges::stable_sort(order, [this](size_t a, size_t b) {
+            return _wcsicmp(content_.projects[a].name.c_str(), content_.projects[b].name.c_str()) < 0;
+        });
+    }
+    for (const size_t i : order) {
         const Project& project = content_.projects[i];
         Node node = MakeProject(project, single || i == content_.active);
         if (Filtered()) {
@@ -448,6 +457,16 @@ bool ProjectTree::SetFilter(Filter filter)
     Rebuild();
     selected = Info(TreeView_GetSelection(tree_));
     return selected && selected->key != shown;
+}
+
+void ProjectTree::SortByName(bool byName)
+{
+    if (byName != std::exchange(byName_, byName)) {
+        Rebuild();
+        if (const HTREEITEM selected = TreeView_GetSelection(tree_)) {
+            TreeView_EnsureVisible(tree_, selected);
+        }
+    }
 }
 
 void ProjectTree::Rebuild()
@@ -633,7 +652,7 @@ size_t ProjectTree::Add(ProjectGroup more)
 
     // The nodes that are there stay, and with them what is expanded and selected.
     HTREEITEM last = nullptr;
-    if (Filtered()) {
+    if (Filtered() || byName_) {
         std::ranges::move(more.projects, std::back_inserter(content_.projects));
         Rebuild();
     } else {

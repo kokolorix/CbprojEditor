@@ -40,6 +40,8 @@ public:
     /// is still there; otherwise the node above it is selected.
     void Update(const std::function<void(ProjectGroup&)>& change);
     void Clear();
+    /// Whether a group shows its projects by name; otherwise they are in its order, in which they are built.
+    void SortByName(bool byName);
     void ExpandAll(bool expand);
 
     /// Keeps the selection if the node is still there. Without a filter the tree is again as it was
@@ -154,6 +156,7 @@ private:
     ProjectGroup content_;
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
 
+    bool byName_ = false; ///< The order of the projects.
     Filter filter_;
     bool showsAll_ = true;             ///< The tree was built without a filter.
     size_t matches_ = 0;
