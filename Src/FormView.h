@@ -10,15 +10,38 @@
 #include "FormModel.h"
 #include "FormPainter.h"
 
-/// Shows a form as the designer of C++Builder does, with handles around the selected component. The mouse
-/// and the arrow keys move it and change its size. The view changes nothing itself, it tells its owner.
+/// Shows a form as the designer of C++Builder does, with handles around the selected components. The mouse
+/// and the arrow keys move them and change their size. The view changes nothing itself, it tells its owner.
 class FormView {
 public:
+    /// The bounds in the parent before and after; for the form itself those of the client area.
+    struct Place {
+        const form::Component* component = nullptr;
+        RECT from{};
+        RECT to{};
+    };
+
+    enum class Command { Delete, Cut, Copy, Paste, Rename };
+
     class Owner {
     public:
-        virtual void OnViewSelect(const form::Component& component) = 0;
-        /// Its bounds in the parent before and after; for the form itself those of the client area.
-        virtual void OnViewPlace(const form::Component& component, const RECT& from, const RECT& to) = 0;
+        /// The first one is what the others follow, for example in the status bar.
+        virtual void OnViewSelect(const form::Components& components) = 0;
+        /// Something on a ribbon or a toolbar, which an item of an action manager stands for.
+        virtual void OnViewSelectItem(const form::ActionItem& item) = 0;
+        virtual void OnViewPlace(const std::vector<Place>& places) = 0;
+        /// A component of the palette goes here, see SetTool().
+        ///
+        /// @param wanted  What is under the mouse.
+        /// @param place   In the client area of the form, without a size after a click.
+        /// @param free    Off the grid.
+        /// @param keep    There will be another one.
+        virtual void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) = 0;
+        /// Escape instead of that.
+        virtual void OnViewToolCancelled() = 0;
+        virtual void OnViewCommand(Command command) = 0;
+        /// A double click.
+        virtual void OnViewOpen(const form::Component& component) = 0;
         /// Enter: on to the properties.
         virtual void OnViewEnter() = 0;
         /// At a point on the screen.
@@ -43,9 +66,17 @@ public:
     void ShowProblem(const std::wstring& problem);
     /// Forgets the model.
     void Clear();
-    /// Shows the page that it is on; nullptr for nothing.
-    void Select(const form::Component* component);
+    /// Shows the page that the first one is on.
+    void Select(const form::Components& components);
+    /// Marks an item on a bar and shows its page. Returns false if there is none, and nothing is marked then.
+    bool MarkItem(const form::Component* manager, const std::vector<std::pair<std::wstring, size_t>>& path);
     void SetEditable(bool editable) { editable_ = editable; }
+    /// The mouse now shows where a new component goes, until SetTool(false).
+    void SetTool(bool active);
+    /// Where the children of a component are, from the corner of the client area of the form; nothing if it is not
+    /// shown.
+    std::optional<RECT> ClientOf(const form::Component& component) const;
+    SIZE Measure(const form::Component& component, const std::wstring& text) { return painter_.Measure(component, text); }
 
     void SetFont(HFONT font, UINT dpi);
     void ApplyTheme();
@@ -70,15 +101,22 @@ private:
     void Scroll(int bar, int request);
     void ScrollTo(int x, int y);
     void Reveal(const form::Component& component);
+    void Reveal(const RECT& rect);
+    const form::ActionBox* Marked() const;
     void Redraw();
+    /// Turns to the pages that the component is on. Returns whether they were behind.
+    bool TurnTo(const form::Component* component);
     void Paint(HDC dc);
     void PaintHandles(HDC dc);
 
     SIZE ContentSize() const;
     POINT Origin() const; ///< Of the client area of the form, in the window.
     POINT ToForm(POINT point) const;
-    /// The selected component in the window.
-    std::optional<RECT> SelectedRect() const;
+    /// The first one that is selected; nullptr if nothing is.
+    const form::Component* First() const { return selected_.empty() ? nullptr : selected_.front(); }
+    bool IsSelected(const form::Component& component) const;
+    /// A component in the window.
+    std::optional<RECT> RectOf(const form::Component* component) const;
     RECT HandleRect(const RECT& rect, int edges) const;
     int HandleAt(POINT point) const;
     /// Which edges can be dragged, and whether it can be moved.
@@ -86,8 +124,15 @@ private:
 
     void OnButtonDown(POINT point);
     void OnMouseMove(POINT point);
-    void Preview(const RECT& bounds);
+    void OnButtonUp();
+    /// Notes where the selected components are that can be moved or sized, without those in another one.
+    void Start(int edges);
+    void Preview(const std::vector<Place>& places);
     void Finish(bool apply);
+    /// Selects what the frame touches in the container where it began.
+    void FinishFrame(bool apply);
+    void SelectAll();
+    void Toggle(const form::Component& component);
     void SelectNeighbor(int dx, int dy);
     void Nudge(int dx, int dy, bool size, int step);
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
@@ -101,8 +146,11 @@ private:
     form::Painter painter_;
     form::Pages pages_;
     form::Layout layout_;
-    const form::Component* selected_ = nullptr;
+    form::Components selected_;
+    const form::Component* manager_ = nullptr; ///< Of the marked item.
+    std::vector<std::pair<std::wstring, size_t>> marked_;
     bool editable_ = true;
+    bool tool_ = false;
     int zoom_ = 100;
     int wheel_ = 0;  ///< What is left of a turn that was too small.
     POINT scroll_{};
@@ -114,7 +162,10 @@ private:
     int dragging_ = 0; ///< The edges that the mouse moves; 0 for none.
     bool started_ = false; ///< The mouse has moved far enough.
     bool nudging_ = false; ///< Likewise with the keys, until they are released.
+    bool sizing_ = false;  ///< With the keys.
+    const form::Component* clicked_ = nullptr; ///< One of several, which a click without moving selects alone.
     POINT start_{};
-    RECT before_{};
-    std::optional<RECT> moved_; ///< The new bounds in the parent, not yet applied.
+    std::vector<Place> places_; ///< The new bounds are not yet applied.
+    const form::Component* container_ = nullptr; ///< In which the mouse draws a frame; nullptr if it does not.
+    POINT corner_{}; ///< Of the frame, opposite to where it began.
 };

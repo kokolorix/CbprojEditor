@@ -4,10 +4,10 @@
 
 #include <functional>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
+#include "ActionBars.h"
 #include "FormModel.h"
 
 /// Where the components of a form are, as the VCL would place them. All sizes are in the pixels of the
@@ -25,15 +25,22 @@ struct Box {
     bool icon = false; ///< Not visual, with the name below.
 };
 
+/// Something on a bar of an action manager.
+struct ActionBox {
+    ActionItem item;
+    const Component* bar = nullptr;
+    RECT bounds{};  ///< From the corner of the form's client area.
+    RECT visible{};
+};
+
 class Layout {
 public:
     /// The width of a text in the font of the component, and the height of a line.
     using Measure = std::function<SIZE(const Component& component, const std::wstring& text)>;
 
     Layout() = default;
-    /// @param moved  A component that the mouse is moving, with its bounds in its parent.
-    Layout(const Model& model, const Pages& pages, const Measure& measure,
-           const std::optional<std::pair<const Component*, RECT>>& moved = std::nullopt);
+    /// @param moved  Components that the mouse is moving, with their bounds in their parents.
+    Layout(const Model& model, const Pages& pages, const Measure& measure, const std::map<const Component*, RECT>& moved = {});
 
     /// nullptr if it is not shown, such as a menu item or a control on a page behind.
     const Box* Find(const Component* component) const;
@@ -44,7 +51,13 @@ public:
     /// What is at the point; the form itself if it is nothing else.
     const Component* At(POINT point) const;
     SIZE Client() const { return client_; }
-    /// The tabs of a page control, which belong to its pages in their order.
+    /// On the bars that are shown.
+    const std::vector<ActionBox>& Actions() const { return actions_; }
+    /// The item at the point, unless a control covers it; nullptr if there is none.
+    const ActionBox* ActionAt(POINT point) const;
+    /// The one that a selection means.
+    const ActionBox* FindAction(const Component& manager, const std::vector<std::pair<std::wstring, size_t>>& path) const;
+    /// The tabs of a page control or a ribbon, which belong to its pages in their order.
     std::vector<std::pair<const Component*, RECT>> Tabs(const Component& pageControl) const;
     /// The page of a page control that is shown; nullptr if it has none.
     const Component* ActivePage(const Component& pageControl) const;
@@ -52,6 +65,9 @@ public:
     const Component* Menu() const { return menu_; }
 
 private:
+    void PlaceInRibbon(const Component& parent, const RECT& client, std::map<const Component*, RECT>& places);
+    /// Also the controls in it.
+    void PlaceActions(const Component& bar, const RECT& client, const RECT& visible, std::map<const Component*, RECT>& places);
     void Place(const Component& parent, const RECT& client, const RECT& visible);
     RECT ClientOf(const Component& component, const RECT& bounds) const;
     RECT AlignArea(const Component& component, const RECT& client) const;
@@ -59,13 +75,18 @@ private:
 
     const Pages* pages_ = nullptr;
     Measure measure_;
-    std::optional<std::pair<const Component*, RECT>> moved_;
+    std::map<const Component*, RECT> moved_;
     std::vector<Box> boxes_;
+    std::vector<ActionBox> actions_;
     std::map<const Component*, size_t> index_;
     SIZE client_{};
     const Component* menu_ = nullptr;
 };
 
+/// A page control or a ribbon.
+bool HasPages(const Component& component);
+/// A page that only its parent shows, when it is the active one.
+bool IsPage(const Component& component);
 /// The value of Align, such as "alTop"; for some classes it is not alNone if it is not set.
 std::wstring AlignOf(const Component& component);
 /// The Caption or that of the action.

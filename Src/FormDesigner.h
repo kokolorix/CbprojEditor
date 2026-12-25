@@ -4,27 +4,49 @@
 #include <commctrl.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "FormEdit.h"
 #include "FormModel.h"
 #include "FormProperties.h"
 #include "FormView.h"
+#include "PaletteView.h"
+#include "ProjectUses.h"
 #include "PropertyGrid.h"
 #include "TabStrip.h"
 #include "TextFile.h"
 
 /// The designer for form files: the form in the middle and, in a panel on the right, its structure above the
 /// properties and events of what is selected. All of them show one text. A change replaces only the values that
-/// it concerns, and the owner gets the new text; it then has to call Show() again.
-class FormDesigner : private FormView::Owner, private PropertyGrid::Owner {
+/// it concerns, and the owner gets the new text; it then has to call Show() again. New components come from the
+/// palette, and the class in the header follows.
+class FormDesigner : private FormView::Owner, private PropertyGrid::Owner, private PaletteView::Owner {
 public:
+    /// Another file that changes together with the form.
+    struct FormFile {
+        std::filesystem::path path;
+        std::string before;
+        std::string after;
+    };
+
     class Owner {
     public:
-        /// Returns false if the change is not possible; the user knows why then.
-        virtual bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after) = 0;
+        /// All of it is undone in one step. Returns false if the change is not possible; the user knows why then.
+        virtual bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
+                                const std::vector<FormFile>& others) = 0;
+        /// Where other files of the projects use components of the form, see code::FindInFiles().
+        virtual std::vector<code::FileUses> OnFindUses(const std::filesystem::path& form, const std::string& className,
+                                                       const std::string& variable,
+                                                       const std::vector<std::string>& members) = 0;
+        /// The user wants to go on in the header or the source of the form.
+        ///
+        /// @param position  In the bytes of the file.
+        virtual void OnShowCode(const std::filesystem::path& file, size_t position) = 0;
         /// See form::FindHeader and form::ReadBytes.
         virtual std::optional<std::filesystem::path> OnFindHeader(const std::filesystem::path& from,
                                                                   const std::wstring& include) = 0;
@@ -88,10 +110,16 @@ private:
     };
 
     static LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
-    void OnViewSelect(const form::Component& component) override;
-    void OnViewPlace(const form::Component& component, const RECT& from, const RECT& to) override;
+    void OnViewSelect(const form::Components& components) override;
+    void OnViewSelectItem(const form::ActionItem& item) override;
+    void OnViewPlace(const std::vector<FormView::Place>& places) override;
+    void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) override;
+    void OnViewToolCancelled() override { ReleaseTool(); }
+    void OnViewCommand(FormView::Command command) override;
+    void OnViewOpen(const form::Component& component) override;
     void OnViewEnter() override;
     void OnViewMenu(POINT point) override { ShowMenu(point, false); }
     void OnViewStatus() override { owner_->OnFormStatus(); }
@@ -99,20 +127,72 @@ private:
     void OnGridExpand(const form::Row& row, bool expand) override;
     void OnGridReset(const form::Row& row) override;
     void OnGridDialog(const form::Row& row) override;
+    void OnGridOpen(const form::Row& row) override;
     void OnGridMenu(POINT point) override { ShowMenu(point, true); }
     void OnGridLeave() override { SetFocus(view_.Handle()); }
     void OnGridMessage(const std::wstring& text) override { owner_->OnFormMessage(text); }
 
+    void OnPaletteChoose(const vcl::Creation& component) override;
+    void OnPaletteAdd(const vcl::Creation& component) override;
+    void OnPaletteLeave() override;
+
+    /// The unit of the form.
+    struct Code {
+        std::string className;
+        std::string variable;
+        std::filesystem::path header;
+        std::filesystem::path source;
+        std::string headerBytes;
+        std::string sourceBytes;
+        bool hasSource = false;
+    };
+    // These throw xml::Error with the reason if something is not possible.
+    Code ReadCode() const;
+    bool Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source);
+    form::Taken TakenNames(const Code& code, const form::Component* except = nullptr) const;
+    void Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place, bool free);
+    void Delete(bool ask);
+    void Rename(const form::Component& component, const std::wstring& name);
+    void Copy();
+    void Paste();
+    void MoveInto(const form::Component& wanted);
+    void OpenEvent(const form::Row& row, std::wstring name);
+    bool ShowMethod(const Code& code, const std::string& method);
+    void ShowInherited(const form::Method& method);
+
+    void Try(const std::function<void()>& command);
+    bool Ask(const std::wstring& question) const;
+    std::wstring ClipboardText() const;
+    void StartRename();
+    void ReleaseTool();
+
     void ShowMenu(POINT point, bool property);
-    void Select(form::Selection selection);
+    void Select(form::Selection selection, std::vector<form::Path> others = {});
+    /// Marks the selection in the form.
+    void ShowSelection();
+    void SelectComponents(const form::Components& components);
+    /// What is selected, the first one in front.
+    form::Components Selected() const;
+    bool Several() const { return !others_.empty(); }
+    /// Ctrl+click or Shift+click in the structure.
+    void ExtendSelection(HTREEITEM item, bool range);
+    const Node* NodeOf(HTREEITEM item) const;
+    LRESULT OnTreeDraw(NMTVCUSTOMDRAW& draw) const;
     void ShowRows();
     void ShowStructure();
     void AppendNodes(const form::Component& component, int depth, std::vector<Node>& nodes) const;
     void AppendItems(const form::Selection& owner, const std::vector<const dfm::Owner*>& layers, int depth,
                      std::vector<Node>& nodes) const;
     void SelectNode();
-    bool Change(const std::vector<form::Assignment>& assignments);
+    /// What the user enters for a row, for each of the selected components with its own row.
+    using MakeAssignments = std::function<std::vector<form::Assignment>(const form::Target& target, const form::Row& row)>;
+    std::vector<form::Change> ForSelected(const form::Row& row, const MakeAssignments& make) const;
+    bool Change(std::vector<form::Change> changes);
+    void ShowPage();
     void LayoutPanel();
+    /// The component under the mouse while others are dragged in the structure.
+    const form::Component* DropTarget(POINT point) const;
+    void FinishDrop(bool apply);
     RECT SplitterRect() const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
@@ -121,7 +201,13 @@ private:
     HWND panel_ = nullptr;
     HWND tree_ = nullptr;
     PropertyGrid grid_;
-    TabStrip tabs_; ///< Properties and events.
+    PaletteView palette_; ///< In place of the grid.
+    enum Tab { kPropertiesTab, kEventsTab, kPaletteTab };
+    TabStrip tabs_;
+    const vcl::Creation* tool_ = nullptr; ///< What the next click on the form adds.
+    bool dropping_ = false;               ///< Components are dragged in the structure.
+    static constexpr UINT kJumpMessage = WM_APP + 1;
+    std::pair<std::filesystem::path, size_t> jump_; ///< Where that goes.
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     int structureHeight_ = 35;
     bool dividing_ = false;
@@ -133,6 +219,7 @@ private:
     std::wstring problem_;
     bool editable_ = false;
     form::Selection selection_;
+    std::vector<form::Path> others_; ///< The other ones of several components.
     std::vector<Node> nodes_;
     std::vector<HTREEITEM> items_; ///< Of the nodes.
     bool updating_ = false;        ///< The tree selects a node by itself.

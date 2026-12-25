@@ -126,6 +126,8 @@
     <ClCompile Include="Hlp\XmlEdit.cpp" />
     <ClCompile Include="Hlp\ZipArchive.cpp" />
     <ClCompile Include="Src\AboutDialog.cpp" />
+    <ClCompile Include="Src\ActionBars.cpp" />
+    <ClCompile Include="Src\RibbonPainter.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
@@ -139,6 +141,7 @@
     <ClCompile Include="Src\FilterBar.cpp" />
     <ClCompile Include="Src\FindBar.cpp" />
     <ClCompile Include="Src\FormDesigner.cpp" />
+    <ClCompile Include="Src\FormDesignerEdit.cpp" />
     <ClCompile Include="Src\FormLayout.cpp" />
     <ClCompile Include="Src\FormModel.cpp" />
     <ClCompile Include="Src\FormPainter.cpp" />
@@ -153,8 +156,11 @@
     <ClCompile Include="Src\ProjectEdit.cpp" />
     <ClCompile Include="Src\ProjectTree.cpp" />
     <ClCompile Include="Src\CloneDialog.cpp" />
+    <ClCompile Include="Src\ComponentIcon.cpp" />
+    <ClCompile Include="Src\CppText.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
+    <ClCompile Include="Src\FormEdit.cpp" />
     <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyGrid.cpp" />
@@ -165,10 +171,14 @@
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
+    <ClCompile Include="Src\PaletteView.cpp" />
+    <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
+    <ClCompile Include="Src\UnitCode.cpp" />
     <ClCompile Include="Src\Vcl.cpp" />
+    <ClCompile Include="Src\VclPalette.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Hlp\Clipboard.h" />
@@ -179,6 +189,7 @@
     <ClInclude Include="Hlp\XmlEdit.h" />
     <ClInclude Include="Hlp\ZipArchive.h" />
     <ClInclude Include="Src\AboutDialog.h" />
+    <ClInclude Include="Src\ActionBars.h" />
     <ClInclude Include="Src\BdsLib.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
@@ -206,9 +217,14 @@
     <ClInclude Include="Src\ProjectEdit.h" />
     <ClInclude Include="Src\ProjectTree.h" />
     <ClInclude Include="Src\CloneDialog.h" />
+    <ClInclude Include="Src\ComponentIcon.h" />
+    <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
+    <ClInclude Include="Src\FormEdit.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
+    <ClInclude Include="Src\PaletteView.h" />
+    <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyGrid.h" />
     <ClInclude Include="Src\StringsDialog.h" />
@@ -220,7 +236,9 @@
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />
+    <ClInclude Include="Src\UnitCode.h" />
     <ClInclude Include="Src\Vcl.h" />
+    <ClInclude Include="Src\VclPalette.h" />
     <ClInclude Include="Res\resource.h" />
   </ItemGroup>
   <ItemGroup>

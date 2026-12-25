@@ -52,6 +52,9 @@ struct Component {
     std::vector<std::wstring> Strings(std::wstring_view property) const;                ///< Of a list of strings.
 };
 
+using Path = std::vector<std::wstring>; ///< The names from the root to a component, see Model::PathOf().
+using Components = std::vector<const Component*>;
+
 /// Finds the form file of a class that is named in the header of another form; nothing if there is none.
 ///
 /// @param include  As in the header, such as "..\Base\BaseFm.h".
@@ -65,6 +68,7 @@ struct Method {
     std::wstring name;
     std::vector<std::wstring> parameters; ///< Their types in C++, such as "TObject *".
     std::wstring result;
+    std::wstring className; ///< Which has it, the form's own one or an ancestor.
 };
 
 struct Model {
@@ -85,6 +89,10 @@ struct Model {
 /// Reads the form from its bytes, with the ancestors. Throws dfm::Error with the reason if its own text is
 /// no form.
 Model Load(const std::filesystem::path& path, const std::string& bytes, const FindHeader& find, const ReadBytes& read);
+
+/// Whether the header or one that it includes declares a class.
+bool KnowsClass(const std::filesystem::path& header, const std::wstring& className, const FindHeader& find,
+                const ReadBytes& read);
 
 /// All components below one, itself first.
 void ForEach(const Component& component, const std::function<void(const Component&)>& take);

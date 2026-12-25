@@ -91,6 +91,18 @@ private:
     bool PaintPicture(HDC dc, const Component& component, const wchar_t* property, const RECT& rect);
     void PaintToolButton(HDC dc, const Component& component, const RECT& rect);
     void PaintStatusBar(HDC dc, const Component& component, const RECT& rect);
+    // In RibbonPainter.cpp
+    void ColorText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color);
+    void LabelText(HDC dc, const Component& component, const std::wstring& text, RECT rect, UINT format, COLORREF color);
+    void PaintRibbonSpin(HDC dc, const Component& component, const RECT& rect);
+    void Arrow(HDC dc, int x, int y, COLORREF color);
+    void PaintRibbon(HDC dc, const Component& component, const RECT& rect, const Layout& layout);
+    void PaintRibbonPage(HDC dc, const Component& component, const RECT& rect);
+    void PaintRibbonGroup(HDC dc, const Component& component, const RECT& rect);
+    void PaintApplicationButton(HDC dc, const RECT& rect);
+    void PaintQuickAccess(HDC dc, const Component& component, const RECT& rect);
+    void PaintAction(HDC dc, const ActionBox& action);
+    void EditButtons(HDC dc, const Component& component, RECT& rect);
     void DrawImage(HDC dc, const Component* images, long long index, const RECT& rect);
 
     Gdiplus::Bitmap* Picture(const dfm::Value& value);

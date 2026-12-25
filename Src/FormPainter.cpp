@@ -16,6 +16,7 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "ComponentIcon.h"
 #include "Project.h"
 
 #pragma comment(lib, "uxtheme.lib")
@@ -102,16 +103,15 @@ bool IsDataControl(const Component& component)
     return component.like && component.like->Find(L"DataField");
 }
 
-} // namespace
-
-Font FontOf(const Component& component)
+/// Its own one or that of the parent.
+Font StoredFontOf(const Component& component)
 {
     const bool own = std::ranges::any_of(component.layers, [](const dfm::Object* layer) {
         return std::ranges::any_of(layer->properties, [](const dfm::Property& p) { return p.name.starts_with(L"Font."); });
     });
     Font font;
     if (component.parent) {
-        font = FontOf(*component.parent);
+        font = StoredFontOf(*component.parent);
     }
     if (!own || component.Boolean(L"ParentFont", false)) {
         return font;
@@ -125,6 +125,21 @@ Font FontOf(const Component& component)
     font.italic    = component.Has(L"Font.Style", L"fsItalic", font.italic);
     font.underline = component.Has(L"Font.Style", L"fsUnderline", font.underline);
     font.strikeOut = component.Has(L"Font.Style", L"fsStrikeOut", font.strikeOut);
+    return font;
+}
+
+} // namespace
+
+Font FontOf(const Component& component)
+{
+    Font font = StoredFontOf(component);
+    if (component.Is(L"TCustomRibbon") || component.Is(L"TCustomRibbonPage") || component.Is(L"TCustomRibbonGroup")) {
+        font.name = L"Segoe UI"; // so does C++Builder: the widths of the groups that it stores are those of this font
+    } else if (component.Is(L"TCustomActionMainMenuBar") && !component.Find(L"Font.Height")) {
+        font = {}; // that of the menus of Windows
+        font.name   = L"Segoe UI";
+        font.height = -12;
+    }
     return font;
 }
 
@@ -388,6 +403,28 @@ void Painter::EditFrame(HDC dc, const Component& component, RECT& rect)
         Fill(dc, inner, back);
     }
     InflateRect(&rect, -1, -1);
+}
+
+/// The pictures at the sides of a TButtonedEdit; the rest is for the text.
+void Painter::EditButtons(HDC dc, const Component& component, RECT& rect)
+{
+    const Component* images = Reference(component, L"Images");
+    const HIMAGELIST list   = images ? Images(*images) : nullptr;
+    int width  = 0;
+    int height = 0;
+    if (!list || !ImageList_GetIconSize(list, &width, &height)) {
+        return;
+    }
+    if (component.Boolean(L"LeftButton.Visible", false)) {
+        const RECT place{rect.left, rect.top, rect.left + Scaled(width + 2), rect.bottom};
+        DrawImage(dc, images, component.Integer(L"LeftButton.ImageIndex", -1), place);
+        rect.left = place.right;
+    }
+    if (component.Boolean(L"RightButton.Visible", false)) {
+        const RECT place{rect.right - Scaled(width + 2), rect.top, rect.right, rect.bottom};
+        DrawImage(dc, images, component.Integer(L"RightButton.ImageIndex", -1), place);
+        rect.right = place.left;
+    }
 }
 
 void Painter::ScrollBars(HDC dc, RECT& rect, bool horizontal, bool vertical)
@@ -946,6 +983,9 @@ void Painter::PaintControl(HDC dc, const Component& component, const RECT& rect,
     const auto field = [&](const std::wstring& text) {
         RECT inner = rect;
         EditFrame(dc, component, inner);
+        if (is(L"TCustomButtonedEdit")) {
+            EditButtons(dc, component, inner);
+        }
         inner.left += Scaled(3);
         inner.right -= Scaled(3);
         Text(dc, component, text, inner,
@@ -954,6 +994,21 @@ void Painter::PaintControl(HDC dc, const Component& component, const RECT& rect,
 
     if (!component.like) {
         PaintUnknown(dc, component, rect);
+    } else if (is(L"TCustomRibbon")) {
+        PaintRibbon(dc, component, rect, layout);
+    } else if (is(L"TCustomRibbonPage")) {
+        PaintRibbonPage(dc, component, rect);
+    } else if (is(L"TCustomRibbonGroup")) {
+        PaintRibbonGroup(dc, component, rect);
+    } else if (is(L"TRibbonApplicationMenuBar")) {
+        PaintApplicationButton(dc, rect);
+    } else if (is(L"TCustomRibbonQuickAccessToolbar")) {
+        PaintQuickAccess(dc, component, rect);
+    } else if (is(L"TCustomActionBar")) {
+        Fill(dc, rect, ColorOf(component));
+        if (std::ranges::none_of(layout.Actions(), [&component](const ActionBox& action) { return action.bar == &component; })) {
+            DashedFrame(dc, rect, RGB(0xC0, 0xC0, 0xC0));
+        }
     } else if (is(L"TCustomLabel") || is(L"TCustomStaticText") || is(L"TCustomLinkLabel")) {
         PaintLabel(dc, component, rect);
     } else if (is(L"TCustomRadioGroup") || is(L"TCustomGroupBox")) {
@@ -972,6 +1027,8 @@ void Painter::PaintControl(HDC dc, const Component& component, const RECT& rect,
             all += line + L"\n";
         }
         Text(dc, component, all, inner, DT_NOPREFIX | DT_EXPANDTABS | (component.Boolean(L"WordWrap", true) ? DT_WORDBREAK : 0));
+    } else if (is(L"TRibbonSpinEdit")) {
+        PaintRibbonSpin(dc, component, rect);
     } else if (is(L"TSpinEdit") || component.like->name == L"TSpinEdit") {
         field(std::to_wstring(component.Integer(L"Value", 0)));
         const int width = Scaled(16);
@@ -1088,6 +1145,8 @@ void Painter::PaintControl(HDC dc, const Component& component, const RECT& rect,
         Fill(dc, rect, ColorOf(component));
         if (component.Boolean(L"Beveled", false)) {
             Edge(dc, rect, 1, true);
+        } else {
+            DashedFrame(dc, rect);
         }
     } else if (is(L"TProgressBar")) {
         const bool vertical = Same(component.Name(L"Orientation"), L"pbVertical");
@@ -1166,43 +1225,7 @@ void Painter::PaintIcon(HDC dc, const Component& component, const RECT& rect)
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics.TranslateTransform(static_cast<float>(rect.left), static_cast<float>(rect.top));
     graphics.ScaleTransform(s, s);
-    const Gdiplus::Color blue(0x2B, 0x6C, 0xB0);
-    const Gdiplus::Color gray(0x60, 0x60, 0x60);
-    const Gdiplus::Pen line(gray, 1.4F);
-    const Gdiplus::Pen accent(blue, 1.6F);
-    const Gdiplus::SolidBrush fill(blue);
-    const auto is = [&component](const wchar_t* type) { return component.Is(type); };
-    if (is(L"TCommonDialog") || is(L"TCustomFileDialog")) { // a folder
-        const Gdiplus::SolidBrush yellow(Gdiplus::Color(0xE8, 0xB3, 0x39));
-        graphics.FillRectangle(&yellow, 6.F, 8.F, 7.F, 4.F);
-        graphics.FillRectangle(&yellow, 6.F, 10.F, 16.F, 10.F);
-    } else if (is(L"TTimer")) {
-        graphics.DrawEllipse(&accent, 6.F, 6.F, 16.F, 16.F);
-        graphics.DrawLine(&line, 14.F, 14.F, 14.F, 9.F);
-        graphics.DrawLine(&line, 14.F, 14.F, 18.F, 14.F);
-    } else if (is(L"TMenu") || is(L"TCustomActionList")) {
-        graphics.DrawRectangle(&line, 6.F, 6.F, 16.F, 16.F);
-        for (const float y : {10.F, 14.F, 18.F}) {
-            graphics.DrawLine(&accent, 9.F, y, 19.F, y);
-        }
-    } else if (is(L"TCustomImageList")) {
-        graphics.DrawRectangle(&line, 5.F, 5.F, 13.F, 13.F);
-        graphics.FillRectangle(&fill, 10.F, 10.F, 13.F, 13.F);
-    } else if (is(L"TDataSource")) {
-        graphics.DrawRectangle(&line, 6.F, 7.F, 10.F, 14.F);
-        graphics.DrawLine(&accent, 11.F, 14.F, 22.F, 14.F);
-        graphics.DrawLine(&accent, 19.F, 11.F, 22.F, 14.F);
-        graphics.DrawLine(&accent, 19.F, 17.F, 22.F, 14.F);
-    } else if (is(L"TDataSet") || is(L"TCustomConnection")) { // a cylinder
-        graphics.DrawEllipse(&accent, 7.F, 6.F, 14.F, 5.F);
-        graphics.DrawLine(&accent, 7.F, 8.5F, 7.F, 19.5F);
-        graphics.DrawLine(&accent, 21.F, 8.5F, 21.F, 19.5F);
-        graphics.DrawArc(&accent, 7.F, 17.F, 14.F, 5.F, 0.F, 180.F);
-    } else { // a part with a plug
-        graphics.DrawRectangle(&line, 7.F, 9.F, 14.F, 12.F);
-        graphics.FillRectangle(&fill, 10.F, 6.F, 3.F, 3.F);
-        graphics.FillRectangle(&fill, 15.F, 6.F, 3.F, 3.F);
-    }
+    DrawComponentIcon(graphics, component.like, false);
 }
 
 void Painter::PaintBox(HDC dc, const Box& box, const Layout& layout)
@@ -1220,6 +1243,13 @@ void Painter::PaintBox(HDC dc, const Box& box, const Layout& layout)
         PaintIcon(dc, *box.component, Scaled(box.bounds));
     } else {
         PaintControl(dc, *box.component, Scaled(box.bounds), layout);
+        if (IsActionBar(*box.component)) {
+            for (const ActionBox& action : layout.Actions()) {
+                if (action.bar == box.component) {
+                    PaintAction(dc, action);
+                }
+            }
+        }
     }
     RestoreDC(dc, state);
 }
@@ -1283,6 +1313,51 @@ RECT Painter::FrameSize(const Model& model, const Layout& layout) const
     return {1, (title ? Scaled(kTitleHeight) : 1) + (layout.Menu() ? Scaled(kMenuHeight) : 0), 1, 1};
 }
 
+/// The picture of an icon file that suits the size best; the caller destroys it. nullptr if there is none.
+HICON LoadIconOf(const dfm::Property* property, int size)
+{
+    if (!property) {
+        return nullptr;
+    }
+    std::string bytes = property->value.binary; // CreateIconFromResourceEx takes no constant data
+    const auto at = [&bytes](size_t offset, int count) {
+        size_t value = 0;
+        for (int i = count - 1; i >= 0; --i) {
+            value = value << 8 | static_cast<unsigned char>(bytes[offset + i]);
+        }
+        return value;
+    };
+    constexpr size_t kHeader = 6;
+    constexpr size_t kEntry  = 16;
+    if (bytes.size() < kHeader || at(0, 2) != 0 || at(2, 2) != 1) {
+        return nullptr;
+    }
+    size_t best  = 0; // its entry; 0 stands for none
+    int bestSize = 0;
+    size_t bestDepth = 0;
+    for (size_t i = 0, entry = kHeader; i < at(4, 2) && entry + kEntry <= bytes.size(); ++i, entry += kEntry) {
+        const int width      = bytes[entry] ? static_cast<unsigned char>(bytes[entry]) : 256;
+        const size_t depth   = at(entry + 6, 2);
+        const size_t length  = at(entry + 8, 4);
+        const size_t offset  = at(entry + 12, 4);
+        if (length == 0 || offset > bytes.size() || length > bytes.size() - offset) {
+            continue;
+        }
+        // The smallest one that is large enough, else the largest; then the one with the most colors.
+        const bool better = !best || (width == bestSize ? depth > bestDepth
+                                      : bestSize < size ? width > bestSize
+                                                        : width >= size && width < bestSize);
+        if (better) {
+            best      = entry;
+            bestSize  = width;
+            bestDepth = depth;
+        }
+    }
+    return best ? CreateIconFromResourceEx(reinterpret_cast<BYTE*>(bytes.data() + at(best + 12, 4)),
+                                           static_cast<DWORD>(at(best + 8, 4)), TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR)
+                : nullptr;
+}
+
 void Painter::PaintFrame(HDC dc, const Model& model, const Layout& layout)
 {
     const Component& root = *model.root;
@@ -1307,7 +1382,13 @@ void Painter::PaintFrame(HDC dc, const Model& model, const Layout& layout)
             const bool dialog = Same(style, L"bsDialog");
             const RECT title{whole.left + 1, top + 1, whole.right - 1, top + Scaled(kTitleHeight)};
             int left = title.left + Scaled(8);
-            if (!tool && !dialog) { // a neutral icon
+            const int extent = Scaled(16);
+            const HICON own  = tool || dialog ? nullptr : LoadIconOf(root.Find(L"Icon.Data"), extent);
+            if (own) {
+                DrawIconEx(dc, left, title.top + (Height(title) - extent) / 2, own, extent, extent, 0, nullptr, DI_NORMAL);
+                DestroyIcon(own);
+                left += extent + Scaled(5);
+            } else if (!tool && !dialog) { // a neutral icon
                 const int icon = Scaled(14);
                 const RECT box{left, title.top + (Height(title) - icon) / 2, left + icon, title.top + (Height(title) + icon) / 2};
                 Fill(dc, box, RGB(0x2B, 0x6C, 0xB0));

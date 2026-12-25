@@ -304,7 +304,10 @@ private:
                 return i == 0 ? L"" : name;
             }
             if (main) {
-                model_.methods.insert(model_.methods.end(), it->methods.begin(), it->methods.end());
+                for (const Method& method : it->methods) {
+                    model_.methods.push_back(method);
+                    model_.methods.back().className = it->name;
+                }
             }
             name = it->base;
         }
@@ -398,7 +401,7 @@ private:
             target->parent = &component;
             Overlay(*target, *child, header);
             Describe(*target, header);
-            if (child->index && *child->index >= 0) { // among the controls, or among the others
+            if (child->index && *child->index >= 0) {
                 place = PlaceOf(component, *child->index, target->control);
             }
             place = std::min(place, component.children.size());
@@ -406,8 +409,14 @@ private:
         }
     }
 
+    /// The number counts all children, and the controls come before the others.
     static size_t PlaceOf(const Component& parent, int index, bool control)
     {
+        if (!control) {
+            index = std::max(0, index - static_cast<int>(std::ranges::count(parent.children, true, [](const auto& child) {
+                                         return child->control;
+                                     })));
+        }
         int seen = 0;
         for (size_t i = 0; i < parent.children.size(); ++i) {
             if (parent.children[i]->control == control && seen++ == index) {
@@ -629,6 +638,30 @@ Model Load(const fs::path& path, const std::string& bytes, const FindHeader& fin
     const auto [first, last] = std::ranges::unique(model.methods, {}, &Method::name);
     model.methods.erase(first, last);
     return model;
+}
+
+bool KnowsClass(const std::filesystem::path& header, const std::wstring& className, const FindHeader& find,
+                const ReadBytes& read)
+{
+    constexpr size_t kMaxHeaders = 500;
+    std::vector<fs::path> headers{header};
+    for (size_t i = 0; i < headers.size() && headers.size() < kMaxHeaders; ++i) {
+        std::string bytes;
+        if (!read(headers[i], bytes)) {
+            continue;
+        }
+        const Header& content = CachedHeader(headers[i], bytes);
+        if (std::ranges::find(content.classes, className, &Header::Class::name) != content.classes.end()) {
+            return true;
+        }
+        for (const std::wstring& include : content.includes) {
+            const std::optional<fs::path> path = find(headers[i], include);
+            if (path && std::ranges::find(headers, *path) == headers.end()) {
+                headers.push_back(*path);
+            }
+        }
+    }
+    return false;
 }
 
 void ForEach(const Component& component, const std::function<void(const Component&)>& take)

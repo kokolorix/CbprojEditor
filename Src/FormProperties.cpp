@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <utility>
 
@@ -655,7 +656,7 @@ std::optional<dfm::MakeValue> ToValue(const Model& model, const Target& target, 
         }
         const auto method = std::ranges::find_if(model.methods, [&value](const Method& m) { return EqualNoCase(m.name, value); });
         if (method == model.methods.end()) {
-            Refuse(L"The class of the form has no method \"" + value + L"\" for events. New ones cannot be made here yet.");
+            Refuse(L"The class of the form has no method \"" + value + L"\" for events.");
         }
         if (!Fits(*method, row.type)) {
             Refuse(L"The parameters of \"" + method->name + L"\" do not fit this event.");
@@ -761,6 +762,42 @@ const dfm::Property* Target::Inherited(std::wstring_view property) const
     return shown || !component ? nullptr : component->Inherited(property);
 }
 
+namespace {
+
+/// The style is that of a new item if there is none.
+const vcl::Class* ActionItemClass(const vcl::Class& type, const std::wstring& style)
+{
+    const vcl::Class* special = vcl::FindClass(L"TActionClientItem:" + (style.empty() ? L"csButton" : style));
+    return special ? special : &type;
+}
+
+/// Another style has other command properties, and C++Builder does not read a form with one that it does not know.
+void DropCommandProperties(const Target& target, const Row& row, const std::wstring& style, std::vector<Assignment>& result)
+{
+    if (!target.own || !target.type || !target.type->Is(L"TActionClientItem") || !EqualNoCase(row.path, L"CommandStyle")) {
+        return;
+    }
+    const vcl::Class& next = *ActionItemClass(*target.type, style);
+    for (const dfm::Property& property : target.own->properties) {
+        if (StartsWith(property.name, L"CommandProperties.") && !vcl::FindPath(next, property.name)) {
+            result.push_back({property.name, std::nullopt});
+        }
+    }
+}
+
+} // namespace
+
+const vcl::Class* ItemClass(const vcl::Class* owner, std::wstring_view collection, const dfm::Owner& item)
+{
+    const vcl::Property* property = owner ? vcl::FindPath(*owner, collection) : nullptr;
+    const vcl::Class* type = property && property->type->type ? property->type->type->item : nullptr;
+    if (type && type->Is(L"TActionClientItem")) {
+        const dfm::Property* style = item.Find(L"CommandStyle");
+        return ActionItemClass(*type, style ? style->value.text : std::wstring());
+    }
+    return type;
+}
+
 Target Resolve(const Model& model, const Selection& selection)
 {
     Target target;
@@ -778,15 +815,11 @@ Target Resolve(const Model& model, const Selection& selection)
         if (!shown || index >= shown->value.items.size()) {
             return {};
         }
-        const auto itemClass = [&collection](const vcl::Class* owner) -> const vcl::Class* {
-            const vcl::Property* property = owner ? vcl::FindPath(*owner, collection) : nullptr;
-            return property && property->type->type ? property->type->type->item : nullptr;
-        };
-        target.type  = itemClass(target.type);
-        target.like  = target.type ? target.type : itemClass(target.like);
+        target.type  = ItemClass(target.type, collection, shown->value.items[index]);
+        target.like  = target.type ? target.type : ItemClass(target.like, collection, shown->value.items[index]);
         target.shown = &shown->value.items[index];
         target.own   = own ? target.shown : nullptr;
-        target.className = target.like ? target.like->name : L"";
+        target.className = target.like ? target.like->name.substr(0, target.like->name.find(L':')) : L"";
     }
     return target;
 }
@@ -794,6 +827,45 @@ Target Resolve(const Model& model, const Selection& selection)
 std::vector<Row> Rows(const Model& model, const Target& target, bool events, const std::set<std::wstring>& expanded)
 {
     return target.component ? Builder(model, target, events, expanded).Build() : std::vector<Row>();
+}
+
+const Row* FindRow(const std::vector<Row>& rows, const Row& like)
+{
+    const auto it = std::ranges::find_if(rows, [&like](const Row& row) {
+        return EqualNoCase(row.path, like.path) && row.element == like.element && row.level == like.level;
+    });
+    return it != rows.end() ? &*it : nullptr;
+}
+
+std::vector<Row> CommonRows(const Model& model, const Components& components, bool events, const std::set<std::wstring>& expanded)
+{
+    std::vector<Row> common;
+    for (size_t i = 0; i < components.size(); ++i) {
+        const std::vector<Row> rows = Rows(model, Resolve(model, {Model::PathOf(*components[i]), {}}), events, expanded);
+        if (i == 0) {
+            common = rows;
+            std::erase_if(common, [](const Row& row) { return row.path == L"Name"; });
+            continue;
+        }
+        std::erase_if(common, [&rows](Row& row) {
+            const Row* other = FindRow(rows, row);
+            if (!other || other->editor != row.editor || other->expandable != row.expandable ||
+                (row.type && other->type ? row.type->name != other->type->name : row.type != other->type)) {
+                return true;
+            }
+            if (other->value != row.value) {
+                row.value.clear();
+                row.color.reset();
+                row.checked = false;
+            }
+            row.own       = row.own || other->own;
+            row.inherited = !row.own && (row.inherited || other->inherited);
+            row.readOnly  = row.readOnly || other->readOnly;
+            std::erase_if(row.choices, [other](const std::wstring& choice) { return !FindName(other->choices, choice); });
+            return false;
+        });
+    }
+    return common;
 }
 
 std::vector<std::wstring> StringsOf(const Target& target, const Row& row)
@@ -899,6 +971,7 @@ std::vector<Assignment> Enter(const Model& model, const Target& target, const Ro
     } else {
         result.push_back({row.path, std::move(made)});
     }
+    DropCommandProperties(target, row, value, result);
     return result;
 }
 
@@ -928,14 +1001,17 @@ std::vector<Assignment> Reset(const Target& target, const Row& row)
     if (!target.shown && IsFromParent(row.path) && target.own && target.own->Find(L"Parent" + row.path)) {
         result.push_back({L"Parent" + row.path, std::nullopt});
     }
+    DropCommandProperties(target, row, {}, result);
     return result;
 }
 
-std::string Apply(const Model& model, const Selection& selection, const std::vector<Assignment>& assignments)
+namespace {
+
+/// @param text  That of the model, or what other changes have made of it.
+void ApplyOne(const Model& model, std::string& text, const Selection& selection, const std::vector<Assignment>& assignments)
 {
-    std::string text = model.document->file.text;
-    std::unique_ptr<dfm::Object> parsed;
-    const dfm::Object* root = model.document->root.get();
+    std::unique_ptr<dfm::Object> parsed = dfm::Parse(text);
+    const dfm::Object* root = parsed.get();
     const Component* component = model.FindPath(selection.path);
     if (!component) {
         Refuse(L"The component does not exist any more.");
@@ -1029,6 +1105,21 @@ std::string Apply(const Model& model, const Selection& selection, const std::vec
             parsed = dfm::Parse(text); // also a check that it is still a form
             root   = parsed.get();
         }
+    }
+}
+
+} // namespace
+
+std::string Apply(const Model& model, std::vector<Change> changes)
+{
+    // Those without a name are found by their place. So they come first, and the last one of them before the others.
+    std::ranges::stable_sort(changes, std::greater(), [&model](const Change& change) {
+        const Component* component = model.FindPath(change.selection.path);
+        return component && component->name.empty() && component->own ? component->own->span.begin : size_t{0};
+    });
+    std::string text = model.document->file.text;
+    for (const Change& change : changes) {
+        ApplyOne(model, text, change.selection, change.assignments);
     }
     return text;
 }

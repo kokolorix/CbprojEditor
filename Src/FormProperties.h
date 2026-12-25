@@ -36,6 +36,11 @@ struct Target {
     const dfm::Property* Inherited(std::wstring_view property) const;
 };
 
+/// The class of an item in a collection. For an item of an action bar it depends on its CommandStyle.
+///
+/// @param owner  What has the collection; may be nullptr.
+const vcl::Class* ItemClass(const vcl::Class* owner, std::wstring_view collection, const dfm::Owner& item);
+
 /// Without a component if the selection does not exist.
 Target Resolve(const Model& model, const Selection& selection);
 
@@ -68,6 +73,10 @@ struct Row {
 ///
 /// @param expanded  The paths of the rows that are open.
 std::vector<Row> Rows(const Model& model, const Target& target, bool events, const std::set<std::wstring>& expanded);
+/// The rows that all of the components have. A value that is not the same everywhere is empty.
+std::vector<Row> CommonRows(const Model& model, const Components& components, bool events, const std::set<std::wstring>& expanded);
+/// The row for the same property among other ones, or nullptr.
+const Row* FindRow(const std::vector<Row>& rows, const Row& like);
 /// Of a list of strings.
 std::vector<std::wstring> StringsOf(const Target& target, const Row& row);
 
@@ -83,8 +92,14 @@ std::vector<Assignment> EnterStrings(const Target& target, const Row& row, const
 /// Back to the default, or to what the ancestor sets.
 std::vector<Assignment> Reset(const Target& target, const Row& row);
 
+/// The changes to one component or item.
+struct Change {
+    Selection selection;
+    std::vector<Assignment> assignments;
+};
+
 /// The new text of the form. If the file has nothing yet of a component that it inherits, that is added.
 /// Throws xml::Error.
-std::string Apply(const Model& model, const Selection& selection, const std::vector<Assignment>& assignments);
+std::string Apply(const Model& model, std::vector<Change> changes);
 
 } // namespace form

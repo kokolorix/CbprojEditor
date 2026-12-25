@@ -318,6 +318,11 @@ void PropertyGrid::OnButtonDown(POINT point, bool twice)
         owner_->OnGridExpand(row, !row.expanded);
         return;
     }
+    const bool event = row.type && row.type->kind == vcl::Type::Kind::Event;
+    if (event && twice) {
+        owner_->OnGridOpen(row);
+        return;
+    }
     if (point.x < ValueLeft() && !twice) {
         return;
     }
@@ -364,6 +369,14 @@ void PropertyGrid::Select(const std::wstring& path)
     const auto it = std::ranges::find_if(rows_, [&path](const form::Row& row) { return EqualNoCase(row.path, path); });
     if (it != rows_.end()) {
         SelectRow(static_cast<int>(it - rows_.begin()));
+    }
+}
+
+void PropertyGrid::Edit(const std::wstring& path)
+{
+    Select(path);
+    if (Selected() && EqualNoCase(Selected()->path, path)) {
+        OpenEditor(selected_);
     }
 }
 
@@ -759,6 +772,15 @@ LRESULT CALLBACK PropertyGrid::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         }
         break;
     }
+    case WM_LBUTTONDBLCLK: // the first click has opened the editor
+        if (const form::Row row = grid->editing_; row.type && row.type->kind == vcl::Type::Kind::Event) {
+            const HWND window = grid->hwnd_;
+            grid->CloseEditor(false, true);
+            SetFocus(window);
+            grid->owner_->OnGridOpen(row);
+            return 0;
+        }
+        break;
     case WM_CHAR: // of the keys above, which would only beep
         if (wParam == VK_RETURN || wParam == VK_ESCAPE || wParam == VK_TAB || wParam == 1) {
             return 0;
