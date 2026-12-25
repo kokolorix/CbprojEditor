@@ -1777,6 +1777,12 @@ void MainWindow::ShowSelection()
     } else {
         ShowProjectSelection();
     }
+    if (!loose_.empty()) {
+        SetStatus(loose_.wstring() + L" (not in the tree)");
+    } else if (looseNamed_) {
+        SetStatus(summary_);
+    }
+    looseNamed_ = !loose_.empty();
     ShowDesigner();
     ShowFileStatus();
     UpdateFindCommands();
@@ -2061,9 +2067,8 @@ bool MainWindow::GoTo(const Place& place, bool focus)
     }
     if (!selected) { // it belongs to no project, or a filter hides it
         loose_ = place.file;
-        SetStatus(place.file.wstring() + L" (not in the tree)");
     }
-    if (place.filesystem || !SamePath(place.file, file_.Path())) { // the explorer does not tell
+    if (place.filesystem || !selected || !SamePath(place.file, file_.Path())) { // the explorer does not tell
         ShowSelection();
     }
     if (place.designer && FormShown() && *place.designer != view_.designer) {

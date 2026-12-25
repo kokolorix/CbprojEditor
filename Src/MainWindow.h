@@ -223,6 +223,7 @@ private:
     EditedFiles edited_;
     std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
     NavigationHistory history_{Settings::File().parent_path()};
+    bool looseNamed_ = false;     ///< The status bar names the file in loose_.
     std::filesystem::path loose_; ///< The file shown instead of the selected one, as the page on the left does not have it.
     std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
