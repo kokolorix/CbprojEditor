@@ -95,6 +95,25 @@ MakeValue Lines(std::vector<std::wstring> lines)
     };
 }
 
+MakeValue Binary(std::string bytes)
+{
+    return [bytes = std::move(bytes)](std::string_view indent, std::string_view lineEnd) {
+        constexpr size_t kPerLine = 32; // fewer bytes stand in the line of the property
+        constexpr char kDigits[]  = "0123456789ABCDEF";
+        const std::string inner = std::string(lineEnd) + std::string(indent) + std::string(kStep);
+        std::string result = "{";
+        for (size_t i = 0; i < bytes.size(); ++i) {
+            if (bytes.size() >= kPerLine && i % kPerLine == 0) {
+                result += inner;
+            }
+            const auto byte = static_cast<unsigned char>(bytes[i]);
+            result += kDigits[byte >> 4];
+            result += kDigits[byte & 15];
+        }
+        return result + "}";
+    };
+}
+
 std::string SetProperty(const std::string& text, const Owner& owner, std::wstring_view name, const MakeValue& value,
                         const Order& order)
 {

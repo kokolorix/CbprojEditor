@@ -127,6 +127,16 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
     if (msg == WM_KEYDOWN) {
         using enum FormView::Command;
         const bool control = GetKeyState(VK_CONTROL) < 0;
+        if (wParam == VK_INSERT && !control && GetKeyState(VK_SHIFT) >= 0) {
+            if (const std::vector<ItemCommand> commands = designer->AddCommands(); !commands.empty()) {
+                designer->Try(commands.front().run);
+                return 0;
+            }
+        }
+        if (control && (wParam == VK_UP || wParam == VK_DOWN) && designer->CanMoveItems(wParam == VK_UP)) {
+            designer->Try([&] { designer->MoveItems(wParam == VK_UP); });
+            return 0;
+        }
         const std::optional<FormView::Command> command = wParam == VK_DELETE && !control ? std::optional(Delete)
                                                          : wParam == VK_F2               ? std::optional(Rename)
                                                          : !control                      ? std::nullopt
@@ -135,7 +145,7 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
                                                          : wParam == 'V'                 ? std::optional(Paste)
                                                          : wParam == 'H'                 ? std::optional(ToggleIcons)
                                                                                          : std::nullopt;
-        if (command && (designer->selection_.items.empty() || command == ToggleIcons)) {
+        if (command) {
             designer->OnViewCommand(*command);
             return 0;
         }
@@ -146,6 +156,15 @@ LRESULT CALLBACK FormDesigner::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         if (hit.hItem && !(hit.flags & TVHT_ONITEMBUTTON)) {
             SetFocus(hwnd);
             designer->ExtendSelection(hit.hItem, wParam & MK_SHIFT);
+            return 0;
+        }
+    }
+    if (msg == WM_LBUTTONDBLCLK) { // on what cannot be expanded
+        TVHITTESTINFO hit{{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}};
+        const HTREEITEM item = TreeView_HitTest(hwnd, &hit);
+        const Node* node = item && (hit.flags & TVHT_ONITEM) && !TreeView_GetChild(hwnd, item) ? designer->NodeOf(item) : nullptr;
+        if (node && node->collection.empty() && node->selection == designer->selection_ && !designer->Several()) {
+            designer->OpenDefaultEvent();
             return 0;
         }
     }
@@ -211,7 +230,7 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (header->code == NM_CUSTOMDRAW) {
             return OnTreeDraw(*reinterpret_cast<NMTVCUSTOMDRAW*>(lParam));
         }
-        if (header->code == NM_CLICK && Several()) { // a click on the first one selects it alone
+        if (header->code == NM_CLICK && (Several() || !otherItems_.empty())) { // a click on the first one selects it alone
             TVHITTESTINFO hit{};
             GetCursorPos(&hit.pt);
             ScreenToClient(tree_, &hit.pt);
@@ -390,6 +409,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     if (!same) {
         selection_ = {};
         others_.clear();
+        otherItems_.clear();
     }
     if (model_) {
         std::erase_if(others_, [this](const form::Path& path) { return !model_->FindPath(path); });
@@ -402,6 +422,7 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
     while (model_ && !form::Resolve(*model_, selection_).component) {
         if (!selection_.items.empty()) {
             selection_.items.pop_back();
+            otherItems_.clear();
         } else if (!selection_.path.empty()) {
             selection_.path.pop_back();
         }
@@ -409,6 +430,10 @@ void FormDesigner::Show(const std::filesystem::path& path, const std::string& by
             selection_ = {form::Model::PathOf(*model_->root), {}};
             break;
         }
+    }
+    if (model_ && !otherItems_.empty()) {
+        const size_t count = selection_.items.empty() ? 0 : form::CountOf(*model_, form::CollectionOf(selection_));
+        std::erase_if(otherItems_, [count](size_t item) { return item >= count; });
     }
     ShowStructure();
     if (model_) {
@@ -433,17 +458,19 @@ void FormDesigner::Clear()
     problem_.clear();
     selection_ = {};
     others_.clear();
+    otherItems_.clear();
     ShowStructure();
     ShowRows();
 }
 
-void FormDesigner::Select(form::Selection selection, std::vector<form::Path> others)
+void FormDesigner::Select(form::Selection selection, std::vector<form::Path> others, std::set<size_t> items)
 {
-    if (!model_ || (selection == selection_ && others == others_) || !model_->FindPath(selection.path)) {
+    if (!model_ || (selection == selection_ && others == others_ && items == otherItems_) || !model_->FindPath(selection.path)) {
         return;
     }
-    selection_ = std::move(selection);
-    others_    = std::move(others);
+    selection_  = std::move(selection);
+    others_     = std::move(others);
+    otherItems_ = std::move(items);
     ShowSelection();
     SelectNode();
     InvalidateRect(tree_, nullptr, FALSE);
@@ -508,6 +535,10 @@ void FormDesigner::ShowRows()
         const form::Components components = Selected();
         grid_.Show(std::format(L"{} components", components.size()),
                    form::CommonRows(*model_, components, tabs_.Active() == kEventsTab, expanded_), editable_);
+        return;
+    }
+    if (!otherItems_.empty()) {
+        grid_.Show(std::format(L"{} items", otherItems_.size() + 1), {}, false);
         return;
     }
     const form::Target target = form::Resolve(*model_, selection_);
@@ -656,6 +687,28 @@ void FormDesigner::ExtendSelection(HTREEITEM item, bool range)
     const auto isComponent = [](const Node& other) {
         return other.collection.empty() && other.selection.items.empty() && other.depth > 0;
     };
+    if (model_ && node && node->collection.empty() && !node->selection.items.empty() && !selection_.items.empty() &&
+        form::CollectionOf(node->selection) == form::CollectionOf(selection_)) { // several items of one collection
+        const size_t index = node->selection.items.back().second;
+        std::set<size_t> items = SelectedItems();
+        size_t first = selection_.items.back().second;
+        if (range) {
+            items.clear();
+            for (size_t i = std::min(first, index); i <= std::max(first, index); ++i) {
+                items.insert(i);
+            }
+        } else if (items.erase(index) == 0) {
+            items.insert(index);
+        }
+        if (!items.empty()) {
+            first = items.contains(first) ? first : *items.begin();
+            items.erase(first);
+            form::Selection selection = selection_;
+            selection.items.back().second = first;
+            Select(std::move(selection), {}, std::move(items));
+        }
+        return;
+    }
     if (!model_ || !node || !isComponent(*node)) {
         return;
     }
@@ -694,11 +747,16 @@ void FormDesigner::ExtendSelection(HTREEITEM item, bool range)
 LRESULT FormDesigner::OnTreeDraw(NMTVCUSTOMDRAW& draw) const
 {
     if (draw.nmcd.dwDrawStage == CDDS_PREPAINT) {
-        return others_.empty() ? CDRF_DODEFAULT : CDRF_NOTIFYITEMDRAW;
+        return others_.empty() && otherItems_.empty() ? CDRF_DODEFAULT : CDRF_NOTIFYITEMDRAW;
     }
     const auto index = static_cast<size_t>(draw.nmcd.lItemlParam);
+    const auto selected = [this](const form::Selection& selection) {
+        return selection.items.empty() ? std::ranges::find(others_, selection.path) != others_.end()
+                                       : !otherItems_.empty() && otherItems_.contains(selection.items.back().second) &&
+                                             form::CollectionOf(selection) == form::CollectionOf(selection_);
+    };
     if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT && index < nodes_.size() && nodes_[index].collection.empty() &&
-        nodes_[index].selection.items.empty() && std::ranges::find(others_, nodes_[index].selection.path) != others_.end()) {
+        selected(nodes_[index].selection)) {
         const Palette& colors = Theme::Colors();
         draw.clrTextBk = GetFocus() == tree_ ? colors.selection : colors.inactiveSelection;
         draw.clrText   = colors.text;
@@ -721,6 +779,7 @@ void FormDesigner::OnViewSelectItem(const form::ActionItem& item)
 void FormDesigner::OnViewPlace(const std::vector<FormView::Place>& places)
 {
     selection_.items.clear();
+    otherItems_.clear();
     Change(form::ChangesFor(view_.Arrange(places)));
 }
 
@@ -790,6 +849,9 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
     try {
         if (row.path == L"Name" && selection_.items.empty() && tabs_.Active() == kPropertiesTab) {
             Rename(*Selected().front(), value);
+            return {};
+        }
+        if (editable_ && NameByCaption(row, value)) {
             return {};
         }
         const auto known = [&value](const form::Method& method) { return EqualNoCase(method.name, value); };
@@ -920,7 +982,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     if (!model_) {
         return;
     }
-    enum : UINT { kText = 1, kParent, kReset, kOpen, kCut, kCopy, kPaste, kDelete, kRename, kNewPage };
+    enum : UINT { kText = 1, kParent, kReset, kOpen, kCut, kCopy, kPaste, kDelete, kRename, kNewPage, kMoveUp, kMoveDown, kImages };
     const form::Components selected = Selected();
     const form::Component* component = selected.empty() ? nullptr : selected.front();
     const form::Row* row = property ? grid_.Selected() : nullptr;
@@ -930,6 +992,8 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     };
     const auto separate = [menu] { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); };
     const form::Component* pages = nullptr;
+    const std::vector<ItemCommand> adding = property || !editable_ ? std::vector<ItemCommand>() : AddCommands();
+    constexpr UINT kAdd = 100; // the first one of them
     if (row) {
         if (tabs_.Active() == kEventsTab) {
             append(kOpen, editable_ && !(row->value.empty() && Several()), row->value.empty() ? L"Create &Method" : L"Go to &Method");
@@ -944,9 +1008,39 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         append(kCut, mine, L"Cu&t\tCtrl+X");
         append(kCopy, real, L"&Copy\tCtrl+C");
         append(kPaste, component && editable_ && !items && form::CanPaste(ClipboardText()), L"&Paste\tCtrl+V");
-        append(kDelete, mine, L"&Delete\tDel");
+        append(kDelete, mine || (items && editable_), L"&Delete\tDel");
         append(kRename, mine && !Several(), L"Re&name\tF2");
         separate();
+        if (SelectedImages()) {
+            append(kImages, true, L"&Edit Images...");
+            separate();
+        }
+        std::vector<std::pair<std::wstring, HMENU>> menus;
+        for (size_t i = 0; i < adding.size(); ++i) {
+            // Those of a menu in a menu have the names of both, with a tab between them.
+            HMENU to = menu;
+            for (size_t end = 0; end < adding[i].menu.size(); ++end) {
+                const size_t begin = end;
+                end = std::min(adding[i].menu.find(L'\t', begin), adding[i].menu.size());
+                const std::wstring path = adding[i].menu.substr(0, end);
+                auto known = std::ranges::find(menus, path, &std::pair<std::wstring, HMENU>::first);
+                if (known == menus.end()) {
+                    menus.emplace_back(path, CreatePopupMenu());
+                    known = menus.end() - 1;
+                    AppendMenuW(to, MF_POPUP, reinterpret_cast<UINT_PTR>(known->second), path.substr(begin).c_str());
+                }
+                to = known->second;
+            }
+            AppendMenuW(to, MF_STRING, kAdd + i, (adding[i].text + (i == 0 ? L"\tIns" : L"")).c_str());
+        }
+        const bool movable = items || (component && (component->Is(L"TMenuItem") || component->Is(L"TContainedAction")));
+        if (movable) {
+            append(kMoveUp, CanMoveItems(true), L"Mo&ve Up\tCtrl+Up");
+            append(kMoveDown, CanMoveItems(false), L"Move Do&wn\tCtrl+Down");
+        }
+        if (movable || !adding.empty()) {
+            separate();
+        }
         AppendArranging(menu, panel_, [this](Command arrange) { return CanRun(arrange); });
         separate();
         for (pages = component; pages && !pages->Is(L"TPageControl");) {
@@ -955,7 +1049,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         if (pages) {
             append(kNewPage, editable_, L"New Pa&ge");
         }
-        append(kParent, component && component->parent, L"Select P&arent\tEsc");
+        append(kParent, component && component->parent, L"Se&lect Parent\tEsc");
     }
     separate();
     append(kText, SelectedPosition().has_value(), L"View as Te&xt\tAlt+F12");
@@ -967,7 +1061,14 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, command, 0);
         return;
     }
+    if (command >= kAdd && command - kAdd < adding.size()) {
+        Try(adding[command - kAdd].run);
+        return;
+    }
     switch (command) {
+    case kMoveUp:
+    case kMoveDown: Try([&] { MoveItems(command == kMoveUp); }); break;
+    case kImages: Try([this] { EditSelectedImages(); }); break;
     case kText: owner_->OnShowFormText(); break;
     case kParent: OnViewSelect({component->parent}); break;
     case kCut: OnViewCommand(FormView::Command::Cut); break;
@@ -1071,6 +1172,9 @@ std::wstring FormDesigner::SelectionText() const
     }
     if (Several()) {
         return std::format(L"{} components", others_.size() + 1);
+    }
+    if (!otherItems_.empty()) {
+        return std::format(L"{} items", otherItems_.size() + 1);
     }
     std::wstring text = component->name;
     if (!selection_.items.empty()) {

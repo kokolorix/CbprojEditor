@@ -13,6 +13,7 @@
 
 #include "DocWiki.h"
 #include "FormEdit.h"
+#include "FormItems.h"
 #include "FormModel.h"
 #include "FormProperties.h"
 #include "FormView.h"
@@ -186,6 +187,29 @@ private:
     void Paste();
     void MoveInto(const form::Component& wanted);
     void OpenEvent(const form::Row& row, std::wstring name);
+    void OpenDefaultEvent();
+
+    /// Something that the context menu adds or moves.
+    struct ItemCommand {
+        std::wstring text;
+        std::wstring menu; ///< The one that it is in, if it is not the first level.
+        std::function<void()> run;
+    };
+    /// What can be added at the selection. The first one is for Ins.
+    std::vector<ItemCommand> AddCommands();
+    /// The selected component if it has images that EditSelectedImages() can change.
+    const form::Component* SelectedImages() const;
+    void EditSelectedImages();
+    void AddMenuItem(const form::Component& host, size_t place, bool separator);
+    void AddAction(const form::Component& list, const vcl::StandardAction* standard);
+    void AddEntry(const form::Entry& entry, const form::Component& host, size_t place);
+    void ChangeItems(const std::function<form::Changed()>& change);
+    std::set<size_t> SelectedItems() const;
+    std::vector<size_t> MovedOrder(bool up) const;
+    bool CanMoveItems(bool up) const;
+    void MoveItems(bool up);
+    /// The first caption of an entry of a menu also names it.
+    bool NameByCaption(const form::Row& row, const std::wstring& caption);
     bool ShowMethod(const Code& code, const std::string& method);
     void ShowInherited(const form::Method& method);
 
@@ -201,7 +225,7 @@ private:
     void Reorder(const std::function<std::string()>& change);
     void AskOrder(Command command);
     void ShowMenu(POINT point, bool property);
-    void Select(form::Selection selection, std::vector<form::Path> others = {});
+    void Select(form::Selection selection, std::vector<form::Path> others = {}, std::set<size_t> items = {});
     /// Marks the selection in the form.
     void ShowSelection();
     void SelectComponents(const form::Components& components);
@@ -257,6 +281,7 @@ private:
     bool locked_ = false;
     form::Selection selection_;
     std::vector<form::Path> others_; ///< The other ones of several components.
+    std::set<size_t> otherItems_;    ///< Likewise of several items in one collection.
     std::vector<Node> nodes_;
     std::vector<HTREEITEM> items_; ///< Of the nodes.
     bool updating_ = false;        ///< The tree selects a node by itself.

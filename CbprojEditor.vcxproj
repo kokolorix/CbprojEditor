@@ -148,6 +148,7 @@
     <ClCompile Include="Src\FormArrange.cpp" />
     <ClCompile Include="Src\FormDesigner.cpp" />
     <ClCompile Include="Src\FormDesignerEdit.cpp" />
+    <ClCompile Include="Src\FormDesignerItems.cpp" />
     <ClCompile Include="Src\FormLayout.cpp" />
     <ClCompile Include="Src\FormModel.cpp" />
     <ClCompile Include="Src\FormPainter.cpp" />
@@ -169,10 +170,13 @@
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
     <ClCompile Include="Src\FormEdit.cpp" />
+    <ClCompile Include="Src\FormItems.cpp" />
     <ClCompile Include="Src\Guidelines.cpp" />
     <ClCompile Include="Src\NewFileDialog.cpp" />
     <ClCompile Include="Src\PropertyDialog.cpp" />
     <ClCompile Include="Src\PropertyGrid.cpp" />
+    <ClCompile Include="Src\ImageStrip.cpp" />
+    <ClCompile Include="Src\ImagesDialog.cpp" />
     <ClCompile Include="Src\StringsDialog.cpp" />
     <ClCompile Include="Src\Unit.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
@@ -229,6 +233,7 @@
     <ClInclude Include="Src\FormPainter.h" />
     <ClInclude Include="Src\FormPlacing.h" />
     <ClInclude Include="Src\FormProperties.h" />
+    <ClInclude Include="Src\FormText.h" />
     <ClInclude Include="Src\FormView.h" />
     <ClInclude Include="Src\GitHubRelease.h" />
     <ClInclude Include="Src\Icons.h" />
@@ -246,6 +251,7 @@
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
     <ClInclude Include="Src\FormEdit.h" />
+    <ClInclude Include="Src\FormItems.h" />
     <ClInclude Include="Src\Guidelines.h" />
     <ClInclude Include="Src\NewFileDialog.h" />
     <ClInclude Include="Src\PaletteView.h" />
@@ -255,6 +261,8 @@
     <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
     <ClInclude Include="Src\PropertyGrid.h" />
+    <ClInclude Include="Src\ImageStrip.h" />
+    <ClInclude Include="Src\ImagesDialog.h" />
     <ClInclude Include="Src\StringsDialog.h" />
     <ClInclude Include="Src\Unit.h" />
     <ClInclude Include="Src\PropertyPanel.h" />

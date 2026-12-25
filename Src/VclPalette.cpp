@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include "TextFile.h"
 #include "resource.h"
@@ -24,7 +25,10 @@ struct Less {
 struct Data {
     std::map<std::wstring, Creation, Less> creations;
     std::map<std::wstring, Signature, Less> signatures;
+    std::map<std::wstring, ItemCreation, Less> items;
+    std::set<std::wstring, Less> elsewhere; ///< Class and property with a space between them.
     std::vector<PalettePage> pages;
+    std::vector<ActionCategory> actions;
 
     Data();
 };
@@ -48,7 +52,9 @@ Data::Data()
     }
     const std::string_view text(static_cast<const char*>(LockResource(data)), SizeofResource(module, place));
     std::vector<std::vector<std::wstring>> names; // of the pages, as their classes come later
-    Creation* current = nullptr;
+    std::vector<std::vector<std::pair<std::wstring, std::wstring>>> actionNames;
+    std::vector<std::string>* stored = nullptr;
+    bool inActions = false;
     for (size_t begin = 0; begin < text.size();) {
         const size_t end = std::min(text.find('\n', begin), text.size());
         std::string_view line = text.substr(begin, end - begin);
@@ -57,8 +63,12 @@ Data::Data()
             line.remove_suffix(1);
         }
         if (line.starts_with(' ')) {
-            if (current) {
-                current->stored.emplace_back(line);
+            if (stored) {
+                stored->emplace_back(line);
+            } else if (inActions) {
+                line.remove_prefix(1);
+                const std::wstring name = FromUtf8(Take(line));
+                actionNames.back().emplace_back(name, FromUtf8(line));
             } else if (!names.empty()) {
                 names.back().push_back(FromUtf8(line.substr(1)));
             }
@@ -70,11 +80,22 @@ Data::Data()
             names.emplace_back();
         } else if (what == "class") {
             const std::wstring name = FromUtf8(Take(line));
-            current = &creations[name];
-            current->className = name;
-            current->unit = Take(line);
-            current->role = line == "component" ? Role::Component : line == "graphic" ? Role::Graphic : Role::Window;
-            current->container = line == "container";
+            Creation& creation = creations[name];
+            stored = &creation.stored;
+            creation.className = name;
+            creation.unit = Take(line);
+            creation.role = line == "component" ? Role::Component : line == "graphic" ? Role::Graphic : Role::Window;
+            creation.container = line == "container";
+        } else if (what == "actions") {
+            actions.push_back({FromUtf8(line), {}});
+            actionNames.emplace_back();
+            inActions = true;
+        } else if (what == "item") {
+            ItemCreation& creation = items[FromUtf8(Take(line))];
+            stored = &creation.stored;
+            creation.className = FromUtf8(line);
+        } else if (what == "elsewhere") {
+            elsewhere.insert(FromUtf8(line));
         } else if (what == "event") {
             Signature& signature = signatures[FromUtf8(Take(line))];
             signature.unit   = Take(line);
@@ -86,6 +107,13 @@ Data::Data()
         for (const std::wstring& name : names[i]) {
             if (const auto it = creations.find(name); it != creations.end()) {
                 pages[i].classes.push_back(&it->second);
+            }
+        }
+    }
+    for (size_t i = 0; i < actions.size(); ++i) {
+        for (const auto& [name, base] : actionNames[i]) {
+            if (const auto it = creations.find(name); it != creations.end()) {
+                actions[i].actions.push_back({&it->second, base});
             }
         }
     }
@@ -103,6 +131,22 @@ const Creation* FindCreation(std::wstring_view className)
 {
     const auto it = All().creations.find(className);
     return it != All().creations.end() ? &it->second : nullptr;
+}
+
+const ItemCreation* FindItemCreation(std::wstring_view collectionClass)
+{
+    const auto it = All().items.find(collectionClass);
+    return it != All().items.end() ? &it->second : nullptr;
+}
+
+bool IsStoredByName(std::wstring_view className, std::wstring_view property)
+{
+    return !All().elsewhere.contains(std::wstring(className) + L" " + std::wstring(property));
+}
+
+const std::vector<ActionCategory>& StandardActions()
+{
+    return All().actions;
 }
 
 const std::vector<PalettePage>& PalettePages()
