@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 
@@ -224,18 +225,6 @@ std::vector<xml::Change> MakeLevel(std::string_view text, const xml::Node& root,
 
 // --- Files ---
 
-std::wstring RelativePath(const fs::path& file, const fs::path& directory)
-{
-    const fs::path relative = file.lexically_normal().lexically_relative(directory.lexically_normal());
-    if (!relative.empty()) {
-        return relative.wstring();
-    }
-    // lexically_relative() compares exactly, so another drive letter case would look like another drive.
-    std::error_code error;
-    const fs::path resolved = fs::relative(file, directory, error);
-    return error || resolved.empty() ? file.wstring() : resolved.wstring();
-}
-
 fs::path FullPath(const fs::path& directory, std::wstring_view include)
 {
     return (directory / include).lexically_normal();
@@ -387,6 +376,23 @@ std::wstring Join(const std::vector<std::wstring>& entries)
     return result;
 }
 
+/// A place in a group with the rank of the project that it belongs to.
+using RankedNode = std::pair<size_t, const xml::Node*>;
+
+/// Sorts the elements by their rank. Each one moves as it is written, into the place of another.
+void Reorder(std::vector<xml::Change>& changes, std::string_view text, const std::vector<RankedNode>& nodes)
+{
+    std::vector<RankedNode> sorted = nodes;
+    std::ranges::stable_sort(sorted, {}, &RankedNode::first);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (sorted[i].second != nodes[i].second) {
+            const xml::Extent& place = nodes[i].second->extent;
+            const xml::Extent& from  = sorted[i].second->extent;
+            changes.push_back({place.begin, place.end, std::string(text.substr(from.begin, from.end - from.begin))});
+        }
+    }
+}
+
 /// The three targets that build all projects, with what is added to the name of a project's target.
 constexpr struct {
     const wchar_t* name;
@@ -455,7 +461,7 @@ std::string AddProject(std::string_view text, const fs::path& directory, const f
         throw xml::Error(L"The group has no list of projects.");
     }
 
-    const std::wstring include = RelativePath(project, directory);
+    const std::wstring include = ProjectEdit::RelativePath(project, directory);
     const std::wstring name = TargetName(project, root);
     const xml::Node* build = FindTarget(root, kAllTargets[0].name);
     std::vector<xml::Change> changes;
@@ -873,6 +879,113 @@ std::string RemoveProject(std::string_view text, const fs::path& group, const fs
         }
     }
     return ApplyChecked(text, std::move(changes));
+}
+
+std::string OrderProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& order)
+{
+    const fs::path directory = group.parent_path();
+    const xml::Node root = ParseForEditing(text);
+    const auto rankOf = [&](std::wstring_view include) -> std::optional<size_t> {
+        const fs::path path = FullPath(directory, include);
+        const auto it = std::ranges::find_if(order, [&path](const fs::path& project) { return SamePath(project, path); });
+        return it != order.end() ? std::optional(static_cast<size_t>(it - order.begin())) : std::nullopt;
+    };
+
+    std::vector<xml::Change> changes;
+    std::vector<RankedNode> projects;
+    for (const xml::Node* node : ProjectNodes(root)) {
+        if (const auto rank = rankOf(node->Attribute(L"Include"))) {
+            projects.emplace_back(*rank, node);
+        }
+    }
+    Reorder(changes, text, projects);
+
+    // A project has a target for each of "Build", "Clean" and "Make". They change places only among their kind, so that
+    // it does not matter whether the file lists them by project or by kind.
+    std::map<std::wstring, std::vector<RankedNode>> targets;
+    std::vector<std::pair<std::wstring, size_t>> names;
+    for (const xml::Node& target : root.children) {
+        const xml::Node* msBuild = target.name == L"Target" ? target.Child(L"MSBuild") : nullptr;
+        if (const auto rank = msBuild ? rankOf(msBuild->Attribute(L"Projects")) : std::nullopt) {
+            targets[std::wstring(msBuild->Attribute(L"Targets"))].emplace_back(*rank, &target);
+            names.emplace_back(target.Attribute(L"Name"), *rank);
+        }
+    }
+    for (const auto& [kind, nodes] : targets) {
+        Reorder(changes, text, nodes);
+    }
+
+    for (const auto& all : kAllTargets) {
+        const xml::Node* target = FindTarget(root, all.name);
+        if (!target) {
+            continue;
+        }
+        for (const xml::Node& call : target->children) {
+            if (call.name != L"CallTarget") {
+                continue;
+            }
+            std::vector<std::wstring> called = Split(call.Attribute(L"Targets"));
+            std::vector<size_t> places;
+            std::vector<std::pair<size_t, std::wstring>> sorted;
+            for (size_t i = 0; i < called.size(); ++i) {
+                const auto it = std::ranges::find_if(
+                    names, [&](const auto& name) { return EqualNoCase(name.first, called[i]); });
+                if (it != names.end()) {
+                    places.push_back(i);
+                    sorted.emplace_back(it->second, called[i]);
+                }
+            }
+            std::ranges::stable_sort(sorted, {}, &std::pair<size_t, std::wstring>::first);
+            bool changed = false;
+            for (size_t i = 0; i < places.size(); ++i) {
+                changed = changed || called[places[i]] != sorted[i].second;
+                called[places[i]] = sorted[i].second;
+            }
+            if (changed) {
+                changes.push_back(xml::SetAttribute(text, call, L"Targets", Join(called)));
+            }
+        }
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+std::string SetActiveProject(std::string_view text, const fs::path& project)
+{
+    constexpr std::string_view empty = "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n"
+                                       "<BorlandProject>\r\n"
+                                       "  <Transactions/>\r\n"
+                                       "  <Default.Personality>\r\n"
+                                       "    <Projects/>\r\n"
+                                       "  </Default.Personality>\r\n"
+                                       "</BorlandProject>\r\n";
+    if (text.empty()) {
+        text = empty;
+    }
+    const xml::Node root = ParseForEditing(text);
+    if (root.name != L"BorlandProject") {
+        throw xml::Error(L"The file is not one of C++Builder for a project group.");
+    }
+    const std::wstring& path = project.native();
+    const xml::NewElement projects{L"Projects", {{L"ActiveProject", path}}};
+    const xml::Node* personality = root.Child(L"Default.Personality");
+    if (!personality) {
+        return ApplyChecked(text, {xml::Append(text, root, {L"Default.Personality", {}, {}, {projects}})});
+    }
+    const xml::Node* present = personality->Child(L"Projects");
+    return ApplyChecked(text, {present ? xml::SetAttribute(text, *present, L"ActiveProject", path)
+                                       : xml::Append(text, *personality, projects)});
+}
+
+std::wstring RelativePath(const fs::path& file, const fs::path& directory)
+{
+    const fs::path relative = file.lexically_normal().lexically_relative(directory.lexically_normal());
+    if (!relative.empty()) {
+        return relative.wstring();
+    }
+    // lexically_relative() compares exactly, so another drive letter case would look like another drive.
+    std::error_code error;
+    const fs::path resolved = fs::relative(file, directory, error);
+    return error || resolved.empty() ? file.wstring() : resolved.wstring();
 }
 
 } // namespace ProjectEdit
