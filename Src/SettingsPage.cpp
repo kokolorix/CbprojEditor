@@ -70,6 +70,8 @@ const std::vector<Card>& Cards()
          {IDM_THEME_SYSTEM, IDM_THEME_LIGHT, IDM_THEME_DARK}},
         {nullptr, Kind::Toggle, L'\xE946', L"Properties", L"Those of the selected node, on the right (F4)",
          {IDM_VIEW_PROPERTIES}},
+        {nullptr, Kind::Choice, L'\xE8CB', L"Sort projects", L"Order in which the tree shows the projects of a group",
+         {IDM_SORT_BUILD_ORDER, IDM_SORT_NAME}},
         {L"File view", Kind::Toggle, L'\xE8A9', L"Form designer",
          L"Form files are shown as in C++Builder and not as text (Alt+F12)", {IDM_VIEW_DESIGNER}},
         {nullptr, Kind::Toggle, L'\xE80A', L"Form grid", L"Dots on the form every 8 pixels, where controls snap",

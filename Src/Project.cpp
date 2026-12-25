@@ -484,24 +484,6 @@ const wchar_t* TargetExtension(std::wstring_view appType, std::wstring_view proj
     return L".exe";
 }
 
-/// The active project's path from the .groupproj.local next to the group, if there is one.
-std::optional<std::wstring> ReadActiveProject(const fs::path& group)
-{
-    fs::path local = group;
-    local += L".local";
-    try {
-        const xml::Node root = xml::Load(local);
-        if (const xml::Node* personality = root.Child(L"Default.Personality")) {
-            if (const xml::Node* projects = personality->Child(L"Projects")) {
-                return std::wstring(projects->Attribute(L"ActiveProject"));
-            }
-        }
-    } catch (const xml::Error&) {
-        // The IDE's own state; the group is complete without it.
-    }
-    return std::nullopt;
-}
-
 xml::Node ParseMsBuildFile(std::string_view text)
 {
     xml::Node root = xml::Parse(text);
@@ -933,17 +915,11 @@ ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std:
     group.name = file.stem().wstring();
     LoadProjects(group, ProjectPaths(root, file.parent_path()), progress, stop);
 
-    if (!group.projects.empty()) {
-        group.active = 0;
+    std::string local; // the group is complete without it
+    if (!ReadFileBytes(ActiveProjectFile(file), local).empty()) {
+        local.clear();
     }
-    if (const auto active = ReadActiveProject(file)) {
-        const auto it = std::ranges::find_if(group.projects, [&active](const Project& project) {
-            return EqualNoCase(project.path.native(), *active);
-        });
-        if (it != group.projects.end()) {
-            group.active = static_cast<size_t>(it - group.projects.begin());
-        }
-    }
+    group.active = FindActiveProject(group, local);
 
     for (const xml::Node& properties : root.children) {
         if (properties.name == L"PropertyGroup") {
@@ -952,6 +928,35 @@ ProjectGroup LoadProjectGroup(const fs::path& file, LoadProgress* progress, std:
     }
     DescribeGroup(group);
     return group;
+}
+
+fs::path ActiveProjectFile(const fs::path& group)
+{
+    fs::path file = group;
+    file += L".local";
+    return file;
+}
+
+size_t FindActiveProject(const ProjectGroup& group, std::string_view text)
+{
+    if (group.projects.empty()) {
+        return ProjectGroup::kNoActive;
+    }
+    try {
+        const xml::Node root = text.empty() ? xml::Node() : xml::Parse(text);
+        const xml::Node* personality = root.Child(L"Default.Personality");
+        if (const xml::Node* projects = personality ? personality->Child(L"Projects") : nullptr) {
+            const std::wstring_view active = projects->Attribute(L"ActiveProject");
+            for (size_t i = 0; i < group.projects.size(); ++i) {
+                if (EqualNoCase(group.projects[i].path.native(), active)) {
+                    return i;
+                }
+            }
+        }
+    } catch (const xml::Error&) {
+        // The IDE's own state; the group is complete without it.
+    }
+    return 0;
 }
 
 ProjectGroup LoadTemporaryGroup(const std::vector<fs::path>& files, LoadProgress* progress, std::stop_token stop)

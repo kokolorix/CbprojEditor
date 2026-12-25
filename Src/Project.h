@@ -147,6 +147,11 @@ std::vector<std::filesystem::path> ProjectPaths(const std::filesystem::path& gro
 ProjectGroup LoadProjectGroup(const std::filesystem::path& file, LoadProgress* progress = nullptr,
                               std::stop_token stop = {});
 
+/// The file next to a .groupproj in which C++Builder keeps the active project, for each user.
+std::filesystem::path ActiveProjectFile(const std::filesystem::path& group);
+/// The index of the project that the text of that file names, otherwise of the first one.
+size_t FindActiveProject(const ProjectGroup& group, std::string_view text);
+
 /// Reads projects into a temporary group, each one once. Those of a .groupproj are added one by
 /// one. A file that cannot be read is in the group with its error set.
 ProjectGroup LoadTemporaryGroup(const std::vector<std::filesystem::path>& files, LoadProgress* progress = nullptr,

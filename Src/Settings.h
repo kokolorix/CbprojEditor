@@ -37,6 +37,7 @@
 ///     ShowLineEnds=0
 ///     ShowIndentGuides=0
 ///     Filesystem=0
+///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
 ///     CheckForUpdates=1
@@ -66,7 +67,8 @@
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
-/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects. The roots
+/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects.
+/// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. Each tool has a section, numbered from 1
 /// without a gap; Kind is program, powershell or cmd, and Window normal, open or hidden. Windows takes one
 /// pair of quotation marks from a value, so these are there twice if they belong to it. BDSLIB is only read, never written;
@@ -96,6 +98,7 @@ struct View {
     bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
+    bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool checkForUpdates = true; ///< By itself, see Updater.

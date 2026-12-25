@@ -13,6 +13,8 @@
 #include <utility>
 
 #include "AboutDialog.h"
+#include "ArrangeDialogs.h"
+#include "Clipboard.h"
 #include "CloneDialog.h"
 #include "EmptyHandlers.h"
 #include "FolderDialog.h"
@@ -186,6 +188,7 @@ constexpr int kProjectMenu     = 2;   // in the menu bar
 constexpr int kToolsMenu       = 4;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
 constexpr int kMovePosition    = 3;
+constexpr int kCopyPathPosition = 13;
 constexpr UINT kRecentLength   = 80;  // characters; longer paths lose their middle
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
@@ -339,6 +342,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         file_.SetMiniMapWidth(view_.miniMapWidth);
         ShowMiniMap(view_.miniMap);
         ApplyTextOptions();
+        ApplyProjectOrder();
         history_.SetLength(view_.historyLength);
         designer_.SetStructureHeight(view_.structureHeight);
         SwitchDesigner(view_.designer);
@@ -806,6 +810,14 @@ void MainWindow::ApplyTextOptions()
                        MF_BYCOMMAND);
 }
 
+/// To the tree and the menu.
+void MainWindow::ApplyProjectOrder()
+{
+    tree_.SortByName(view_.projectsByName);
+    CheckMenuRadioItem(GetMenu(hwnd_), IDM_SORT_BUILD_ORDER, IDM_SORT_NAME,
+                       view_.projectsByName ? IDM_SORT_NAME : IDM_SORT_BUILD_ORDER, MF_BYCOMMAND);
+}
+
 /// Reads the list each time, since another instance may have changed it.
 void MainWindow::FillRecentMenu()
 {
@@ -1161,6 +1173,31 @@ void MainWindow::OnCommand(int id)
     case IDM_PROJECT_REMOVE:
         RemoveSelected();
         break;
+    case IDM_PROJECT_ACTIVATE:
+        ActivateSelected();
+        break;
+    case IDM_BUILD_SOONER:
+    case IDM_BUILD_LATER:
+        MoveInBuildOrder(id == IDM_BUILD_SOONER);
+        break;
+    case IDM_BUILD_ORDER:
+        ChangeBuildOrder();
+        break;
+    case IDM_SHOW_IN_EXPLORER:
+        ShowSelectedInExplorer();
+        break;
+    case IDM_COPY_NAME:
+    case IDM_COPY_RELATIVE:
+    case IDM_COPY_FULL:
+        CopySelectedPath(id);
+        break;
+    case IDM_SORT_BUILD_ORDER:
+    case IDM_SORT_NAME:
+        view_.projectsByName = id == IDM_SORT_NAME;
+        ApplyProjectOrder();
+        ShowSelection(); // which points into the tree
+        SaveView();
+        break;
     case IDM_PROPERTY_ADD:
         AddProperty();
         break;
@@ -1322,7 +1359,10 @@ void MainWindow::ShowTreeMenu(POINT point)
                                               IDM_NEW_OTHER, 0, IDM_NEW_FOLDER});
     AppendCommands(menu, {IDM_PROJECT_CLONE});
     FillMoveMenu(appendMenu(kMovePosition));
-    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROPERTY_ADD, 0});
+    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROJECT_ACTIVATE,
+                          IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_BUILD_ORDER, 0, IDM_SHOW_IN_EXPLORER});
+    AppendCommands(appendMenu(kCopyPathPosition), {IDM_COPY_NAME, IDM_COPY_RELATIVE, IDM_COPY_FULL});
+    AppendCommands(menu, {0, IDM_PROPERTY_ADD, 0});
     const HMENU toolsMenu = CreatePopupMenu();
     FillToolsMenu(toolsMenu);
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), L"&Tools");
@@ -2343,7 +2383,9 @@ void MainWindow::ShowProperties(bool show)
 /// Changes the text of a project or of the group and shows the result. The change gets the current
 /// text and may throw xml::Error. Returns false if nothing has changed. Changes to other files that
 /// belong to it are undone together with it.
-bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
+///
+/// @param hash  Of the text that the tree shows; nothing for a file that it does not show, which may be missing.
+bool MainWindow::Edit(const std::filesystem::path& file, std::optional<size_t> hash,
                       const std::function<std::string(const std::string&)>& change,
                       const std::function<std::vector<EditedFiles::Edit>()>& others)
 {
@@ -2352,8 +2394,17 @@ bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
         problem = L"Wait until the file is loaded, or cancel that with Escape.";
     } else {
         try {
-            std::string before = edited_.Open(file, hash);
-            std::string after  = change(before);
+            std::optional<std::string> before;
+            std::error_code error;
+            if (hash) {
+                before = edited_.Open(file, *hash);
+            } else {
+                edited_.Refresh(file);
+                if (edited_.Modified(file) || std::filesystem::exists(file, error)) {
+                    before = edited_.Open(file);
+                }
+            }
+            std::string after = change(before.value_or(std::string()));
             if (after == before) {
                 return false;
             }
@@ -2376,6 +2427,10 @@ bool MainWindow::Edit(const std::filesystem::path& file, size_t hash,
 /// the tree stays as it was.
 void MainWindow::ShowEdited(const std::filesystem::path& file, std::deque<Project> loaded)
 {
+    if (IsActiveProjectFile(file)) {
+        ShowActiveProject();
+        return;
+    }
     const std::string* text = edited_.Text(file);
     if (!text) {
         return;
@@ -2463,6 +2518,32 @@ void MainWindow::ShowEdited(const std::filesystem::path& file, std::deque<Projec
     SetStatus(problem.empty() ? summary_ : problem);
 }
 
+/// Whether it is the file in which C++Builder keeps the active project of the open group.
+bool MainWindow::IsActiveProjectFile(const std::filesystem::path& file) const
+{
+    const ProjectGroup& content = tree_.Content();
+    return content.kind == ProjectGroup::Kind::File && !content.path.empty() &&
+           SamePath(ActiveProjectFile(content.path), file);
+}
+
+/// Reads that file again, which may not be there any more after an undo.
+void MainWindow::ShowActiveProject()
+{
+    const std::filesystem::path file = ActiveProjectFile(tree_.Content().path);
+    std::string bytes;
+    if (const std::string* text = edited_.Text(file)) {
+        bytes = *text;
+    } else if (!ReadFileBytes(file, bytes).empty()) {
+        bytes.clear();
+    }
+    tree_.Update([&bytes](ProjectGroup& group) {
+        group.active = FindActiveProject(group, bytes);
+        DescribeGroup(group);
+    });
+    MarkModified();
+    UpdateState();
+}
+
 /// What the editor tells.
 void MainWindow::OnFileCommand(int code)
 {
@@ -2521,6 +2602,9 @@ void MainWindow::UpdateTree()
 /// Whether the tree shows the content of the file, not only its name.
 bool MainWindow::AffectsTree(const std::filesystem::path& file) const
 {
+    if (IsActiveProjectFile(file)) {
+        return true;
+    }
     const std::wstring extension = file.extension().wstring();
     if (!EqualNoCase(extension, L".cbproj") && !EqualNoCase(extension, L".groupproj") &&
         !EqualNoCase(extension, L".optset")) {
@@ -2801,7 +2885,8 @@ void MainWindow::MarkModified()
         return std::ranges::any_of(files, [&path](const auto& file) { return SamePath(file, path); });
     };
     tree_.Update([&](ProjectGroup& group) {
-        group.modified = group.kind == ProjectGroup::Kind::File && modified(group.path);
+        group.modified = group.kind == ProjectGroup::Kind::File &&
+                         (modified(group.path) || modified(ActiveProjectFile(group.path)));
         for (Project& project : group.projects) {
             if (const std::string* text = edited_.Text(project.path); text && TextHash(*text) != project.hash) {
                 try {
@@ -2844,6 +2929,9 @@ void MainWindow::UpdateEditCommands()
     ModifyMenuW(menu, IDM_PROJECT_REMOVE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_REMOVE, (remove + L"\tDel").c_str());
 
     const bool writable = project && project->error.empty();
+    const std::optional<size_t> place = SelectedBuildPlace();
+    const size_t projects = tree_.Content().projects.size();
+    const bool onDisk = !SelectedPath().empty();
     const HWND focus = GetFocus();
     wchar_t name[16]{};
     GetClassNameW(focus, name, ARRAYSIZE(name));
@@ -2864,6 +2952,15 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_FOLDER_RENAME, folder},
                                       {IDM_PROJECT_CLONE, CanCloneSelected()},
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
+                                      {IDM_PROJECT_ACTIVATE, CanActivateSelected()},
+                                      {IDM_BUILD_SOONER, place && *place > 0},
+                                      {IDM_BUILD_LATER, place && *place + 1 < projects},
+                                      {IDM_BUILD_ORDER, !view_.filesystem && projects > 1 &&
+                                                            tree_.Content().kind == ProjectGroup::Kind::File},
+                                      {IDM_SHOW_IN_EXPLORER, onDisk},
+                                      {IDM_COPY_NAME, onDisk},
+                                      {IDM_COPY_RELATIVE, onDisk},
+                                      {IDM_COPY_FULL, onDisk},
                                       {IDM_PROPERTY_ADD, project && levels},
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -2875,6 +2972,7 @@ void MainWindow::UpdateEditCommands()
     }
     const HMENU projectMenu = GetSubMenu(menu, kProjectMenu);
     EnableMenuItem(projectMenu, kNewPosition, MF_BYPOSITION | (writable ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(projectMenu, kCopyPathPosition, MF_BYPOSITION | (onDisk ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(projectMenu, kMovePosition, MF_BYPOSITION | (CanMoveSelected() ? MF_ENABLED : MF_GRAYED));
 }
 
@@ -3519,6 +3617,127 @@ void MainWindow::RemoveSelected()
     UpdateSummary();
     SetStatus(summary_);
     UpdateState();
+}
+
+bool MainWindow::CanActivateSelected() const
+{
+    const ProjectGroup& group = tree_.Content();
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    return project && group.kind == ProjectGroup::Kind::File &&
+           (group.active >= group.projects.size() || project != &group.projects[group.active]);
+}
+
+/// Makes the project of the selected node the active one of the group. The group itself does not change, as C++Builder
+/// keeps that in a file for the user.
+void MainWindow::ActivateSelected()
+{
+    if (!CanActivateSelected()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    const std::filesystem::path file = ActiveProjectFile(tree_.Content().path);
+    const bool changed =
+        Edit(file, std::nullopt, [&path](const std::string& text) { return ProjectEdit::SetActiveProject(text, path); });
+    ShowActiveProject(); // also if another program has done it already
+    if (changed) {
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
+        SetStatus(path.filename().wstring() + L" is the active project now (Ctrl+Z undoes it)");
+    }
+}
+
+/// The place of the selected project in the order in which the group is built, from 0 on.
+std::optional<size_t> MainWindow::SelectedBuildPlace() const
+{
+    const ProjectGroup& group = tree_.Content();
+    const Project* project = view_.filesystem || !tree_.ProjectNodeSelected() ? nullptr : tree_.SelectedProject();
+    if (!project || group.kind != ProjectGroup::Kind::File) {
+        return std::nullopt;
+    }
+    const auto it = std::ranges::find_if(group.projects, [project](const Project& other) { return &other == project; });
+    return static_cast<size_t>(it - group.projects.begin());
+}
+
+void MainWindow::MoveInBuildOrder(bool sooner)
+{
+    const std::optional<size_t> place = SelectedBuildPlace();
+    std::vector<std::filesystem::path> order;
+    std::ranges::transform(tree_.Content().projects, std::back_inserter(order), &Project::path);
+    if (!place || (sooner ? *place == 0 : *place + 1 >= order.size())) {
+        return;
+    }
+    const size_t target = sooner ? *place - 1 : *place + 1;
+    std::swap(order[*place], order[target]);
+    const std::filesystem::path group = tree_.Content().path;
+    if (Edit(group, tree_.Content().hash,
+             [&](const std::string& text) { return ProjectEdit::OrderProjects(text, group, order); })) {
+        ShowEdited(group);
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
+        SetStatus(std::format(L"{} is number {} of {} in the build order now (Ctrl+Z undoes it)",
+                              order[target].filename().wstring(), target + 1, order.size()));
+    }
+}
+
+void MainWindow::ChangeBuildOrder()
+{
+    const std::filesystem::path group = tree_.Content().path;
+    const size_t hash = tree_.Content().hash;
+    if (view_.filesystem || tree_.Content().kind != ProjectGroup::Kind::File || tree_.Content().projects.size() < 2) {
+        return;
+    }
+    std::vector<std::filesystem::path> present;
+    std::vector<std::wstring> lines;
+    for (const Project& project : tree_.Content().projects) {
+        present.push_back(project.path);
+        lines.push_back(ProjectEdit::RelativePath(project.path, group.parent_path()));
+    }
+    const std::optional<std::vector<size_t>> places =
+        AskOrder(hwnd_, L"Build Order", L"The projects of the group, the first one is built first:", lines);
+    // The content may be another one after the dialog.
+    if (!places || !SamePath(tree_.Content().path, group)) {
+        return;
+    }
+    std::vector<std::filesystem::path> order;
+    std::ranges::transform(*places, std::back_inserter(order), [&present](size_t place) { return present[place]; });
+    if (Edit(group, hash, [&](const std::string& text) { return ProjectEdit::OrderProjects(text, group, order); })) {
+        ShowEdited(group);
+        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
+        SetStatus(L"The build order is changed (Ctrl+Z undoes it)");
+    }
+}
+
+/// The file of the selected node; empty if it has none, or if only C++Builder knows where it is.
+std::filesystem::path MainWindow::SelectedPath() const
+{
+    const std::filesystem::path path(view_.filesystem ? std::wstring() : tree_.SelectedFile());
+    return path.is_absolute() && path.native().find(L"$(") == std::wstring::npos ? path : std::filesystem::path();
+}
+
+void MainWindow::ShowSelectedInExplorer()
+{
+    if (const std::filesystem::path path = SelectedPath(); !path.empty() && !ShowInFileExplorer(path)) {
+        SetStatus(path.wstring() + L" is not on the disk");
+        MessageBeep(MB_OK);
+    }
+}
+
+/// Files are relative to their project, a project to its group.
+void MainWindow::CopySelectedPath(int id)
+{
+    const std::filesystem::path path = SelectedPath();
+    if (path.empty()) {
+        return;
+    }
+    std::wstring text = id == IDM_COPY_FULL ? path.wstring() : path.filename().wstring();
+    if (const Project* project = tree_.SelectedProject(); project && id == IDM_COPY_RELATIVE) {
+        if (!tree_.ProjectNodeSelected()) {
+            text = ProjectEdit::RelativePath(path, project->path.parent_path());
+        } else if (tree_.Content().kind == ProjectGroup::Kind::File) {
+            text = ProjectEdit::RelativePath(path, tree_.Content().path.parent_path());
+        }
+    }
+    if (CopyToClipboard(hwnd_, text)) {
+        SetStatus(L"Copied " + text);
+    }
 }
 
 void MainWindow::AddProperty()
