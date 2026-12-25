@@ -25,6 +25,7 @@
 #include "PropertyDialog.h"
 #include "TextFile.h"
 #include "Theme.h"
+#include "ToolsDialog.h"
 #include "Unit.h"
 #include "Updater.h"
 #include "Xml.h"
@@ -185,6 +186,7 @@ const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, cons
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
+constexpr int kToolsMenu       = 4;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
 constexpr int kMovePosition    = 3;
 constexpr int kCopyPathPosition = 13;
@@ -334,6 +336,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         dpi_ = GetDpiForWindow(hwnd_);
         recentMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 0), kRecentPosition);
         moveMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), kProjectMenu), kMovePosition);
+        toolsMenu_ = GetSubMenu(GetMenu(hwnd_), kToolsMenu);
         ApplyDpi();
         ApplyTheme();
         file_.SetZoom(view_.zoom);
@@ -523,6 +526,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (reinterpret_cast<HMENU>(wParam) == moveMenu_) {
             FillMoveMenu(moveMenu_);
+            return 0;
+        }
+        if (reinterpret_cast<HMENU>(wParam) == toolsMenu_) {
+            FillToolsMenu(toolsMenu_);
             return 0;
         }
         UpdateEditCommands(); // for the shortcuts as well, which come through here
@@ -1020,6 +1027,10 @@ void MainWindow::OnCommand(int id)
         MoveToFolder(std::wstring(moveTargets_[static_cast<size_t>(id - IDM_MOVE_FIRST)]));
         return;
     }
+    if (id >= IDM_TOOL_FIRST && static_cast<size_t>(id - IDM_TOOL_FIRST) < tools_.size()) {
+        RunTool(Tool(tools_[static_cast<size_t>(id - IDM_TOOL_FIRST)]));
+        return;
+    }
     if (id >= IDM_TAB_SIZE_1 && id <= IDM_TAB_SIZE_8) {
         view_.text.tabWidth = id - IDM_TAB_SIZE_1 + 1;
         ApplyTextOptions();
@@ -1048,6 +1059,9 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_SETTINGS:
         FillRecentMenu();
         settingsPage_.Show(hwnd_);
+        break;
+    case IDM_TOOLS_CONFIGURE:
+        ConfigureTools();
         break;
     case IDM_VIEW_BACK:
     case IDM_VIEW_FORWARD:
@@ -1383,7 +1397,10 @@ void MainWindow::ShowTreeMenu(POINT point)
     AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROJECT_ACTIVATE,
                           IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_BUILD_ORDER, 0, IDM_SHOW_IN_EXPLORER});
     AppendCommands(appendMenu(kCopyPathPosition), {IDM_COPY_NAME, IDM_COPY_RELATIVE, IDM_COPY_FULL});
-    AppendCommands(menu, {0, IDM_PROPERTY_ADD});
+    AppendCommands(menu, {0, IDM_PROPERTY_ADD, 0});
+    const HMENU toolsMenu = CreatePopupMenu();
+    FillToolsMenu(toolsMenu);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), L"&Tools");
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
@@ -3264,6 +3281,133 @@ void MainWindow::FillMoveMenu(HMENU menu)
         }
     };
     append(append, tree_.SelectedProject()->folders, 0);
+}
+
+// --- Tools ---
+
+/// Reads the list each time, since another instance may have changed it.
+void MainWindow::FillToolsMenu(HMENU menu)
+{
+    while (DeleteMenu(menu, 0, MF_BYPOSITION)) {
+    }
+    tools_ = Settings::LoadTools();
+    for (size_t i = 0; i < tools_.size(); ++i) {
+        const std::wstring text = (i < 9 ? std::format(L"&{} ", i + 1) : i == 9 ? L"1&0 " : L"") + MenuText(tools_[i].name);
+        AppendMenuW(menu, MF_STRING, IDM_TOOL_FIRST + i, text.c_str());
+    }
+    if (!tools_.empty()) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
+    AppendMenuW(menu, MF_STRING, IDM_TOOLS_CONFIGURE, L"&Configure Tools...");
+}
+
+void MainWindow::ConfigureTools()
+{
+    // Above the settings page, if the command comes from there.
+    if (const auto changed = EditTools(GetLastActivePopup(hwnd_), Settings::LoadTools(), ToolValues())) {
+        Settings::SaveTools(*changed);
+    }
+}
+
+void MainWindow::RunTool(const Tool& tool)
+{
+    if (tool.saveFirst && (file_.Changed() || !edited_.Modified().empty()) && !Save()) {
+        return;
+    }
+    std::wstring error;
+    try {
+        error = tools::Start(hwnd_, tools::Prepare(tool, ToolValues()));
+    } catch (const std::wstring& reason) {
+        error = reason;
+    }
+    if (error.empty()) {
+        SetStatus(L"Started " + tool.name);
+    } else {
+        MessageBoxW(hwnd_, (L"Cannot start \"" + tool.name + L"\"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+}
+
+/// The one of the selected node, in the explorer that of the file shown. Otherwise the active one.
+const Project* MainWindow::ToolProject() const
+{
+    const ProjectGroup& group = tree_.Content();
+    if (!view_.filesystem) {
+        if (const Project* project = tree_.SelectedProject()) {
+            return project;
+        }
+    } else if (file_.Visible()) {
+        const auto shown = [this](const SourceFile& file) { return EqualNoCase(file.path, file_.Path()); };
+        for (const Project& project : group.projects) {
+            if (EqualNoCase(project.path.native(), file_.Path()) ||
+                std::ranges::any_of(project.files, [&shown](const SourceFile& file) {
+                    return shown(file) || std::ranges::any_of(file.members, shown);
+                })) {
+                return &project;
+            }
+        }
+    }
+    if (group.active < group.projects.size()) {
+        return &group.projects[group.active];
+    }
+    return group.projects.size() == 1 ? &group.projects.front() : nullptr;
+}
+
+/// What the placeholders stand for now.
+tools::Values MainWindow::ToolValues() const
+{
+    const ProjectGroup& group  = tree_.Content();
+    const Project* project     = ToolProject();
+    const std::filesystem::path file = file_.Path();
+    std::vector<Property> values;
+    const auto add = [&values](const wchar_t* name, std::wstring value) { values.push_back({name, std::move(value)}); };
+    const auto addPath = [&add](const std::wstring& name, const std::filesystem::path& path) {
+        add(name.c_str(), path.wstring());
+        add((name + L"Dir").c_str(), path.parent_path().wstring());
+        add((name + L"Name").c_str(), path.stem().wstring());
+    };
+    addPath(L"Group", group.kind == ProjectGroup::Kind::File ? group.path : std::filesystem::path());
+    addPath(L"Project", project ? project->path : std::filesystem::path());
+    addPath(L"File", file);
+    add(L"FileExt", file.extension().wstring());
+
+    std::optional<std::pair<size_t, size_t>> place;
+    if (Designing()) {
+        if (const std::optional<TextPosition> position = designer_.SelectedPosition()) {
+            place = {position->line + 1, position->column + 1};
+        }
+    } else if (file_.HasText()) {
+        place = file_.CaretPlace();
+        add(L"Selection", file_.SelectedText());
+    }
+    add(L"Selection", {}); // the first one of a name counts
+    add(L"Line", file.empty() ? std::wstring() : std::to_wstring(place ? place->first : 1));
+    add(L"Column", file.empty() ? std::wstring() : std::to_wstring(place ? place->second : 1));
+
+    std::vector<Property> properties;
+    std::string text;
+    try {
+        if (project && ReadSource(project->path, text)) {
+            properties = EvaluateProject(*project, text, [this](const std::filesystem::path& path) { return edited_.Text(path); });
+        }
+    } catch (const xml::Error&) {
+        // The tree names the error; only the properties are missing.
+    }
+    const auto property = [&properties](const std::wstring& name) {
+        const auto found = std::ranges::find_if(properties, [&name](const Property& other) { return EqualNoCase(other.name, name); });
+        return found == properties.end() ? std::optional<std::wstring>() : found->value;
+    };
+    add(L"Config", project ? project->activeConfiguration : std::wstring());
+    add(L"Platform", project ? property(L"Platform").value_or(project->activePlatform) : std::wstring());
+    add(L"DebuggerArgs", property(L"Debugger_RunParams").value_or(L""));
+    add(L"DebuggerHost", property(L"Debugger_HostApplication").value_or(L""));
+    add(L"DebuggerDir", property(L"Debugger_CWD").value_or(L""));
+    add(L"Target", project ? TargetPath(*project, properties).wstring() : std::wstring());
+
+    std::ranges::move(properties, std::back_inserter(values));
+    return [values = std::move(values)](const std::wstring& name) -> std::optional<std::wstring> {
+        const auto found = std::ranges::find_if(values, [&name](const Property& value) { return EqualNoCase(value.name, name); });
+        return found == values.end() ? std::nullopt : std::optional(found->value);
+    };
 }
 
 /// The selected file, with an empty ID out of all folders. On the disk it stays where it is.

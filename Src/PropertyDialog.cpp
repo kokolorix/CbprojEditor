@@ -1,14 +1,12 @@
 #include "PropertyDialog.h"
 
 #include <commctrl.h>
-#include <uxtheme.h>
 
 #include <algorithm>
 
+#include "DialogText.h"
 #include "Theme.h"
 #include "resource.h"
-
-#pragma comment(lib, "uxtheme.lib")
 
 namespace {
 
@@ -64,17 +62,7 @@ void OnInit(HWND hwnd, const Dialog& dialog)
     SendDlgItemMessageW(hwnd, IDC_PROPERTY_VALUE, EM_SETLIMITTEXT, 0, 0);
     EnableWindow(GetDlgItem(hwnd, IDOK), FALSE);
 
-    Theme::ApplyToWindow(hwnd);
-    for (const int id : {IDC_PROPERTY_VALUE, IDOK, IDCANCEL}) {
-        Theme::ApplyToControl(GetDlgItem(hwnd, id));
-    }
-    for (const HWND combo : {level, name}) {
-        SetWindowTheme(combo, Theme::IsDark() ? L"DarkMode_CFD" : nullptr, nullptr);
-        COMBOBOXINFO info{sizeof(info)};
-        if (GetComboBoxInfo(combo, &info)) {
-            Theme::ApplyToControl(info.hwndList);
-        }
-    }
+    Theme::ApplyToDialog(hwnd);
 }
 
 INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -92,6 +80,9 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX:
         return Theme::ColorText(wParam);
+    case WM_DRAWITEM:
+        DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
     case WM_COMMAND: {
         const HWND name = GetDlgItem(hwnd, IDC_PROPERTY_NAME);
         switch (MAKELONG(LOWORD(wParam), HIWORD(wParam))) {

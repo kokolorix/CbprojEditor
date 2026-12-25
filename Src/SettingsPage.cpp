@@ -92,6 +92,8 @@ const std::vector<Card>& Cards()
           IDM_HISTORY_LENGTH_FIRST + 3, IDM_HISTORY_LENGTH_LAST}},
         {nullptr, Kind::Action, L'\xE81C', L"Clear the list of recent files", L"File > Recent Files is empty then",
          {IDM_RECENT_CLEAR}},
+        {L"Tools", Kind::Action, L'\xE756', L"External tools", L"Programs, PowerShell and cmd commands in the menu Tools",
+         {IDM_TOOLS_CONFIGURE}},
         {L"About", Kind::Action, L'\xE72C', L"Check for updates", L"Asks GitHub for the latest release",
          {IDM_HELP_UPDATES}},
         {nullptr, Kind::Toggle, L'\xE895', L"Check for updates automatically",
