@@ -96,6 +96,9 @@ public:
     void SetZoom(int percent) { view_.SetZoom(percent); }
     void ShowZoomMenu(POINT point);
 
+    /// See FormView::SetAids.
+    void SetAids(bool grid, bool guidelines) { view_.SetAids(grid, guidelines); }
+
     int StructureHeight() const { return structureHeight_; }
     void SetStructureHeight(int percent) { structureHeight_ = percent; }
 
@@ -116,7 +119,7 @@ private:
     void OnViewSelect(const form::Components& components) override;
     void OnViewSelectItem(const form::ActionItem& item) override;
     void OnViewPlace(const std::vector<FormView::Place>& places) override;
-    void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) override;
+    void OnViewCreate(const form::Component& wanted, const RECT& place, bool keep) override;
     void OnViewToolCancelled() override { ReleaseTool(); }
     void OnViewCommand(FormView::Command command) override;
     void OnViewOpen(const form::Component& component) override;
@@ -150,7 +153,7 @@ private:
     Code ReadCode() const;
     bool Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source);
     form::Taken TakenNames(const Code& code, const form::Component* except = nullptr) const;
-    void Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place, bool free);
+    void Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place);
     void Delete(bool ask);
     void Rename(const form::Component& component, const std::wstring& name);
     void Copy();

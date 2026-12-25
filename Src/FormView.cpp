@@ -14,6 +14,8 @@
 #include "FormEdit.h"
 #include "Project.h"
 #include "Theme.h"
+#include "VclPalette.h"
+#include "Xml.h"
 
 namespace {
 
@@ -145,6 +147,15 @@ LRESULT FormView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_MOUSEMOVE:
         if (dragging_ || container_) {
             OnMouseMove(point);
+        } else if (tool_) {
+            MoveTool(point);
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+            TrackMouseEvent(&track);
+        }
+        return 0;
+    case WM_MOUSELEAVE:
+        if (!dragging_ && !container_) {
+            DropGuidelines();
         }
         return 0;
     case WM_LBUTTONUP:
@@ -290,6 +301,7 @@ void FormView::Show(const form::Model& model, bool same)
     clicked_   = nullptr;
     container_ = nullptr;
     places_.clear();
+    DropGuidelines();
     model_   = &model;
     manager_ = nullptr;
     marked_.clear();
@@ -316,6 +328,7 @@ void FormView::Clear()
     clicked_   = nullptr;
     container_ = nullptr;
     places_.clear();
+    DropGuidelines();
     model_   = nullptr;
     manager_ = nullptr;
     marked_.clear();
@@ -434,10 +447,28 @@ std::optional<RECT> FormView::ClientOf(const form::Component& component) const
     return box ? std::optional(box->client) : std::nullopt;
 }
 
-void FormView::SetTool(bool active)
+void FormView::SetTool(const std::wstring& className)
 {
-    tool_ = active && editable_ && model_;
+    tool_      = editable_ && model_;
+    toolClass_ = className;
     SetCursor(LoadCursorW(nullptr, tool_ ? IDC_CROSS : IDC_ARROW));
+}
+
+void FormView::ClearTool()
+{
+    tool_ = false;
+    if (!dragging_) {
+        DropGuidelines();
+    }
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+}
+
+void FormView::SetAids(bool grid, bool guidelines)
+{
+    painter_.SetGrid(grid ? kGrid : 0);
+    showGuidelines_ = guidelines;
+    DropGuidelines();
+    Redraw();
 }
 
 // --- Size and place of the view ---
@@ -702,10 +733,40 @@ void FormView::PaintHandles(HDC dc)
             InflateRect(&frame, -1, -1);
         }
     }
-    if (container_ && started_) {
+    PaintGuidelines(dc);
+    if (container_ && started_ && tool_) {
+        RECT frame = painter_.Scaled(toolPlace_);
+        const POINT origin = Origin();
+        OffsetRect(&frame, origin.x, origin.y);
+        FrameRect(dc, &frame, Theme::Brush(RGB(0x00, 0x67, 0xC0)));
+    } else if (container_ && started_) {
         const RECT frame{std::min(start_.x, corner_.x), std::min(start_.y, corner_.y), std::max(start_.x, corner_.x) + 1,
                          std::max(start_.y, corner_.y) + 1};
         FrameRect(dc, &frame, Theme::Brush(RGB(0x00, 0x67, 0xC0)));
+    }
+}
+
+void FormView::PaintGuidelines(HDC dc)
+{
+    if (lines_.empty()) {
+        return;
+    }
+    const COLORREF back = form::ColorOf(*model_->root);
+    const bool dark     = GetRValue(back) * 299 + GetGValue(back) * 587 + GetBValue(back) * 114 < 128000;
+    const POINT origin  = Origin();
+    const int width     = Scale(1);
+    for (const form::Guideline& line : lines_) { // in the colors of C++Builder, but lighter on a dark form
+        using Kind = form::Guideline::Kind;
+        const COLORREF color = line.kind == Kind::Edge       ? (dark ? RGB(0x40, 0xA8, 0xFF) : RGB(0x00, 0x78, 0xD7))
+                               : line.kind == Kind::Baseline ? RGB(0xFF, 0x00, 0xFF)
+                               : line.kind == Kind::Margin   ? RGB(0xFF, 0x8C, 0x00)
+                                                             : (dark ? RGB(0xFF, 0x70, 0x50) : RGB(0x7E, 0x17, 0x01));
+        const int at   = painter_.Scaled(static_cast<int>(line.at)) - (line.end ? width : 0);
+        const int from = painter_.Scaled(static_cast<int>(line.from));
+        const int to   = painter_.Scaled(static_cast<int>(line.to));
+        RECT rect = line.vertical ? RECT{at, from, at + width, to} : RECT{from, at, to, at + width};
+        OffsetRect(&rect, origin.x, origin.y);
+        FillRect(dc, &rect, Theme::Brush(color));
     }
 }
 
@@ -779,6 +840,7 @@ void FormView::OnButtonDown(POINT point)
     corner_  = point;
     if (tool_) {
         container_ = layout_.At(ToForm(point));
+        MoveTool(point);
         SetCapture(hwnd_);
         return;
     }
@@ -853,6 +915,102 @@ void FormView::Start(int edges)
         }
     }
     dragging_ = nudging_ ? 0 : edges;
+    if (dragging_ && !places_.empty()) {
+        const form::Component& component = *Lead().component;
+        PrepareGuidelines(&component, *(component.parent ? component.parent : &component));
+    }
+}
+
+const FormView::Place& FormView::Lead() const
+{
+    const auto lead = std::ranges::find(places_, clicked_ ? clicked_ : First(), &Place::component);
+    return lead != places_.end() ? *lead : places_.front();
+}
+
+void FormView::PrepareGuidelines(const form::Component* component, const form::Component& parent)
+{
+    guidelines_.reset();
+    const form::Box* const box = component ? layout_.Find(component) : nullptr;
+    if (!showGuidelines_ || (component && (!component->parent || !box || box->icon))) { // not for an icon or the form
+        return;
+    }
+    form::Components moved;
+    for (const Place& place : places_) {
+        moved.push_back(place.component);
+    }
+    guidelines_.emplace(layout_, parent, moved, component, [](const form::Component& other) {
+        const TEXTMETRICW metrics = form::MetricsOf(form::FontOf(other));
+        return form::Guidelines::FontSize{metrics.tmHeight, metrics.tmAscent};
+    });
+}
+
+void FormView::ShowGuidelines(const RECT& box, int edges)
+{
+    std::vector<form::Guideline> lines = guidelines_ && !Down(VK_MENU) ? guidelines_->Find(box, edges)
+                                                                       : std::vector<form::Guideline>();
+    if (lines != lines_) {
+        lines_ = std::move(lines);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void FormView::DropGuidelines()
+{
+    guidelines_.reset();
+    toolHost_ = nullptr;
+    if (!lines_.empty()) {
+        lines_.clear();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void FormView::MoveTool(POINT point)
+{
+    if (!model_) {
+        return;
+    }
+    const form::Component* host = model_->root.get();
+    try {
+        host = &form::HostFor(*model_, container_ ? *container_ : *layout_.At(ToForm(point)), toolClass_);
+    } catch (const xml::Error&) { // it cannot go there, which the user learns after the click
+    }
+    if (host != toolHost_) {
+        toolHost_ = host;
+        const vcl::Class* type = vcl::FindClass(toolClass_);
+        if (type && !type->Is(L"TControl")) {
+            guidelines_.reset();
+        } else {
+            PrepareGuidelines(nullptr, *host);
+        }
+    }
+    const POINT begin = ToForm(container_ ? start_ : point);
+    const POINT end   = ToForm(point);
+    const bool drawn  = container_ && started_;
+    RECT raw{begin.x, begin.y, begin.x, begin.y};
+    if (drawn) {
+        raw = {std::min(begin.x, end.x), std::min(begin.y, end.y), std::max(begin.x, end.x), std::max(begin.y, end.y)};
+    }
+    RECT place = raw;
+    if (!Down(VK_MENU)) {
+        const RECT client = ClientOf(*host).value_or(RECT{});
+        const auto lineUp = [&](int edge, bool vertical, LONG RECT::*side, LONG corner) {
+            const std::optional<LONG> shift = guidelines_ ? guidelines_->Shift(raw, edge, vertical) : std::nullopt;
+            place.*side = shift ? raw.*side + *shift : corner + Snap(raw.*side - corner);
+        };
+        lineUp(kLeft, false, &RECT::left, client.left);
+        lineUp(kTop, true, &RECT::top, client.top);
+        if (drawn) {
+            lineUp(kRight, false, &RECT::right, client.left);
+            lineUp(kBottom, true, &RECT::bottom, client.top);
+        }
+    }
+    place.right  = drawn ? std::max(place.right, place.left) : place.left;
+    place.bottom = drawn ? std::max(place.bottom, place.top) : place.top;
+    if (drawn && !EqualRect(&place, &toolPlace_)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    toolPlace_ = place;
+    ShowGuidelines(place, drawn ? kLeft | kTop | kRight | kBottom : kLeft | kTop);
 }
 
 void FormView::OnMouseMove(POINT point)
@@ -866,6 +1024,9 @@ void FormView::OnMouseMove(POINT point)
     }
     if (container_) {
         corner_ = point;
+        if (tool_) {
+            MoveTool(point);
+        }
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }
@@ -875,15 +1036,33 @@ void FormView::OnMouseMove(POINT point)
     const int dx = static_cast<int>(std::lround((point.x - start_.x) / painter_.Scale()));
     const int dy = static_cast<int>(std::lround((point.y - start_.y) / painter_.Scale()));
     const bool free = Down(VK_MENU);
-    const auto place = [free](LONG from, int way) { return static_cast<LONG>(free ? from + way : Snap(from + way)); };
+    const Place lead = dragging_ == kMove ? Lead() : places_.front();
+    // Guidelines count from the corner of the form.
+    const form::Box* const parent = lead.component->parent ? layout_.Find(lead.component->parent) : nullptr;
+    const POINT corner = parent ? POINT{parent->client.left, parent->client.top} : POINT{};
+    RECT box = lead.from;
+    OffsetRect(&box, corner.x, corner.y);
+    // On a line if one is near, else on the grid.
+    const auto place = [&](LONG from, int way, int edges, bool vertical) {
+        RECT wanted = box;
+        for (const auto& [edge, side] : {std::pair{kLeft, &RECT::left}, {kTop, &RECT::top}, {kRight, &RECT::right},
+                                         {kBottom, &RECT::bottom}}) {
+            if (edges & edge && vertical == (edge == kTop || edge == kBottom)) {
+                wanted.*side += way;
+            }
+        }
+        const std::optional<LONG> shift = guidelines_ && !free ? guidelines_->Shift(wanted, edges, vertical) : std::nullopt;
+        return static_cast<LONG>(shift ? from + way + *shift : free ? from + way : Snap(from + way));
+    };
     std::vector<Place> places = places_;
     if (dragging_ == kMove) {
         // All go as far as the one under the mouse, so that they keep their distances. A direction in which the
         // mouse does not move stays, even off the grid.
-        const auto lead = std::ranges::find(places, clicked_ ? clicked_ : First(), &Place::component);
-        const RECT& from = lead != places.end() ? lead->from : places.front().from;
-        const int x = dx != 0 ? place(from.left, dx) - from.left : 0;
-        const int y = dy != 0 ? place(from.top, dy) - from.top : 0;
+        const RECT& from = lead.from;
+        const int x = dx != 0 ? place(from.left, dx, form::Guidelines::kAll, false) - from.left : 0;
+        OffsetRect(&box, x, 0);
+        const int y = dy != 0 ? place(from.top, dy, form::Guidelines::kAll, true) - from.top : 0;
+        OffsetRect(&box, 0, y);
         for (Place& other : places) {
             other.to = other.from;
             OffsetRect(&other.to, x, y);
@@ -892,19 +1071,22 @@ void FormView::OnMouseMove(POINT point)
         const RECT& before = places.front().from;
         RECT now = before;
         if (dragging_ & kLeft && dx != 0) {
-            now.left = std::min(place(before.left, dx), now.right);
+            now.left = std::min(place(before.left, dx, kLeft, false), now.right);
         }
         if (dragging_ & kRight && dx != 0) {
-            now.right = std::max(place(before.right, dx), now.left);
+            now.right = std::max(place(before.right, dx, kRight, false), now.left);
         }
         if (dragging_ & kTop && dy != 0) {
-            now.top = std::min(place(before.top, dy), now.bottom);
+            now.top = std::min(place(before.top, dy, kTop, true), now.bottom);
         }
         if (dragging_ & kBottom && dy != 0) {
-            now.bottom = std::max(place(before.bottom, dy), now.top);
+            now.bottom = std::max(place(before.bottom, dy, kBottom, true), now.top);
         }
         places.front().to = now;
+        box = now;
+        OffsetRect(&box, corner.x, corner.y);
     }
+    ShowGuidelines(box, dragging_ == kMove ? form::Guidelines::kAll : dragging_);
     Preview(places);
 }
 
@@ -927,6 +1109,8 @@ void FormView::FinishFrame(bool apply)
     if (GetCapture() == hwnd_) {
         ReleaseCapture();
     }
+    const RECT toolPlace = toolPlace_;
+    DropGuidelines();
     if (!container || (!started_ && !tool_)) {
         return;
     }
@@ -934,13 +1118,12 @@ void FormView::FinishFrame(bool apply)
     if (!apply) {
         return;
     }
-    const POINT a = ToForm({std::min(start_.x, corner_.x), std::min(start_.y, corner_.y)});
-    const POINT b = ToForm({std::max(start_.x, corner_.x), std::max(start_.y, corner_.y)});
     if (tool_) {
-        const RECT place{a.x, a.y, started_ ? b.x : a.x, started_ ? b.y : a.y};
-        owner_->OnViewCreate(*container, place, Down(VK_MENU), Down(VK_SHIFT));
+        owner_->OnViewCreate(*container, toolPlace, Down(VK_SHIFT));
         return;
     }
+    const POINT a = ToForm({std::min(start_.x, corner_.x), std::min(start_.y, corner_.y)});
+    const POINT b = ToForm({std::max(start_.x, corner_.x), std::max(start_.y, corner_.y)});
     const RECT frame{a.x, a.y, b.x + 1, b.y + 1};
     form::Components found;
     if (Down(VK_SHIFT)) {
@@ -998,6 +1181,9 @@ void FormView::Finish(bool apply)
     }
     nudging_ = false;
     clicked_ = nullptr;
+    if (active) {
+        DropGuidelines();
+    }
     std::vector<Place> places = std::exchange(places_, {});
     std::erase_if(places, [](const Place& place) { return EqualRect(&place.from, &place.to); });
     if (!active || places.empty()) {

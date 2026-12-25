@@ -62,19 +62,19 @@ Use LineAt(std::string_view text, size_t at)
     return {static_cast<size_t>(std::ranges::count(text.substr(0, start), '\n')), std::move(line)};
 }
 
-} // namespace
+struct File {
+    std::filesystem::path path;
+    Kind kind = Kind::Other;
+    std::string bytes; ///< Empty if nothing in it matters.
+    std::vector<std::pair<std::string, std::string>> bases;
+    std::vector<Use> uses;
+};
 
-std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& files, const ReadSource& read,
-                                  const std::string& className, const std::string& variable,
-                                  const std::vector<std::string>& members)
+/// The files with the text of those that have one of the members, and the class with all that derive from it.
+std::pair<std::vector<File>, std::set<std::string>> ReadFiles(const std::vector<std::filesystem::path>& files,
+                                                              const ReadSource& read, const std::string& className,
+                                                              const std::vector<std::string>& members)
 {
-    struct File {
-        std::filesystem::path path;
-        Kind kind = Kind::Other;
-        std::string bytes; ///< Empty if nothing in it matters.
-        std::vector<std::pair<std::string, std::string>> bases;
-        std::vector<Use> uses;
-    };
     std::vector<File> all;
     for (const std::filesystem::path& path : files) {
         if (const Kind kind = KindOf(path); kind != Kind::Other) {
@@ -106,6 +106,73 @@ std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& file
             }
         }
     }
+    return {std::move(all), std::move(classes)};
+}
+
+/// Whether the text defines one of the classes or a member of it.
+bool Defines(const File& file, const std::vector<cpp::Token>& tokens, const std::set<std::string>& classes)
+{
+    if (std::ranges::any_of(file.bases, [&classes](const auto& pair) { return classes.contains(pair.first); })) {
+        return true;
+    }
+    for (size_t i = 0; i + 1 < tokens.size(); ++i) {
+        if (tokens[i + 1].text == "::" && classes.contains(std::string(tokens[i].text))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a file that knows the class may use a method of it.
+bool MayUse(const File& file, const std::string& className, const std::set<std::string>& classes, const std::string& method)
+{
+    if (file.kind == Kind::Form) {
+        const std::string form = unit::ReadForm(file.bytes).className;
+        if (form != className && classes.contains(form)) {
+            return true;
+        }
+        for (size_t at = 0; (at = file.bytes.find("." + method, at)) != std::string::npos; ++at) { // Frame1.Button1Click
+            const size_t end = at + 1 + method.size();
+            if (end == file.bytes.size() || !cpp::IsWord(file.bytes[end])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!HasWordOutsideComments(file.bytes, method)) {
+        return false;
+    }
+    const std::string masked = cpp::Masked(file.bytes);
+    const std::vector<cpp::Token> tokens = cpp::Tokens(masked);
+    std::set<std::string> derived = classes;
+    derived.erase(className);
+    if (Defines(file, tokens, derived)) {
+        return true;
+    }
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        if (tokens[i].text != method) {
+            continue;
+        }
+        const std::string_view before = i > 1 ? tokens[i - 1].text : std::string_view();
+        if (((before == "->" || before == ".") && tokens[i - 2].text != "this") ||
+            (before == "::" && classes.contains(std::string(tokens[i - 2].text)))) {
+            return true;
+        }
+    }
+    bool other = false; // in a macro or a string
+    cpp::ForEachPart(file.bytes, [&](cpp::Part part, std::string_view piece) {
+        other = other || ((part == cpp::Part::String || part == cpp::Part::Directive) && HasWord(piece, method));
+    });
+    return other;
+}
+
+} // namespace
+
+std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& files, const ReadSource& read,
+                                  const std::string& className, const std::string& variable,
+                                  const std::vector<std::string>& members)
+{
+    auto [all, classes] = ReadFiles(files, read, className, members);
 
     std::for_each(std::execution::par, all.begin(), all.end(), [&](File& file) {
         if (file.bytes.empty()) {
@@ -145,6 +212,32 @@ std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& file
         }
     }
     return result;
+}
+
+std::vector<std::string> FindUsedMethods(const std::vector<std::filesystem::path>& files, const ReadSource& read,
+                                         const std::string& className, const std::string& variable,
+                                         const std::vector<std::string>& methods)
+{
+    const auto [all, classes] = ReadFiles(files, read, className, methods);
+    std::vector<std::string> used;
+    std::mutex mutex;
+    std::for_each(std::execution::par, all.begin(), all.end(), [&](const File& file) {
+        if (file.bytes.empty() ||
+            (!HasWord(file.bytes, variable) &&
+             std::ranges::none_of(classes, [&file](const std::string& name) { return HasWord(file.bytes, name); }))) {
+            return;
+        }
+        for (const std::string& method : methods) {
+            if (HasWord(file.bytes, method) && MayUse(file, className, classes, method)) {
+                const std::lock_guard lock(mutex);
+                used.push_back(method);
+            }
+        }
+    });
+    std::ranges::sort(used);
+    const auto same = std::ranges::unique(used);
+    used.erase(same.begin(), same.end());
+    return used;
 }
 
 } // namespace code

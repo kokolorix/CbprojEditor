@@ -26,4 +26,12 @@ std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& file
                                   const std::string& className, const std::string& variable,
                                   const std::vector<std::string>& members);
 
+/// Which published methods of the class something else in the projects may use: by an object, in a class that derives
+/// from it, or in a form that derives from it or contains it. In doubt a method counts as used.
+///
+/// @param files  Likewise.
+std::vector<std::string> FindUsedMethods(const std::vector<std::filesystem::path>& files, const ReadSource& read,
+                                         const std::string& className, const std::string& variable,
+                                         const std::vector<std::string>& methods);
+
 } // namespace code

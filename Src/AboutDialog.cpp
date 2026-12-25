@@ -64,7 +64,7 @@ constexpr Shortcut kShortcuts[]{
     {kFormGroup, L"Ctrl+Arrow", L"Move by 1 pixel"},
     {kFormGroup, L"Ctrl+Shift+Arrow", L"Move by 8 pixels"},
     {kFormGroup, L"Shift+Arrow", L"Resize by 1 pixel"},
-    {kFormGroup, L"Alt+Drag", L"Move or resize without the grid"},
+    {kFormGroup, L"Alt+Drag", L"Move or resize without grid and guidelines"},
     {kFormGroup, L"Ctrl+X, Ctrl+C, Ctrl+V", L"Cut, copy and paste components"},
     {kFormGroup, L"F2", L"Rename the component"},
     {kFormGroup, L"Del", L"Delete the components; among the properties: reset"},

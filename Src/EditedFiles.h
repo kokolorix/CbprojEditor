@@ -17,6 +17,8 @@ public:
     std::string Open(const std::filesystem::path& file) const;
     /// The current text, or nullptr if the file was not changed since it was opened.
     const std::string* Text(const std::filesystem::path& file) const;
+    /// Likewise the text on the disk as far as it is known.
+    const std::string* Saved(const std::filesystem::path& file) const;
     struct Edit {
         std::filesystem::path path;
         std::optional<std::string> before; ///< What Open() has returned; nothing for a new file.

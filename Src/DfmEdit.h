@@ -34,6 +34,11 @@ std::string SetProperty(const std::string& text, const Owner& owner, std::wstrin
 /// Removes a property with its lines, and all below it if the name ends with a dot.
 std::string RemoveProperty(const std::string& text, const Owner& owner, std::wstring_view name);
 
+/// Removes all properties that name one of the methods, and then the "inherited" components that have nothing left.
+///
+/// @param root  Of the whole text.
+std::string RemoveMethods(const std::string& text, const Object& root, const std::vector<std::string>& methods);
+
 /// Adds "inherited" components, each one in the one before, so that they can have properties.
 ///
 /// @param before      The child of the parent in front of which the first one goes; nullptr for the end.

@@ -73,6 +73,9 @@ BEGIN
         MENUITEM "&Properties\tF4",  IDM_VIEW_PROPERTIES
         MENUITEM SEPARATOR
         MENUITEM "Form &Designer\tAlt+F12", IDM_VIEW_DESIGNER
+        MENUITEM "Form &Grid",       IDM_VIEW_FORM_GRID
+        MENUITEM "Form Guide&lines", IDM_VIEW_FORM_GUIDES
+        MENUITEM SEPARATOR
         MENUITEM "&Word Wrap\tAlt+Z", IDM_VIEW_WORD_WRAP
         MENUITEM "&Minimap",         IDM_VIEW_MINIMAP
         POPUP "Tab Si&ze"

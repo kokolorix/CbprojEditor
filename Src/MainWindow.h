@@ -58,6 +58,7 @@ private:
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
     bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
                     const std::vector<FormDesigner::FormFile>& others) override;
+    std::vector<std::filesystem::path> ProjectFiles() const;
     std::vector<code::FileUses> OnFindUses(const std::filesystem::path& form, const std::string& className,
                                            const std::string& variable, const std::vector<std::string>& members) override;
     void OnShowCode(const std::filesystem::path& file, size_t position) override;
@@ -133,6 +134,12 @@ private:
     void UpdateTitle();
     void UndoRedo(bool undo);
     bool Save();
+    /// What was removed from a unit.
+    struct Emptied {
+        std::vector<std::filesystem::path> files;
+        std::vector<std::string> methods;
+    };
+    std::vector<Emptied> RemoveEmptyHandlers();
     bool ConfirmDiscard();
     void MarkModified();
     void UpdateSummary();

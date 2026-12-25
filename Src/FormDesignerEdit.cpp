@@ -194,7 +194,7 @@ form::Taken FormDesigner::TakenNames(const Code& code, const form::Component* ex
 
 // --- Adding ---
 
-void FormDesigner::Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place, bool free)
+void FormDesigner::Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place)
 {
     const Code code = ReadCode();
     const form::Component& host = form::HostFor(*model_, wanted, component.className);
@@ -204,9 +204,6 @@ void FormDesigner::Add(const vcl::Creation& component, const form::Component& wa
     if (place) {
         bounds = *place;
         OffsetRect(&bounds, -area.left, -area.top);
-        if (!free) {
-            bounds = {Snap(bounds.left), Snap(bounds.top), Snap(bounds.right), Snap(bounds.bottom)};
-        }
     } else { // in the middle, but not over another one that was put there
         bounds.left = bounds.right  = Snap(std::max(0L, client.cx / 2 - 40));
         bounds.top  = bounds.bottom = Snap(std::max(0L, client.cy / 2 - 16));
@@ -236,14 +233,14 @@ void FormDesigner::OnPaletteChoose(const vcl::Creation& component)
         return;
     }
     tool_ = &component;
-    view_.SetTool(true);
+    view_.SetTool(component.className);
     owner_->OnFormMessage(L"Click on the form to add a " + component.className + L", or draw it. Esc cancels.");
 }
 
 void FormDesigner::OnPaletteAdd(const vcl::Creation& component)
 {
     ReleaseTool();
-    Try([&] { Add(component, *Selected().front(), std::nullopt, false); });
+    Try([&] { Add(component, *Selected().front(), std::nullopt); });
 }
 
 void FormDesigner::OnPaletteLeave()
@@ -257,11 +254,11 @@ void FormDesigner::ReleaseTool()
     if (std::exchange(tool_, nullptr)) {
         owner_->OnFormMessage(L"");
     }
-    view_.SetTool(false);
+    view_.ClearTool();
     palette_.Release();
 }
 
-void FormDesigner::OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep)
+void FormDesigner::OnViewCreate(const form::Component& wanted, const RECT& place, bool keep)
 {
     const vcl::Creation* const tool = tool_;
     if (!tool) {
@@ -271,7 +268,7 @@ void FormDesigner::OnViewCreate(const form::Component& wanted, const RECT& place
     if (!keep) {
         ReleaseTool();
     }
-    Try([&] { Add(*tool, wanted, place, free); });
+    Try([&] { Add(*tool, wanted, place); });
 }
 
 // --- Deleting ---

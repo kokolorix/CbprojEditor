@@ -183,9 +183,16 @@ forms above are looked up through the headers of the project.
   Ctrl+X, Ctrl+C and Ctrl+V use the text format of C++Builder. In the tree a
   component can be dragged into another parent.
 - **Move and resize:** the mouse moves and resizes on a grid of 8 pixels, with
-  Alt freely. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
+  Alt freely. View → Form Grid shows its dots on the form. Ctrl+arrow moves and Shift+arrow resizes by one pixel,
   Ctrl+Shift+arrow moves by eight. What the alignment of a component decides
   stays as it is.
+- **Guidelines:** as in C++Builder, lines appear while the mouse moves or resizes a
+  control or draws a new one, and it snaps to them from 8 pixels on, before
+  the grid: blue where edges line up with those of other controls, also in other
+  containers, magenta where the texts are on one line, orange where the distance to a
+  neighbour is that of the margins of both, and dark red where the distance to the
+  edge of the parent is that of its padding and the margin. Of several components
+  the one under the mouse lines up. View → Form Guidelines turns them off.
 - **Properties and events:** the list below the tree has all of them, also those
   that the form does not set. Bold values are in this file, colored ones come
   from a form above. A click or F2 edits a value, with a list, a check box, the
@@ -196,6 +203,19 @@ forms above are looked up through the headers of the project.
   click on a component, for its most usual event. A name that is typed in creates
   a method too. For the method of a form above, CbprojEditor asks whether to
   create an own one that calls it.
+- **Empty event handlers:** as in C++Builder, saving a unit removes the published event
+  handlers without content from the form, the header and the source, also those that
+  were empty before. Only white space is no content: a comment, a directive or a
+  single `;` keeps the method. This is one step to undo, and the status bar
+  names the methods. A handler that was added since the last save and is still empty
+  leaves no trace: the source is the same as before, to the byte. Unlike in
+  C++Builder, a method stays that is still used in the
+  open projects: in the code, by a form that is derived from this one or
+  contains it, or by name in a string. So does one with a comment above it or on
+  its lines, and everything in a unit that is not understood for certain, that has
+  a read-only file or that belongs to no open project. An empty method that takes the
+  place of the one of a form above goes too, so that the one above applies
+  again.
 
 A ribbon and the toolbars and menu bars of an action manager show what the manager
 stores for them in `ActionBars`: tabs, groups, large and small buttons with their
@@ -219,7 +239,7 @@ value that equals the default is removed. The declaration in the header, the
 one step to undo. Only whole identifiers are renamed, not those in strings and
 comments. Other files stay as they are; CbprojEditor lists the places in them that
 use a component before it renames or deletes it. Event handlers stay in the
-code. A header that is not understood for certain is not changed, with the
+code, unless they are empty. A header that is not understood for certain is not changed, with the
 reason.
 
 Components of a form above or of a frame can only be deleted or renamed there, and
@@ -240,9 +260,10 @@ mode of Windows, also while running. It is the default.
 
 File → Settings (Ctrl+,), or the gear in the toolbar, opens a page with all
 options, as in ClipWatch. Each of them is in the View menu as well and is saved
-at once: the theme, the properties, and for the file view word wrap (Alt+Z), the
-minimap, the tab size and visible spaces, line ends and indent guides. Escape or the back
-button closes the page.
+at once: the theme, the properties, the grid and the guidelines of the form
+designer, and for the file view word wrap (Alt+Z), the minimap, the tab size and
+visible spaces, line ends and indent guides. Escape or the back button closes
+the page.
 
 ## About and updates
 Help → About CbprojEditor shows the version, the time of the build, the commit

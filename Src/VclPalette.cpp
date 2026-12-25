@@ -116,4 +116,13 @@ const Signature* FindSignature(std::wstring_view eventType)
     return it != All().signatures.end() ? &it->second : nullptr;
 }
 
+std::vector<const Signature*> Signatures()
+{
+    std::vector<const Signature*> result;
+    for (const auto& [type, signature] : All().signatures) {
+        result.push_back(&signature);
+    }
+    return result;
+}
+
 } // namespace vcl

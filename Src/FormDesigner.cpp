@@ -908,7 +908,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
     case kRename: OnViewCommand(FormView::Command::Rename); break;
     case kNewPage:
         if (const vcl::Creation* page = vcl::FindCreation(L"TTabSheet")) {
-            Try([&] { Add(*page, *pages, std::nullopt, false); });
+            Try([&] { Add(*page, *pages, std::nullopt); });
         }
         break;
     case kOpen:

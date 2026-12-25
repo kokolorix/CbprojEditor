@@ -9,6 +9,7 @@
 #include "FormLayout.h"
 #include "FormModel.h"
 #include "FormPainter.h"
+#include "Guidelines.h"
 
 /// Shows a form as the designer of C++Builder does, with handles around the selected components. The mouse
 /// and the arrow keys move them and change their size. The view changes nothing itself, it tells its owner.
@@ -34,9 +35,8 @@ public:
         ///
         /// @param wanted  What is under the mouse.
         /// @param place   In the client area of the form, without a size after a click.
-        /// @param free    Off the grid.
         /// @param keep    There will be another one.
-        virtual void OnViewCreate(const form::Component& wanted, const RECT& place, bool free, bool keep) = 0;
+        virtual void OnViewCreate(const form::Component& wanted, const RECT& place, bool keep) = 0;
         /// Escape instead of that.
         virtual void OnViewToolCancelled() = 0;
         virtual void OnViewCommand(Command command) = 0;
@@ -71,8 +71,11 @@ public:
     /// Marks an item on a bar and shows its page. Returns false if there is none, and nothing is marked then.
     bool MarkItem(const form::Component* manager, const std::vector<std::pair<std::wstring, size_t>>& path);
     void SetEditable(bool editable) { editable_ = editable; }
-    /// The mouse now shows where a new component goes, until SetTool(false).
-    void SetTool(bool active);
+    /// The mouse now shows where a new component of the class goes, until ClearTool().
+    void SetTool(const std::wstring& className);
+    void ClearTool();
+    /// The dots of the grid, and the lines where controls line up. Without the dots the grid is still there.
+    void SetAids(bool grid, bool guidelines);
     /// Where the children of a component are, from the corner of the client area of the form; nothing if it is not
     /// shown.
     std::optional<RECT> ClientOf(const form::Component& component) const;
@@ -90,7 +93,13 @@ public:
     std::optional<RECT> BoundsOf(const form::Component& component) const;
 
 private:
-    enum Edge { kLeft = 1, kTop = 2, kRight = 4, kBottom = 8, kMove = 16 };
+    enum Edge {
+        kLeft   = form::Guidelines::kLeft,
+        kTop    = form::Guidelines::kTop,
+        kRight  = form::Guidelines::kRight,
+        kBottom = form::Guidelines::kBottom,
+        kMove   = 16
+    };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -108,6 +117,7 @@ private:
     bool TurnTo(const form::Component* component);
     void Paint(HDC dc);
     void PaintHandles(HDC dc);
+    void PaintGuidelines(HDC dc);
 
     SIZE ContentSize() const;
     POINT Origin() const; ///< Of the client area of the form, in the window.
@@ -125,6 +135,14 @@ private:
     void OnButtonDown(POINT point);
     void OnMouseMove(POINT point);
     void OnButtonUp();
+    /// The one of the moved components that the others follow.
+    const Place& Lead() const;
+    /// Gets ready to line up a component, or a new one of the tool in the parent.
+    void PrepareGuidelines(const form::Component* component, const form::Component& parent);
+    void ShowGuidelines(const RECT& box, int edges);
+    void DropGuidelines();
+    /// Where the tool is, on the grid or on a line, from the corner of the client area of the form.
+    void MoveTool(POINT point);
     /// Notes where the selected components are that can be moved or sized, without those in another one.
     void Start(int edges);
     void Preview(const std::vector<Place>& places);
@@ -151,6 +169,12 @@ private:
     std::vector<std::pair<std::wstring, size_t>> marked_;
     bool editable_ = true;
     bool tool_ = false;
+    std::wstring toolClass_;
+    const form::Component* toolHost_ = nullptr; ///< Where it would go.
+    RECT toolPlace_{};
+    bool showGuidelines_ = true;
+    std::optional<form::Guidelines> guidelines_; ///< While the mouse moves something.
+    std::vector<form::Guideline> lines_;         ///< Those that are shown.
     int zoom_ = 100;
     int wheel_ = 0;  ///< What is left of a turn that was too small.
     POINT scroll_{};

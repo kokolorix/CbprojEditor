@@ -181,6 +181,8 @@ View LoadView()
     view.designer        = ReadInt(kView, L"Designer", view.designer, 0, 1) != 0;
     view.structureHeight = ReadInt(kView, L"StructureHeight", view.structureHeight, FormDesigner::kMinStructure,
                                    FormDesigner::kMaxStructure);
+    view.formGrid       = ReadInt(kView, L"FormGrid", view.formGrid, 0, 1) != 0;
+    view.formGuidelines = ReadInt(kView, L"FormGuidelines", view.formGuidelines, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
@@ -200,6 +202,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);
     WriteInt(kView, L"Designer", view.designer);
     WriteInt(kView, L"StructureHeight", view.structureHeight);
+    WriteInt(kView, L"FormGrid", view.formGrid);
+    WriteInt(kView, L"FormGuidelines", view.formGuidelines);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);
