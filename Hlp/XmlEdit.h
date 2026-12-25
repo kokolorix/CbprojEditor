@@ -24,6 +24,7 @@ struct NewElement {
     std::vector<std::pair<std::wstring, std::wstring>> attributes;
     std::wstring text;
     std::vector<NewElement> children;
+    bool cdata = false; ///< The text is written as a CDATA section.
 };
 
 /// Applies the changes, whose places are all in the given text. Those at the same place are applied in
@@ -32,6 +33,8 @@ std::string Apply(std::string_view text, std::vector<Change> changes);
 
 /// Replaces the text of an element without children, as far as it differs. A CDATA section stays one.
 Change SetText(std::string_view text, const Node& node, std::wstring_view value);
+/// Puts another element in the place of one.
+Change Replace(std::string_view text, const Node& node, const NewElement& element);
 /// Replaces the value of an attribute, or adds it as the last one.
 Change SetAttribute(std::string_view text, const Node& node, std::wstring_view attribute, std::wstring_view value);
 /// Removes the attribute and the space before it.

@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Project.h"
 #include "Unit.h"
 
 /// Changes to the text of a .cbproj, .groupproj or .optset. Each function returns the new text, in which only
@@ -20,11 +21,25 @@ std::string SetValue(std::string_view text, size_t position, std::wstring_view v
 /// Sets a property on a level, see PropertySection::level: changes it if it is there already,
 /// otherwise adds it at the end. If the project has no settings for the level yet, their groups are
 /// made as C++Builder makes them. In an option set the level is the condition of the group.
+///
+/// @param cdata  A value that was not there or empty is written as a CDATA section.
 std::string SetProperty(std::string_view text, const std::wstring& level, const std::wstring& name,
-                        std::wstring_view value);
+                        std::wstring_view value, bool cdata = false);
+
+/// Removes a property from a level, wherever it is set there.
+std::string RemoveProperty(std::string_view text, const std::wstring& level, const std::wstring& name);
 
 /// Removes the elements at the positions: properties or files.
 std::string RemoveElements(std::string_view text, const std::vector<size_t>& positions);
+
+/// C++Builder keeps the build events twice: on their levels, and at the end of the file once more for each
+/// configuration and platform, where MSBuild takes them from. Brings the second ones up to date after a change of
+/// the first ones. Only what the change concerns is written, and nothing if there are no build events.
+///
+/// @param before  The text before the change.
+/// @param after   The text with the change on the levels.
+std::string UpdateBuildEvents(const std::filesystem::path& project, std::string_view before, std::string_view after,
+                              const UnsavedText& unsaved = {});
 
 /// Adds files, except those that are there already. A source file comes with its header and its form,
 /// so that these are not added a second time. The other files keep their BuildOrder.

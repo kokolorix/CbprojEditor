@@ -210,6 +210,8 @@ private:
     void ShowSelectedInExplorer();
     void CopySelectedPath(int id);
     void AddProperty();
+    void ChangeOptions();
+    std::string WithBuildEvents(const std::filesystem::path& file, const std::string& before, std::string after) const;
     void RemoveProperty();
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }

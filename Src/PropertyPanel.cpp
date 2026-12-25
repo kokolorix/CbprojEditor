@@ -442,21 +442,6 @@ LRESULT CALLBACK PropertyPanel::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             return 0;
         }
         break;
-    case WM_NCPAINT:
-        if (!isCell && Theme::IsDark()) { // the sunken edge would be white
-            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
-            RECT edge{};
-            GetWindowRect(hwnd, &edge);
-            OffsetRect(&edge, -edge.left, -edge.top);
-            if (HDC dc = GetWindowDC(hwnd)) {
-                FrameRect(dc, &edge, Theme::Brush(Theme::Colors().shadow));
-                InflateRect(&edge, -1, -1);
-                FrameRect(dc, &edge, Theme::Brush(Theme::Colors().window));
-                ReleaseDC(hwnd, dc);
-            }
-            return result;
-        }
-        break;
     case WM_KILLFOCUS:
         if (isCell) {
             panel->Commit(hwnd, std::exchange(panel->cellProperty_, std::nullopt));

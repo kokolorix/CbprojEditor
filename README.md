@@ -163,6 +163,8 @@ change. Without a change the file is not written at all.
   below. The value is changed on the level under whose heading it stands.
   Project → Add Property adds one on a chosen level, Remove Property removes the
   selected one, so that the inherited value applies again.
+- **Project options:** Project → Options (Ctrl+Shift+F11), also in the context menu of the
+  tree, has the pages *Build Events*, *Icons* and *Version Info*, see *Project options*.
 - **Option sets:** the same goes for the options of an `.optset`, on its own node
   in the tree. A change is saved in that file and applies to all projects that
   import it. Among the properties of a configuration its options are only shown.
@@ -221,6 +223,29 @@ forth, also after saving. In the text they concern only its file, elsewhere the
 last change of all. Before changes would get lost, CbprojEditor asks. It
 also asks before it overwrites a file that another program has changed in the
 meantime.
+
+## Project options
+Project → Options shows the build events, the icons and the version information as
+C++Builder does. *Configuration* and *Platform* at the top choose what is edited: one of
+them, or all. The dialog starts with the level of the selected node, otherwise with the
+active configuration and platform. Names in bold are set on this level, the other values
+are inherited; a right click on a bold name lets the inherited value apply again, and
+*Reset Page* does so for the page. The text below names configurations and
+platforms that a change does not reach, as they have values of their own. OK applies
+all changes as one step to undo; as always, the file is written with File → Save.
+
+- **Build Events:** the commands before the build, before linking and after the build, one on
+  each line. *Then the inherited commands* also runs those of the levels above, after the own
+  ones. C++Builder keeps the commands a second time at the end of the file, for each
+  configuration and platform, and MSBuild uses those. CbprojEditor changes them along, also
+  when a build event is changed in the list of properties, but not after a change in the text
+  or in an option set.
+- **Icons:** the icon and the two logos with a preview. A file is stored relative to the project;
+  *Default* is what C++Builder sets for a new project.
+- **Version Info:** the numbers, the attributes, the language and the keys. A program gets
+  its version from the key `FileVersion`, not from the numbers, so both are changed
+  together. If the keys of another level decide, the dialog tells. A value cannot
+  contain a semicolon, as C++Builder has no way to write it.
 
 ## Form designer
 A form file (`.dfm`) opens in the designer. The tabs below the middle switch between
