@@ -230,12 +230,14 @@ bool Stored(BitReader& in, Bytes& out, uint64_t limit)
     const size_t length = in.data[in.position] | (static_cast<size_t>(in.data[in.position + 1]) << 8);
     const size_t complement = in.data[in.position + 2] | (static_cast<size_t>(in.data[in.position + 3]) << 8);
     in.position += 4;
-    if (length != (~complement & 0xFFFF) || in.size - in.position < length || out.size() + length > limit) {
+    if (length != (~complement & 0xFFFF)) {
         return false;
     }
-    out.insert(out.end(), in.data + in.position, in.data + in.position + length);
-    in.position += length;
-    return true;
+    // As with the other blocks, the output has what there is before the end or the limit.
+    const auto count = static_cast<size_t>(std::min<uint64_t>({length, in.size - in.position, limit - out.size()}));
+    out.insert(out.end(), in.data + in.position, in.data + in.position + count);
+    in.position += count;
+    return count == length;
 }
 
 bool Fixed(BitReader& in, Bytes& out, uint64_t limit)

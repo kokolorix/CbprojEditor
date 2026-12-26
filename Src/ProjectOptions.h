@@ -44,14 +44,24 @@ struct Commands {
 Commands SplitCommands(const std::wstring& value, const wchar_t* event);
 std::wstring JoinCommands(const Commands& commands, const wchar_t* event);
 
-/// An entry of VerInfo_Keys, such as "CompanyName=Me".
-struct VersionKey {
+/// An entry of a list such as VerInfo_Keys: "CompanyName=Me".
+struct Pair {
     std::wstring name;
     std::wstring value;
     bool plain = false; ///< There is no "=" in it, such as in a macro.
 };
-std::vector<VersionKey> SplitKeys(std::wstring_view text);
-std::wstring JoinKeys(const std::vector<VersionKey>& keys);
+std::vector<Pair> SplitPairs(std::wstring_view text);
+std::wstring JoinPairs(const std::vector<Pair>& keys);
+
+/// An entry of Custom_Styles, such as "Sky|VCLSTYLE|$(BDSCOMMONDIR)\Styles\Sky.vsf".
+struct Style {
+    std::wstring name; ///< Empty for something else, such as a macro.
+    std::wstring text;
+};
+std::vector<Style> SplitStyles(std::wstring_view text);
+std::wstring JoinStyles(const std::vector<Style>& styles);
+/// The entry for a style that is linked into the program.
+Style MakeStyle(const std::wstring& name, const std::wstring& file);
 
 /// Major version, minor version, release and build.
 using Version = std::array<int, 4>;
@@ -92,7 +102,7 @@ public:
     /// Sets the numbers and the FileVersion among the keys, which is the one that gets into the program.
     void SetVersion(const Level& level, const Version& version);
     /// Sets the keys, and the numbers as FileVersion has them.
-    void SetKeys(const Level& level, const std::vector<VersionKey>& keys);
+    void SetKeys(const Level& level, const std::vector<Pair>& keys);
 
     bool Changed() const { return !changes_.empty(); }
     /// The text of the project with the changes. Throws xml::Error.

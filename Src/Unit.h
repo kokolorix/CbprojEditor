@@ -74,6 +74,13 @@ bool HasForm(Kind kind);
 std::vector<File> Create(Kind kind, const std::filesystem::path& path, const std::string& className,
                          const std::string& classGroup);
 
+/// A form that the main source of a project names with USEFORM.
+struct UsedForm {
+    std::string name;
+    std::string designClass; ///< Such as "TFrame" or "TDataModule"; empty for a form.
+};
+std::vector<UsedForm> UsedForms(const std::string& text);
+
 /// Adds the USEFORM line of a form to the main source of its project, unless it is there already.
 ///
 /// @param directory  What the paths in the main source are relative to.

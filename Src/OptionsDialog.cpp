@@ -23,9 +23,11 @@ using std::min;
 
 #include "BdsLib.h"
 #include "DialogText.h"
+#include "PairList.h"
 #include "ProjectEdit.h"
 #include "TextFile.h"
 #include "Theme.h"
+#include "VclStyles.h"
 #include "resource.h"
 
 #pragma comment(lib, "gdiplus.lib")
@@ -37,7 +39,7 @@ using options::Editor;
 
 namespace {
 
-enum Page { Events, Icons, Version, Pages };
+enum Page { Events, Icons, Version, Manifest, Appearance, Forms, Debugger, Symbols, Environment, Pages };
 
 struct PageControls {
     const wchar_t* title;
@@ -46,7 +48,13 @@ struct PageControls {
 };
 constexpr PageControls kPages[]{{L"Build Events", IDC_OPTIONS_EVENT_LABEL, IDC_OPTIONS_WHEN},
                                 {L"Icons", IDC_OPTIONS_ICON_LABEL, IDC_OPTIONS_ICON_INFO + 2},
-                                {L"Version Info", IDC_OPTIONS_INCLUDE, IDC_OPTIONS_KEY_DELETE}};
+                                {L"Version Info", IDC_OPTIONS_INCLUDE, IDC_OPTIONS_KEY_DELETE},
+                                {L"Manifest", IDC_OPTIONS_MANIFEST_LABEL, IDC_OPTIONS_ACCESS_TEXT},
+                                {L"Appearance", IDC_OPTIONS_TITLE_LABEL, IDC_OPTIONS_STYLE},
+                                {L"Forms", IDC_OPTIONS_MAIN_LABEL, IDC_OPTIONS_FORM_DOWN},
+                                {L"Debugger", IDC_OPTIONS_DEBUG_LABEL, IDC_OPTIONS_LAUNCHER_TEXT},
+                                {L"    Symbol Tables", IDC_OPTIONS_SYMPATH_LABEL, IDC_OPTIONS_SYMTAB_DOWN},
+                                {L"    Environment Block", IDC_OPTIONS_ENV_LABEL, IDC_OPTIONS_SYSVARS_TEXT}};
 
 constexpr int kEventCount = static_cast<int>(options::kEvents.size());
 constexpr const wchar_t* kEventTexts[]{L"Pre-build event", L"Pre-link event", L"Post-build event"};
@@ -60,6 +68,87 @@ constexpr const wchar_t* kFlags[]{L"VerInfo_Debug", L"VerInfo_PreRelease", L"Ver
                                   L"VerInfo_Private"};
 constexpr const wchar_t* kLocale = L"VerInfo_Locale";
 constexpr const wchar_t* kKeys   = L"VerInfo_Keys";
+constexpr const wchar_t* kManifest     = L"Manifest_File";
+constexpr const wchar_t* kNoManifest   = L"(None)";
+constexpr const wchar_t* kAutoManifest = L"$(BDS)\\bin\\default_app.manifest";
+constexpr const wchar_t* kStyles       = L"Custom_Styles";
+constexpr const wchar_t* kWindowsStyle = L"Windows"; ///< Of the system, without a file.
+constexpr const wchar_t* kSymbolTables = L"Debugger_SymTabs";
+constexpr const wchar_t* kEnvironment  = L"Debugger_EnvVars";
+
+enum class Browse { None, File, Folder };
+
+/// A property that is a text as it is in the file.
+struct TextOption {
+    int id;
+    int label;
+    const wchar_t* text;
+    const wchar_t* name;
+    Page page;
+    int load; ///< The button that asks for a path.
+    Browse browse;
+    bool list; ///< Several paths, separated by semicolons.
+};
+constexpr TextOption kTexts[]{
+    {IDC_OPTIONS_DEBUG_TEXT, IDC_OPTIONS_DEBUG_LABEL, L"Host application", L"Debugger_HostApplication", Debugger,
+     IDC_OPTIONS_DEBUG_LOAD, Browse::File, false},
+    {IDC_OPTIONS_DEBUG_TEXT + 1, IDC_OPTIONS_DEBUG_LABEL + 1, L"Parameters", L"Debugger_RunParams", Debugger, 0,
+     Browse::None, false},
+    {IDC_OPTIONS_DEBUG_TEXT + 2, IDC_OPTIONS_DEBUG_LABEL + 2, L"Working directory", L"Debugger_CWD", Debugger,
+     IDC_OPTIONS_DEBUG_LOAD + 2, Browse::Folder, false},
+    {IDC_OPTIONS_DEBUG_TEXT + 3, IDC_OPTIONS_DEBUG_LABEL + 3, L"Source path", L"Debugger_DebugSourcePath", Debugger,
+     IDC_OPTIONS_DEBUG_LOAD + 3, Browse::Folder, true},
+    {IDC_OPTIONS_DEBUG_TEXT + 4, IDC_OPTIONS_DEBUG_LABEL + 4, L"Launcher application", L"Debugger_Launcher", Debugger,
+     IDC_OPTIONS_DEBUG_LOAD + 4, Browse::File, false},
+    {IDC_OPTIONS_SYMPATH, IDC_OPTIONS_SYMPATH_LABEL, L"Search path", L"Debugger_SymbolSourcePath", Symbols,
+     IDC_OPTIONS_SYMPATH_LOAD, Browse::Folder, true},
+};
+
+/// A property that is true or false.
+struct CheckOption {
+    int id;
+    int label;
+    const wchar_t* text;
+    const wchar_t* name;
+    Page page;
+};
+constexpr CheckOption kChecks[]{
+    {IDC_OPTIONS_THEMES, IDC_OPTIONS_THEMES_TEXT, L"Runtime themes", L"AppEnableRuntimeThemes", Manifest},
+    {IDC_OPTIONS_ACCESS, IDC_OPTIONS_ACCESS_TEXT, L"UI access", L"AppExecutionLevelUIAccess", Manifest},
+    {IDC_OPTIONS_LAUNCHER, IDC_OPTIONS_LAUNCHER_TEXT, L"Use a launcher", L"Debugger_UseLauncher", Debugger},
+    {IDC_OPTIONS_LOADALL, IDC_OPTIONS_LOADALL_TEXT, L"Load all symbols", L"Debugger_LoadAllSymbols", Symbols},
+    {IDC_OPTIONS_LOADOTHER, IDC_OPTIONS_LOADOTHER_TEXT, L"Symbols of other modules", L"Debugger_LoadUnspecifiedSymbols",
+     Symbols},
+    {IDC_OPTIONS_SYSVARS, IDC_OPTIONS_SYSVARS_TEXT, L"System variables", L"Debugger_IncludeSystemVars", Environment},
+};
+
+/// A property with a value from a list.
+struct ChoiceOption {
+    int id;
+    int label;
+    const wchar_t* text;
+    const wchar_t* name;
+    std::vector<std::pair<const wchar_t*, const wchar_t*>> values; ///< In the file and in the dialog.
+};
+const ChoiceOption kChoices[]{
+    {IDC_OPTIONS_DPI,
+     IDC_OPTIONS_DPI_LABEL,
+     L"DPI awareness",
+     L"AppDPIAwarenessMode",
+     {{L"none", L"None"},
+      {L"unaware", L"Unaware"},
+      {L"system", L"System aware"},
+      {L"PerMonitor", L"Per monitor"},
+      {L"PerMonitorV2", L"Per monitor v2"},
+      {L"gdiScaling", L"GDI scaling"}}},
+    {IDC_OPTIONS_LEVEL,
+     IDC_OPTIONS_LEVEL_LABEL,
+     L"Execution level",
+     L"AppExecutionLevel",
+     {{L"asInvoker", L"As invoker"},
+      {L"highestAvailable", L"Highest available"},
+      {L"requireAdministrator", L"Require administrator"}}},
+};
 
 /// What a name in the dialog stands for.
 struct Field {
@@ -95,6 +184,19 @@ std::vector<Field> MakeFields()
     }
     fields.push_back({IDC_OPTIONS_LOCALE_LABEL, Version, L"Language", {kLocale}});
     fields.push_back({IDC_OPTIONS_KEYS_LABEL, Version, L"Keys", {kKeys}});
+    fields.push_back({IDC_OPTIONS_MANIFEST_LABEL, Manifest, L"Manifest file", {kManifest}});
+    fields.push_back({IDC_OPTIONS_STYLES_LABEL, Appearance, L"Custom styles", {kStyles}});
+    fields.push_back({IDC_OPTIONS_SYMTABS_LABEL, Symbols, L"Modules", {kSymbolTables}});
+    fields.push_back({IDC_OPTIONS_ENV_LABEL, Environment, L"Environment variables", {kEnvironment}});
+    for (const TextOption& option : kTexts) {
+        fields.push_back({option.label, option.page, option.text, {option.name}});
+    }
+    for (const CheckOption& option : kChecks) {
+        fields.push_back({option.label, option.page, option.text, {option.name}});
+    }
+    for (const ChoiceOption& option : kChoices) {
+        fields.push_back({option.label, Manifest, option.text, {option.name}});
+    }
     return fields;
 }
 
@@ -113,7 +215,9 @@ struct Picture {
 
 struct Dialog {
     std::filesystem::path project;
+    std::filesystem::path mainSource;
     Editor editor;
+    startcode::Start start; ///< In the main source.
     Editor::Level level;
     std::vector<Field> fields = MakeFields();
     Page page     = Events;
@@ -121,10 +225,10 @@ struct Dialog {
     HFONT normal  = nullptr;
     HFONT bold    = nullptr;
     Picture pictures[3];
-    std::vector<options::VersionKey> keys;
-    HWND cell       = nullptr; ///< Edits a key or its value, within the list.
-    int cellRow     = -1;
-    int cellColumn  = 0;
+    PairList keys;
+    PairList symbolTables;
+    PairList environment;
+    std::vector<options::Style> styles; ///< Those that are listed, in the order of the list.
 };
 
 HWND Item(HWND hwnd, int id)
@@ -136,6 +240,16 @@ std::wstring TextOf(HWND control)
 {
     std::wstring text(static_cast<size_t>(GetWindowTextLengthW(control)), L'\0');
     GetWindowTextW(control, text.data(), static_cast<int>(text.size()) + 1);
+    return text;
+}
+
+std::wstring SelectedText(HWND list)
+{
+    const int index = ListBox_GetCurSel(list);
+    std::wstring text(index < 0 ? 0 : static_cast<size_t>(ListBox_GetTextLen(list, index)), L'\0');
+    if (index >= 0) {
+        ListBox_GetText(list, index, text.data());
+    }
     return text;
 }
 
@@ -171,6 +285,46 @@ std::vector<std::wstring> Platforms(const Dialog& dialog)
     return result;
 }
 
+/// What the project gets built for, in words. The level that is shown has to apply there if only that matters.
+template <typename Filter> std::vector<Editor::Level> BuiltLevels(const Dialog& dialog, bool shown, Filter filter)
+{
+    std::vector<Editor::Level> result;
+    const ProjectLevels& levels = dialog.editor.Levels();
+    for (const ProjectLevels::Configuration& configuration : levels.configurations) {
+        for (const ProjectLevels::Platform& platform : levels.platforms) {
+            const Editor::Level built{configuration.key, platform.name};
+            const std::vector<std::wstring> applied = options::LevelsOf(levels, built.configuration, built.platform);
+            if (!configuration.parent.empty() && platform.enabled &&
+                (!shown || std::ranges::find(applied, dialog.level.Key()) != applied.end()) && filter(built)) {
+                result.push_back(built);
+            }
+        }
+    }
+    return result;
+}
+
+std::wstring LevelTexts(const Dialog& dialog, const std::vector<Editor::Level>& levels)
+{
+    std::wstring text;
+    for (const Editor::Level& level : levels) {
+        text += (text.empty() ? L"" : L" / ") + LevelText(dialog, level);
+    }
+    return text;
+}
+
+/// What the level sets itself, with the macros for inherited values, otherwise the inherited value.
+std::wstring ShownValue(const Dialog& dialog, const std::wstring& name)
+{
+    return dialog.editor.Own(dialog.level, name).value_or(dialog.editor.Get(dialog.level, name));
+}
+
+/// The place of a path in the project; empty if there is none.
+std::filesystem::path FullPath(const Dialog& dialog, const std::wstring& stored)
+{
+    const std::wstring path = dialog.editor.Expand(dialog.level, stored);
+    return path.empty() ? std::filesystem::path() : (dialog.project.parent_path() / path).lexically_normal();
+}
+
 // --- Icons ---
 
 /// The sizes in an .ico file, such as "16, 32, 256"; empty if it is none.
@@ -197,9 +351,7 @@ std::wstring IconSizes(const std::string& bytes)
 
 std::filesystem::path PicturePath(const Dialog& dialog, int index)
 {
-    const std::wstring path =
-        dialog.editor.Expand(dialog.level, dialog.editor.Get(dialog.level, kPictures[index]));
-    return path.empty() ? std::filesystem::path() : (dialog.project.parent_path() / path).lexically_normal();
+    return FullPath(dialog, dialog.editor.Get(dialog.level, kPictures[index]));
 }
 
 constexpr int kPictureEdge = 2; // pixels around a picture
@@ -279,30 +431,67 @@ std::wstring StoredPath(const Dialog& dialog, const std::filesystem::path& file)
     return ProjectEdit::RelativePath(file, dialog.project.parent_path());
 }
 
-void BrowsePicture(HWND hwnd, const Dialog& dialog, int index)
+/// Asks for a file or a folder; empty if the user does not choose one.
+///
+/// @param present  Where to start.
+/// @param type     What to show first; nullptr for a folder.
+std::filesystem::path BrowsePath(HWND hwnd, const Dialog& dialog, const std::filesystem::path& present,
+                                 const COMDLG_FILTERSPEC* type)
 {
     ComPtr<IFileOpenDialog> open;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&open)))) {
-        return;
+        return {};
     }
-    const COMDLG_FILTERSPEC icon[]{{L"Icons (*.ico)", L"*.ico"}, {L"All files (*.*)", L"*.*"}};
-    const COMDLG_FILTERSPEC logo[]{{L"Pictures (*.png)", L"*.png"}, {L"All files (*.*)", L"*.*"}};
-    open->SetFileTypes(2, kPictureSizes[index] == 0 ? icon : logo);
+    if (type) {
+        const COMDLG_FILTERSPEC types[]{*type, {L"All files (*.*)", L"*.*"}};
+        open->SetFileTypes(ARRAYSIZE(types), types);
+    } else {
+        FILEOPENDIALOGOPTIONS flags{};
+        open->GetOptions(&flags);
+        open->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    }
     ComPtr<IShellItem> start;
     std::error_code error;
-    std::filesystem::path folder = PicturePath(dialog, index).parent_path();
+    std::filesystem::path folder = type ? present.parent_path() : present;
     if (folder.empty() || !std::filesystem::is_directory(folder, error)) {
         folder = dialog.project.parent_path();
     }
     if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
         open->SetFolder(start.Get());
     }
+    std::filesystem::path result;
     ComPtr<IShellItem> item;
     wchar_t* path = nullptr;
     if (open->Show(hwnd) == S_OK && SUCCEEDED(open->GetResult(&item)) &&
         SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-        SetDlgItemTextW(hwnd, IDC_OPTIONS_ICON_PATH + index, StoredPath(dialog, path).c_str()); // EN_CHANGE sets it
+        result = path;
         CoTaskMemFree(path);
+    }
+    return result;
+}
+
+void BrowsePicture(HWND hwnd, const Dialog& dialog, int index)
+{
+    constexpr COMDLG_FILTERSPEC icon{L"Icons (*.ico)", L"*.ico"};
+    constexpr COMDLG_FILTERSPEC logo{L"Pictures (*.png)", L"*.png"};
+    const std::filesystem::path file =
+        BrowsePath(hwnd, dialog, PicturePath(dialog, index), kPictureSizes[index] == 0 ? &icon : &logo);
+    if (!file.empty()) {
+        SetDlgItemTextW(hwnd, IDC_OPTIONS_ICON_PATH + index, StoredPath(dialog, file).c_str()); // EN_CHANGE sets it
+    }
+}
+
+void BrowseText(HWND hwnd, const Dialog& dialog, const TextOption& option)
+{
+    constexpr COMDLG_FILTERSPEC programs{L"Programs (*.exe)", L"*.exe"};
+    const std::wstring present = TrimmedText(Item(hwnd, option.id));
+    const std::filesystem::path path = BrowsePath(
+        hwnd, dialog, option.list ? std::filesystem::path() : FullPath(dialog, present),
+        option.browse == Browse::File ? &programs : nullptr);
+    if (!path.empty()) {
+        const std::wstring stored = StoredPath(dialog, path);
+        SetDlgItemTextW(hwnd, option.id,
+                        (option.list && !present.empty() ? stored + L';' + present : stored).c_str()); // EN_CHANGE sets it
     }
 }
 
@@ -313,32 +502,76 @@ void BrowsePicture(HWND hwnd, const Dialog& dialog, int index)
 std::wstring VersionNote(const Dialog& dialog)
 {
     const Editor& editor = dialog.editor;
-    const ProjectLevels& levels = editor.Levels();
-    std::wstring places;
     std::wstring version;
-    for (const ProjectLevels::Configuration& configuration : levels.configurations) {
-        for (const ProjectLevels::Platform& platform : levels.platforms) {
-            const Editor::Level built{configuration.key, platform.name};
-            const std::vector<std::wstring> applied = options::LevelsOf(levels, built.configuration, built.platform);
-            if (configuration.parent.empty() || !platform.enabled ||
-                std::ranges::find(applied, dialog.level.Key()) == applied.end()) {
-                continue;
-            }
-            options::Version numbers{};
-            for (size_t i = 0; i < numbers.size(); ++i) {
-                numbers[i] = _wtoi(editor.Get(built, options::kVersionNames[i]).c_str());
-            }
-            for (const options::VersionKey& key : options::SplitKeys(editor.Get(built, kKeys))) {
-                if (EqualNoCase(key.name, L"FileVersion") && options::ParseVersion(key.value) != numbers) {
-                    places += (places.empty() ? L"" : L" / ") + LevelText(dialog, built);
-                    version = key.value;
-                }
+    const std::vector<Editor::Level> others = BuiltLevels(dialog, true, [&](const Editor::Level& built) {
+        options::Version numbers{};
+        for (size_t i = 0; i < numbers.size(); ++i) {
+            numbers[i] = _wtoi(editor.Get(built, options::kVersionNames[i]).c_str());
+        }
+        for (const options::Pair& key : options::SplitPairs(editor.Get(built, kKeys))) {
+            if (EqualNoCase(key.name, L"FileVersion") && options::ParseVersion(key.value) != numbers) {
+                version = key.value;
+                return true;
             }
         }
-    }
-    return places.empty() ? places
+        return false;
+    });
+    return others.empty() ? L""
                           : L"\nThe program gets its version from FileVersion of the keys. That is not the one of the "
-                            L"numbers, but " + version + L", for " + places + L'.';
+                            L"numbers, but " + version + L", for " + LevelTexts(dialog, others) + L'.';
+}
+
+std::vector<options::Style> StylesOf(const Dialog& dialog, const Editor::Level& level)
+{
+    return options::SplitStyles(dialog.editor.Get(level, kStyles));
+}
+
+bool HasStyle(const std::vector<options::Style>& styles, const std::wstring& name)
+{
+    return std::ranges::any_of(styles, [&name](const options::Style& style) { return EqualNoCase(style.name, name); });
+}
+
+bool IsVcl(const Dialog& dialog)
+{
+    const std::vector<Property>& general = dialog.editor.Levels().general;
+    const auto it = std::ranges::find(general, L"FrameworkType", &Property::name);
+    return it != general.end() && EqualNoCase(it->value, L"VCL");
+}
+
+/// About the options in the main source, which have no levels.
+std::wstring MainSourceNote(const Dialog& dialog)
+{
+    const startcode::Start& start = dialog.start;
+    const std::wstring file = dialog.mainSource.filename().wstring();
+    const bool forms = dialog.page == Forms;
+    const std::wstring what = forms ? L"The forms" : L"The title, the help file and the default style";
+    if (dialog.mainSource.empty()) {
+        return what + L" cannot be changed, as the main source of the project was not found.";
+    }
+    std::wstring note = what + L" are in " + file + L", for all configurations and platforms.";
+    if (const std::wstring& problem = !start.problem.empty() || !forms ? start.problem : start.formsProblem;
+        !problem.empty()) {
+        note += L" They cannot be changed here, as " + problem + L'.';
+    }
+    if (forms) {
+        return note;
+    }
+    for (const auto& [value, text] : {std::pair{&start.title, L"title"}, {&start.helpFile, L"help file"},
+                                      {&start.style, L"default style"}}) {
+        if (value->fixed) {
+            note += std::wstring(L" The ") + text + L" is set in a way that can only be changed in the source.";
+        }
+    }
+    const std::wstring& style = start.style.text;
+    if (!style.empty() && !start.style.fixed && !EqualNoCase(style, kWindowsStyle)) {
+        const std::vector<Editor::Level> without = BuiltLevels(
+            dialog, false, [&](const Editor::Level& built) { return !HasStyle(StylesOf(dialog, built), style); });
+        if (!without.empty()) {
+            note += L"\n" + style + L" does not apply for " + LevelTexts(dialog, without) +
+                    L", as it is not among the custom styles there.";
+        }
+    }
+    return note;
 }
 
 /// What is bold, and the note about what a change does.
@@ -383,6 +616,11 @@ void ShowState(HWND hwnd, Dialog& dialog)
     if (dialog.page == Version) {
         note += VersionNote(dialog);
     }
+    if (dialog.page == Appearance) {
+        note += L'\n' + MainSourceNote(dialog);
+    } else if (dialog.page == Forms) {
+        note = MainSourceNote(dialog);
+    }
     if (!below.empty()) {
         note += L"\nNot for ";
         // Mostly one level sets several of them.
@@ -407,30 +645,6 @@ void ShowState(HWND hwnd, Dialog& dialog)
     }
 }
 
-void FillKeys(HWND hwnd, const Dialog& dialog)
-{
-    const HWND list = Item(hwnd, IDC_OPTIONS_KEYS);
-    const int selected = ListView_GetNextItem(list, -1, LVNI_SELECTED);
-    SetWindowRedraw(list, FALSE);
-    ListView_DeleteAllItems(list);
-    for (size_t i = 0; i < dialog.keys.size(); ++i) {
-        LVITEMW item{};
-        item.mask    = LVIF_TEXT;
-        item.iItem   = static_cast<int>(i);
-        item.pszText = const_cast<wchar_t*>(dialog.keys[i].name.c_str());
-        ListView_InsertItem(list, &item);
-        ListView_SetItemText(list, item.iItem, 1, const_cast<wchar_t*>(dialog.keys[i].value.c_str()));
-    }
-    if (selected >= 0) {
-        const int row = std::min(selected, static_cast<int>(dialog.keys.size()) - 1);
-        ListView_SetItemState(list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-        ListView_EnsureVisible(list, row, FALSE);
-    }
-    SetWindowRedraw(list, TRUE);
-    InvalidateRect(list, nullptr, TRUE);
-    EnableWindow(Item(hwnd, IDC_OPTIONS_KEY_DELETE), ListView_GetNextItem(list, -1, LVNI_SELECTED) >= 0);
-}
-
 /// Selects the language, and adds one that Windows does not know.
 void ShowLocale(HWND hwnd, const std::wstring& value)
 {
@@ -446,6 +660,271 @@ void ShowLocale(HWND hwnd, const std::wstring& value)
     }
     ComboBox_SetCurSel(combo, index);
 }
+
+/// Selects the value, and adds one that C++Builder does not know.
+void ShowChoice(HWND hwnd, const ChoiceOption& option, const std::wstring& value)
+{
+    const HWND combo = Item(hwnd, option.id);
+    while (ComboBox_GetCount(combo) > static_cast<int>(option.values.size())) {
+        ComboBox_DeleteString(combo, ComboBox_GetCount(combo) - 1);
+    }
+    const auto it = std::ranges::find_if(option.values, [&value](const auto& other) { return value == other.first; });
+    ComboBox_SetCurSel(combo, value.empty()                ? 0
+                              : it != option.values.end() ? static_cast<int>(it - option.values.begin())
+                                                          : ComboBox_AddString(combo, value.c_str()));
+}
+
+// --- Manifest ---
+
+enum ManifestKind { NoManifest, AutoManifest, CustomManifest };
+
+ManifestKind ManifestKindOf(const std::wstring& value)
+{
+    if (value.empty() || EqualNoCase(value, kNoManifest) || EqualNoCase(value, L"None")) {
+        return NoManifest;
+    }
+    return EqualNoCase(std::filesystem::path(value).filename().native(), L"default_app.manifest") ? AutoManifest
+                                                                                                   : CustomManifest;
+}
+
+/// The file and what is wrong with it. The field stays as it is, as it is being typed into.
+void ShowManifestState(HWND hwnd, const Dialog& dialog)
+{
+    const std::wstring value = dialog.editor.Get(dialog.level, kManifest);
+    const ManifestKind kind  = ManifestKindOf(value);
+    ComboBox_SetCurSel(Item(hwnd, IDC_OPTIONS_MANIFEST), kind);
+    std::wstring info;
+    std::string bytes;
+    if (kind == NoManifest) {
+        info = L"The program gets no manifest.";
+    } else if (const std::wstring error = ReadFileBytes(FullPath(dialog, value), bytes); !error.empty()) {
+        info = L"Cannot be read, so the program gets no manifest: " + error;
+    }
+    SetDlgItemTextW(hwnd, IDC_OPTIONS_CUSTOM_INFO, info.c_str());
+}
+
+void ShowManifest(HWND hwnd, const Dialog& dialog)
+{
+    const std::wstring value = dialog.editor.Get(dialog.level, kManifest);
+    const bool custom = ManifestKindOf(value) == CustomManifest;
+    SetDlgItemTextW(hwnd, IDC_OPTIONS_CUSTOM, custom ? value.c_str() : L"");
+    EnableWindow(Item(hwnd, IDC_OPTIONS_CUSTOM), custom);
+    ShowManifestState(hwnd, dialog);
+}
+
+/// Asks for the manifest. Without one it stays as it is.
+void BrowseManifest(HWND hwnd, Dialog& dialog)
+{
+    constexpr COMDLG_FILTERSPEC type{L"Manifests (*.manifest)", L"*.manifest"};
+    const std::wstring present = dialog.editor.Get(dialog.level, kManifest);
+    const std::filesystem::path file = BrowsePath(
+        hwnd, dialog, ManifestKindOf(present) == CustomManifest ? FullPath(dialog, present) : std::filesystem::path(),
+        &type);
+    if (!file.empty()) {
+        dialog.editor.Set(dialog.level, kManifest, StoredPath(dialog, file));
+    }
+}
+
+// --- Appearance ---
+
+void ShowDefaultStyle(HWND hwnd, const Dialog& dialog)
+{
+    const HWND combo = Item(hwnd, IDC_OPTIONS_STYLE);
+    ComboBox_ResetContent(combo);
+    ComboBox_AddString(combo, kWindowsStyle);
+    std::vector<std::wstring> names{kWindowsStyle};
+    for (const options::Style& style : StylesOf(dialog, dialog.level)) {
+        if (!style.name.empty()) {
+            names.push_back(style.name);
+            ComboBox_AddString(combo, style.name.c_str());
+        }
+    }
+    const std::wstring& present = dialog.start.style.text;
+    const auto it = std::ranges::find_if(names, [&present](const std::wstring& name) { return EqualNoCase(name, present); });
+    ComboBox_SetCurSel(combo, present.empty()       ? 0
+                              : it != names.end() ? static_cast<int>(it - names.begin())
+                                                  : ComboBox_AddString(combo, present.c_str()));
+}
+
+/// The installed styles and those that only the project has, checked if they apply.
+void ShowStyles(HWND hwnd, Dialog& dialog)
+{
+    dialog.styles.clear();
+    for (const VclStyle& style : InstalledStyles()) {
+        dialog.styles.push_back(
+            options::MakeStyle(style.name, L"$(BDSCOMMONDIR)\\Styles\\" + style.file.filename().wstring()));
+    }
+    const std::vector<options::Style> chosen = StylesOf(dialog, dialog.level);
+    for (const options::Style& style : chosen) {
+        if (!style.name.empty() && !HasStyle(dialog.styles, style.name)) {
+            dialog.styles.push_back(style);
+        }
+    }
+    const HWND list = Item(hwnd, IDC_OPTIONS_STYLES);
+    const int top   = ListView_GetTopIndex(list);
+    SetWindowRedraw(list, FALSE);
+    ListView_DeleteAllItems(list);
+    for (size_t i = 0; i < dialog.styles.size(); ++i) {
+        LVITEMW item{};
+        item.mask    = LVIF_TEXT;
+        item.iItem   = static_cast<int>(i);
+        item.pszText = const_cast<wchar_t*>(dialog.styles[i].name.c_str());
+        ListView_InsertItem(list, &item);
+        ListView_SetCheckState(list, item.iItem, HasStyle(chosen, dialog.styles[i].name));
+    }
+    ListView_EnsureVisible(list, static_cast<int>(dialog.styles.size()) - 1, FALSE);
+    ListView_EnsureVisible(list, top, FALSE);
+    SetWindowRedraw(list, TRUE);
+    InvalidateRect(list, nullptr, TRUE);
+    ShowDefaultStyle(hwnd, dialog);
+}
+
+/// Adds a style to the project or removes it, then also as the default.
+void SetStyle(HWND hwnd, Dialog& dialog, const options::Style& style, bool chosen)
+{
+    std::vector<options::Style> styles = StylesOf(dialog, dialog.level);
+    if (HasStyle(styles, style.name) == chosen) {
+        return;
+    }
+    if (chosen) {
+        styles.push_back(style);
+    } else {
+        std::erase_if(styles, [&style](const options::Style& other) { return EqualNoCase(other.name, style.name); });
+    }
+    dialog.editor.Set(dialog.level, kStyles, options::JoinStyles(styles));
+    startcode::Value& present = dialog.start.style;
+    const auto linked = [&](const Editor::Level& built) { return HasStyle(StylesOf(dialog, built), style.name); };
+    if (!chosen && !present.fixed && EqualNoCase(present.text, style.name) &&
+        BuiltLevels(dialog, false, linked).empty()) {
+        present.text.clear();
+    }
+    dialog.setting = true;
+    ShowDefaultStyle(hwnd, dialog);
+    dialog.setting = false;
+    ShowState(hwnd, dialog);
+}
+
+// --- Forms ---
+
+void FillForms(HWND list, const std::vector<std::wstring>& names, const std::wstring& selected)
+{
+    SetWindowRedraw(list, FALSE);
+    ListBox_ResetContent(list);
+    for (const std::wstring& name : names) {
+        ListBox_AddString(list, name.c_str());
+    }
+    const auto it = std::ranges::find(names, selected);
+    ListBox_SetCurSel(list, it == names.end() ? -1 : static_cast<int>(it - names.begin()));
+    SetWindowRedraw(list, TRUE);
+    InvalidateRect(list, nullptr, TRUE);
+}
+
+/// The buttons fit the selection.
+void ShowFormCommands(HWND hwnd, const Dialog& dialog)
+{
+    const startcode::Start& start = dialog.start;
+    const bool editable = start.problem.empty() && start.formsProblem.empty() && !dialog.mainSource.empty();
+    const int created   = ListBox_GetCurSel(Item(hwnd, IDC_OPTIONS_CREATED));
+    for (const auto& [id, enabled] :
+         {std::pair{IDC_OPTIONS_MAIN, true}, {IDC_OPTIONS_FORM_REMOVE, created >= 0},
+          {IDC_OPTIONS_FORM_NONE, !start.created.empty()}, {IDC_OPTIONS_FORM_ALL, !start.others.empty()},
+          {IDC_OPTIONS_FORM_ADD, ListBox_GetCurSel(Item(hwnd, IDC_OPTIONS_OTHERS)) >= 0},
+          {IDC_OPTIONS_FORM_UP, created > 0},
+          {IDC_OPTIONS_FORM_DOWN, created >= 0 && static_cast<size_t>(created) + 1 < start.created.size()}}) {
+        const HWND control = Item(hwnd, id);
+        if (GetFocus() == control && !(editable && enabled)) {
+            SetFocus(Item(hwnd, start.created.empty() ? IDC_OPTIONS_OTHERS : IDC_OPTIONS_CREATED));
+        }
+        EnableWindow(control, editable && enabled);
+    }
+}
+
+void ShowForms(HWND hwnd, const Dialog& dialog, const std::wstring& selected = {})
+{
+    const startcode::Start& start = dialog.start;
+    FillForms(Item(hwnd, IDC_OPTIONS_CREATED), start.created, selected);
+    FillForms(Item(hwnd, IDC_OPTIONS_OTHERS), start.others, selected);
+    const HWND combo = Item(hwnd, IDC_OPTIONS_MAIN);
+    ComboBox_ResetContent(combo);
+    const std::wstring main = start.MainForm();
+    for (const auto* names : {&start.created, &start.others}) {
+        for (const std::wstring& name : *names) {
+            if (!start.IsModule(name)) {
+                const int index = ComboBox_AddString(combo, name.c_str());
+                if (name == main) {
+                    ComboBox_SetCurSel(combo, index);
+                }
+            }
+        }
+    }
+    ShowFormCommands(hwnd, dialog);
+}
+
+/// What the buttons between the lists do. Returns false if it is none of them.
+bool OnFormCommand(HWND hwnd, Dialog& dialog, int id)
+{
+    startcode::Start& start = dialog.start;
+    std::wstring selected   = SelectedText(Item(hwnd, IDC_OPTIONS_CREATED));
+    const auto created      = std::ranges::find(start.created, selected);
+    const bool any          = created != start.created.end();
+    const auto move = [](std::vector<std::wstring>& from, std::vector<std::wstring>& to) {
+        to.insert(to.end(), from.begin(), from.end());
+        from.clear();
+    };
+    switch (id) {
+    case IDC_OPTIONS_FORM_REMOVE:
+        if (any) {
+            start.others.push_back(selected);
+            start.created.erase(created);
+        }
+        break;
+    case IDC_OPTIONS_FORM_NONE:
+        move(start.created, start.others);
+        break;
+    case IDC_OPTIONS_FORM_ADD:
+        selected = SelectedText(Item(hwnd, IDC_OPTIONS_OTHERS));
+        if (std::erase(start.others, selected) > 0) {
+            start.created.push_back(selected);
+        }
+        break;
+    case IDC_OPTIONS_FORM_ALL:
+        move(start.others, start.created);
+        break;
+    case IDC_OPTIONS_FORM_UP:
+        if (any && created != start.created.begin()) {
+            std::iter_swap(created, created - 1);
+        }
+        break;
+    case IDC_OPTIONS_FORM_DOWN:
+        if (any && created + 1 != start.created.end()) {
+            std::iter_swap(created, created + 1);
+        }
+        break;
+    default:
+        return false;
+    }
+    ShowForms(hwnd, dialog, selected);
+    return true;
+}
+
+/// Fills the controls with the values of the main source, which are the same for all levels.
+void ShowMainSource(HWND hwnd, Dialog& dialog)
+{
+    const startcode::Start& start = dialog.start;
+    const bool editable = start.problem.empty() && !dialog.mainSource.empty();
+    dialog.setting = true;
+    for (const auto& [id, value] : {std::pair{IDC_OPTIONS_TITLE, &start.title}, {IDC_OPTIONS_HELP, &start.helpFile}}) {
+        SetDlgItemTextW(hwnd, id, value->text.c_str());
+        EnableWindow(Item(hwnd, id), editable && !value->fixed);
+    }
+    EnableWindow(Item(hwnd, IDC_OPTIONS_HELP_LOAD), editable && !start.helpFile.fixed);
+    EnableWindow(Item(hwnd, IDC_OPTIONS_STYLES), IsVcl(dialog));
+    EnableWindow(Item(hwnd, IDC_OPTIONS_STYLE), editable && !start.style.fixed && IsVcl(dialog));
+    ShowForms(hwnd, dialog);
+    dialog.setting = false;
+}
+
+// --- Levels and pages ---
 
 /// Fills the controls with the values of the level.
 void ShowLevel(HWND hwnd, Dialog& dialog)
@@ -490,8 +969,21 @@ void ShowLevel(HWND hwnd, Dialog& dialog)
         check(IDC_OPTIONS_FLAG + i, kFlags[i]);
     }
     ShowLocale(hwnd, get(kLocale));
-    dialog.keys = options::SplitKeys(get(kKeys));
-    FillKeys(hwnd, dialog);
+    dialog.keys.Show(options::SplitPairs(get(kKeys)));
+
+    ShowManifest(hwnd, dialog);
+    ShowStyles(hwnd, dialog);
+    for (const TextOption& option : kTexts) {
+        SetDlgItemTextW(hwnd, option.id, ShownValue(dialog, option.name).c_str());
+    }
+    for (const CheckOption& option : kChecks) {
+        check(option.id, option.name);
+    }
+    for (const ChoiceOption& option : kChoices) {
+        ShowChoice(hwnd, option, get(option.name));
+    }
+    dialog.symbolTables.Show(options::SplitPairs(ShownValue(dialog, kSymbolTables)));
+    dialog.environment.Show(options::SplitPairs(ShownValue(dialog, kEnvironment)));
     dialog.setting = false;
     ShowState(hwnd, dialog);
 }
@@ -508,164 +1000,24 @@ void ShowPage(HWND hwnd, Dialog& dialog)
     ShowState(hwnd, dialog);
 }
 
-// --- Keys ---
-
-void SetKeys(HWND hwnd, Dialog& dialog)
+void CloseCells(Dialog& dialog, bool apply)
 {
-    dialog.editor.SetKeys(dialog.level, dialog.keys);
+    for (PairList* list : {&dialog.keys, &dialog.symbolTables, &dialog.environment}) {
+        list->Close(apply);
+    }
+}
+
+/// Takes over the keys of the version that were changed in their list.
+void ReadKeys(HWND hwnd, Dialog& dialog)
+{
+    dialog.editor.SetKeys(dialog.level, dialog.keys.Pairs());
     dialog.setting = true;
     for (int i = 0; i < 4; ++i) { // FileVersion may have changed them
         const std::wstring number = dialog.editor.Get(dialog.level, options::kVersionNames[static_cast<size_t>(i)]);
         SetDlgItemTextW(hwnd, IDC_OPTIONS_NUMBER + i, number.c_str());
     }
-    FillKeys(hwnd, dialog);
     dialog.setting = false;
     ShowState(hwnd, dialog);
-}
-
-/// Applies what is typed into the list.
-void CloseCell(HWND hwnd, Dialog& dialog, bool apply)
-{
-    if (dialog.cellRow < 0) {
-        return;
-    }
-    const auto row = static_cast<size_t>(std::exchange(dialog.cellRow, -1)); // hiding it takes the focus away
-    std::wstring text = TrimmedText(dialog.cell);
-    if (GetFocus() == dialog.cell) {
-        SetFocus(Item(hwnd, IDC_OPTIONS_KEYS));
-    }
-    ShowWindow(dialog.cell, SW_HIDE);
-    if (row >= dialog.keys.size()) {
-        return;
-    }
-    options::VersionKey& key = dialog.keys[row];
-    // Nothing in the file could tell these characters from those between the keys.
-    std::erase(text, L';');
-    if (dialog.cellColumn == 0) {
-        std::erase(text, L'=');
-        if (key.name.empty() && (!apply || text.empty())) { // a new one that did not get a name
-            dialog.keys.erase(dialog.keys.begin() + static_cast<std::ptrdiff_t>(row));
-            SetKeys(hwnd, dialog);
-            return;
-        }
-        if (!apply || text.empty() || text == key.name) {
-            return;
-        }
-        key.name = std::move(text);
-    } else {
-        if (!apply || text == key.value) {
-            return;
-        }
-        key.value = std::move(text);
-        key.plain = false;
-    }
-    SetKeys(hwnd, dialog);
-}
-
-void OpenCell(HWND hwnd, Dialog& dialog, int row, int column)
-{
-    CloseCell(hwnd, dialog, true);
-    if (row < 0 || static_cast<size_t>(row) >= dialog.keys.size()) {
-        return;
-    }
-    const HWND list = Item(hwnd, IDC_OPTIONS_KEYS);
-    ListView_EnsureVisible(list, row, FALSE);
-    RECT cell{};
-    ListView_GetSubItemRect(list, row, column, LVIR_LABEL, &cell);
-    if (column == 0) {
-        cell.right = cell.left + ListView_GetColumnWidth(list, 0);
-    }
-    const options::VersionKey& key = dialog.keys[static_cast<size_t>(row)];
-    dialog.cellRow    = row;
-    dialog.cellColumn = column;
-    SetWindowFont(dialog.cell, dialog.normal, FALSE);
-    SetWindowTextW(dialog.cell, (column == 0 ? key.name : key.value).c_str());
-    SetWindowPos(dialog.cell, HWND_TOP, cell.left, cell.top, cell.right - cell.left, cell.bottom - cell.top, SWP_SHOWWINDOW);
-    SetFocus(dialog.cell);
-    Edit_SetSel(dialog.cell, 0, -1);
-}
-
-void AddKey(HWND hwnd, Dialog& dialog)
-{
-    CloseCell(hwnd, dialog, true);
-    dialog.keys.push_back({});
-    FillKeys(hwnd, dialog); // without setting it, as it has no name yet
-    const int row = static_cast<int>(dialog.keys.size()) - 1;
-    ListView_SetItemState(Item(hwnd, IDC_OPTIONS_KEYS), row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-    OpenCell(hwnd, dialog, row, 0);
-}
-
-void DeleteKey(HWND hwnd, Dialog& dialog)
-{
-    CloseCell(hwnd, dialog, false);
-    const int row = ListView_GetNextItem(Item(hwnd, IDC_OPTIONS_KEYS), -1, LVNI_SELECTED);
-    if (row >= 0 && static_cast<size_t>(row) < dialog.keys.size()) {
-        dialog.keys.erase(dialog.keys.begin() + row);
-        SetKeys(hwnd, dialog);
-        SetFocus(Item(hwnd, IDC_OPTIONS_KEYS));
-    }
-}
-
-LRESULT CALLBACK CellProc(HWND cell, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
-{
-    auto& dialog = *reinterpret_cast<Dialog*>(data);
-    const HWND hwnd = GetParent(GetParent(cell));
-    switch (msg) {
-    case WM_GETDLGCODE:
-        return DLGC_WANTALLKEYS;
-    case WM_KEYDOWN:
-        if (wParam == VK_RETURN || wParam == VK_ESCAPE) {
-            CloseCell(hwnd, dialog, wParam == VK_RETURN);
-            return 0;
-        }
-        if (wParam == VK_TAB) { // from the name to the value, then to the next one
-            const bool back = GetKeyState(VK_SHIFT) < 0;
-            const int place = dialog.cellRow * 2 + dialog.cellColumn + (back ? -1 : 1);
-            CloseCell(hwnd, dialog, true);
-            OpenCell(hwnd, dialog, place < 0 ? -1 : place / 2, place & 1);
-            return 0;
-        }
-        break;
-    case WM_CHAR:
-        if (wParam == VK_RETURN || wParam == VK_ESCAPE || wParam == VK_TAB) {
-            return 0; // would only beep
-        }
-        if (wParam == L';' || (wParam == L'=' && dialog.cellColumn == 0)) {
-            EDITBALLOONTIP tip{sizeof(tip), L"Not possible here", L"C++Builder separates the keys with it.", TTI_NONE};
-            Edit_ShowBalloonTip(cell, &tip);
-            MessageBeep(MB_OK);
-            return 0;
-        }
-        break;
-    case WM_KILLFOCUS:
-        CloseCell(hwnd, dialog, true);
-        break;
-    case WM_NCDESTROY:
-        RemoveWindowSubclass(cell, CellProc, id);
-        break;
-    default:
-        break;
-    }
-    return DefSubclassProc(cell, msg, wParam, lParam);
-}
-
-LRESULT CALLBACK KeysProc(HWND list, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
-{
-    switch (msg) {
-    case WM_VSCROLL:
-    case WM_HSCROLL:
-    case WM_MOUSEWHEEL:
-        CloseCell(GetParent(list), *reinterpret_cast<Dialog*>(data), true);
-        break;
-    case WM_CTLCOLOREDIT:
-        return Theme::ColorText(wParam);
-    case WM_NCDESTROY:
-        RemoveWindowSubclass(list, KeysProc, id);
-        break;
-    default:
-        break;
-    }
-    return DefSubclassProc(list, msg, wParam, lParam);
 }
 
 // --- Dialog ---
@@ -747,24 +1099,40 @@ void OnInit(HWND hwnd, Dialog& dialog)
     }
     FillLocales(Item(hwnd, IDC_OPTIONS_LOCALE));
 
-    const HWND list = Item(hwnd, IDC_OPTIONS_KEYS);
-    ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    for (const ChoiceOption& option : kChoices) {
+        for (const auto& [value, text] : option.values) {
+            ComboBox_AddString(Item(hwnd, option.id), text);
+        }
+    }
+    for (const wchar_t* text : {L"None", L"Generated by C++Builder", L"Custom"}) {
+        ComboBox_AddString(Item(hwnd, IDC_OPTIONS_MANIFEST), text);
+    }
+    for (const int id : {IDC_OPTIONS_CREATED, IDC_OPTIONS_OTHERS}) {
+        ListBox_SetItemHeight(Item(hwnd, id), 0, scale(18));
+    }
+
+    dialog.keys.Attach(Item(hwnd, IDC_OPTIONS_KEYS), Item(hwnd, IDC_OPTIONS_KEY_DELETE), {L"Key", L"Value"},
+                       [hwnd, &dialog] { ReadKeys(hwnd, dialog); });
+    const auto set = [hwnd, &dialog](const PairList& list, const wchar_t* name) {
+        dialog.editor.Set(dialog.level, name, options::JoinPairs(list.Pairs()));
+        ShowState(hwnd, dialog);
+    };
+    dialog.symbolTables.Attach(Item(hwnd, IDC_OPTIONS_SYMTABS), Item(hwnd, IDC_OPTIONS_SYMTAB_DELETE),
+                               {L"Module", L"Path of the symbol table"},
+                               [&dialog, set] { set(dialog.symbolTables, kSymbolTables); });
+    dialog.environment.Attach(Item(hwnd, IDC_OPTIONS_ENV), Item(hwnd, IDC_OPTIONS_ENV_DELETE), {L"Variable", L"Value"},
+                              [&dialog, set] { set(dialog.environment, kEnvironment); });
+    const HWND styles = Item(hwnd, IDC_OPTIONS_STYLES);
+    ListView_SetExtendedListViewStyle(styles, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     RECT client{};
-    GetClientRect(list, &client);
+    GetClientRect(styles, &client);
     LVCOLUMNW column{};
-    column.mask    = LVCF_TEXT | LVCF_WIDTH;
-    column.pszText = const_cast<wchar_t*>(L"Key");
-    column.cx      = scale(150);
-    ListView_InsertColumn(list, 0, &column);
-    column.pszText = const_cast<wchar_t*>(L"Value");
-    column.cx      = client.right - column.cx - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(hwnd));
-    ListView_InsertColumn(list, 1, &column);
-    dialog.cell = CreateWindowExW(0, WC_EDITW, nullptr, WS_CHILD | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 0, 0, list, nullptr,
-                                  GetModuleHandleW(nullptr), nullptr);
-    SetWindowSubclass(list, KeysProc, 0, reinterpret_cast<DWORD_PTR>(&dialog));
-    SetWindowSubclass(dialog.cell, CellProc, 0, reinterpret_cast<DWORD_PTR>(&dialog));
+    column.mask = LVCF_WIDTH;
+    column.cx   = client.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(hwnd));
+    ListView_InsertColumn(styles, 0, &column);
 
     Theme::ApplyToDialog(hwnd);
+    ShowMainSource(hwnd, dialog);
     ShowLevel(hwnd, dialog);
     ShowPage(hwnd, dialog);
     SetFocus(pages);
@@ -772,7 +1140,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
 
 void OnLevel(HWND hwnd, Dialog& dialog)
 {
-    CloseCell(hwnd, dialog, true); // for the level that was shown
+    CloseCells(dialog, true); // for the level that was shown
     const int configuration = ComboBox_GetCurSel(Item(hwnd, IDC_OPTIONS_CONFIGURATION));
     const int platform      = ComboBox_GetCurSel(Item(hwnd, IDC_OPTIONS_PLATFORM));
     const std::vector<std::wstring> platforms = Platforms(dialog);
@@ -811,8 +1179,70 @@ void ReadNumbers(HWND hwnd, Dialog& dialog)
         version[static_cast<size_t>(i)] = std::min(_wtoi(text.c_str()), 0xFFFF);
     }
     dialog.editor.SetVersion(dialog.level, version);
-    dialog.keys = options::SplitKeys(dialog.editor.Get(dialog.level, kKeys));
-    FillKeys(hwnd, dialog);
+    dialog.keys.Show(options::SplitPairs(dialog.editor.Get(dialog.level, kKeys)));
+}
+
+/// Likewise for the pages that have nothing but a property behind each control, and for the main source.
+bool OnSimpleValue(HWND hwnd, Dialog& dialog, int id, int code)
+{
+    const HWND control = Item(hwnd, id);
+    if (code == EN_CHANGE) {
+        if (id == IDC_OPTIONS_TITLE || id == IDC_OPTIONS_HELP) {
+            (id == IDC_OPTIONS_TITLE ? dialog.start.title : dialog.start.helpFile).text = TrimmedText(control);
+            return true;
+        }
+        if (id == IDC_OPTIONS_CUSTOM) {
+            dialog.editor.Set(dialog.level, kManifest, TrimmedText(control));
+            ShowManifestState(hwnd, dialog);
+            return true;
+        }
+        const auto it = std::ranges::find(kTexts, id, &TextOption::id);
+        if (it != std::end(kTexts)) {
+            dialog.editor.Set(dialog.level, it->name, TrimmedText(control));
+        }
+        return it != std::end(kTexts);
+    }
+    if (code == BN_CLICKED) {
+        const auto it = std::ranges::find(kChecks, id, &CheckOption::id);
+        if (it != std::end(kChecks)) {
+            dialog.editor.Set(dialog.level, it->name, Button_GetCheck(control) == BST_CHECKED ? L"true" : L"false");
+            return true;
+        }
+    }
+    if (code != CBN_SELCHANGE) { // LBN_SELCHANGE is the same
+        return false;
+    }
+    if (id == IDC_OPTIONS_STYLE) {
+        const std::wstring style = TextOf(control);
+        dialog.start.style.text = EqualNoCase(style, kWindowsStyle) ? L"" : style;
+        return true;
+    }
+    if (id == IDC_OPTIONS_MAIN) {
+        const std::wstring form = TextOf(control);
+        dialog.start.SetMainForm(form);
+        ShowForms(hwnd, dialog, form);
+        return true;
+    }
+    if (id == IDC_OPTIONS_MANIFEST) {
+        const int kind = ComboBox_GetCurSel(control);
+        if (kind == CustomManifest) {
+            BrowseManifest(hwnd, dialog);
+        } else {
+            dialog.editor.Set(dialog.level, kManifest, kind == AutoManifest ? kAutoManifest : kNoManifest);
+        }
+        dialog.setting = true;
+        ShowManifest(hwnd, dialog);
+        dialog.setting = false;
+        return true;
+    }
+    for (const ChoiceOption& option : kChoices) {
+        const int chosen = ComboBox_GetCurSel(control);
+        if (option.id == id && chosen >= 0 && static_cast<size_t>(chosen) < option.values.size()) {
+            dialog.editor.Set(dialog.level, option.name, option.values[static_cast<size_t>(chosen)].first);
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Takes over the change in a control. Returns false if it is none with a value.
@@ -848,7 +1278,7 @@ bool OnValue(HWND hwnd, Dialog& dialog, int id, int code)
     } else if (code == CBN_SELCHANGE && id == IDC_OPTIONS_LOCALE) {
         const HWND combo = Item(hwnd, id);
         editor.Set(dialog.level, kLocale, std::to_wstring(ComboBox_GetItemData(combo, ComboBox_GetCurSel(combo))));
-    } else {
+    } else if (!OnSimpleValue(hwnd, dialog, id, code)) {
         return false;
     }
     ShowState(hwnd, dialog);
@@ -871,6 +1301,10 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
                 return;
             }
         }
+        if (const auto it = std::ranges::find(kChecks, id, &CheckOption::label); it != std::end(kChecks)) {
+            SendDlgItemMessageW(hwnd, it->id, BM_CLICK, 0, 0);
+            return;
+        }
         if (id >= IDC_OPTIONS_ICON_LOAD && id < IDC_OPTIONS_ICON_LOAD + 3) {
             BrowsePicture(hwnd, dialog, id - IDC_OPTIONS_ICON_LOAD);
             return;
@@ -880,11 +1314,60 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
             SetDlgItemTextW(hwnd, IDC_OPTIONS_ICON_PATH + index, options::StandardPicture(kPictures[index]).c_str());
             return;
         }
+        if (const auto it = std::ranges::find(kTexts, id, &TextOption::load); id != 0 && it != std::end(kTexts)) {
+            BrowseText(hwnd, dialog, *it);
+            return;
+        }
+        if (OnFormCommand(hwnd, dialog, id)) {
+            return;
+        }
     }
     switch (id) {
+    case IDC_OPTIONS_CREATED:
+    case IDC_OPTIONS_OTHERS:
+        if (code == LBN_SELCHANGE) {
+            ListBox_SetCurSel(Item(hwnd, id == IDC_OPTIONS_CREATED ? IDC_OPTIONS_OTHERS : IDC_OPTIONS_CREATED), -1);
+            ShowFormCommands(hwnd, dialog);
+        } else if (code == LBN_DBLCLK && IsWindowEnabled(Item(hwnd, IDC_OPTIONS_MAIN))) {
+            OnFormCommand(hwnd, dialog, id == IDC_OPTIONS_CREATED ? IDC_OPTIONS_FORM_REMOVE : IDC_OPTIONS_FORM_ADD);
+        }
+        break;
+    case IDC_OPTIONS_CUSTOM_LOAD:
+        BrowseManifest(hwnd, dialog);
+        dialog.setting = true;
+        ShowManifest(hwnd, dialog);
+        dialog.setting = false;
+        ShowState(hwnd, dialog);
+        break;
+    case IDC_OPTIONS_HELP_LOAD: {
+        constexpr COMDLG_FILTERSPEC type{L"Help files (*.chm; *.hlp)", L"*.chm;*.hlp"};
+        if (const std::filesystem::path file = BrowsePath(hwnd, dialog, {}, &type); !file.empty()) {
+            // The program looks for a relative path from its own place on, so only a name makes sense.
+            SetDlgItemTextW(hwnd, IDC_OPTIONS_HELP, file.filename().c_str());
+        }
+        break;
+    }
+    case IDC_OPTIONS_SYMTAB_ADD:
+        dialog.symbolTables.Add();
+        break;
+    case IDC_OPTIONS_SYMTAB_DELETE:
+        dialog.symbolTables.Delete();
+        break;
+    case IDC_OPTIONS_SYMTAB_UP:
+        dialog.symbolTables.Move(-1);
+        break;
+    case IDC_OPTIONS_SYMTAB_DOWN:
+        dialog.symbolTables.Move(1);
+        break;
+    case IDC_OPTIONS_ENV_ADD:
+        dialog.environment.Add();
+        break;
+    case IDC_OPTIONS_ENV_DELETE:
+        dialog.environment.Delete();
+        break;
     case IDC_OPTIONS_PAGES:
         if (code == LBN_SELCHANGE) {
-            CloseCell(hwnd, dialog, true);
+            CloseCells(dialog, true);
             dialog.page = static_cast<Page>(ListBox_GetCurSel(Item(hwnd, id)));
             ShowPage(hwnd, dialog);
         }
@@ -896,13 +1379,13 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         }
         break;
     case IDC_OPTIONS_KEY_ADD:
-        AddKey(hwnd, dialog);
+        dialog.keys.Add();
         break;
     case IDC_OPTIONS_KEY_DELETE:
-        DeleteKey(hwnd, dialog);
+        dialog.keys.Delete();
         break;
     case IDC_OPTIONS_RESET:
-        CloseCell(hwnd, dialog, false);
+        CloseCells(dialog, false);
         for (const Field& field : dialog.fields) {
             for (const std::wstring& name : field.names) {
                 if (field.page == dialog.page) {
@@ -914,7 +1397,7 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         ShowLevel(hwnd, dialog);
         break;
     case IDOK:
-        CloseCell(hwnd, dialog, true);
+        CloseCells(dialog, true);
         EndDialog(hwnd, IDOK);
         break;
     case IDCANCEL:
@@ -953,36 +1436,27 @@ bool OnContextMenu(HWND hwnd, Dialog& dialog, POINT point)
 
 bool OnNotify(HWND hwnd, Dialog& dialog, NMHDR& header, LRESULT& result)
 {
-    if (header.idFrom != IDC_OPTIONS_KEYS) {
-        return false;
-    }
-    switch (header.code) {
-    case NM_CUSTOMDRAW:
+    if (header.code == NM_CUSTOMDRAW) {
         return Theme::DrawListView(reinterpret_cast<LPARAM>(&header), result);
-    case NM_CLICK:
-        if (const auto& click = reinterpret_cast<const NMITEMACTIVATE&>(header); click.iSubItem == 1) {
-            OpenCell(hwnd, dialog, click.iItem, 1);
-        }
-        return true;
-    case NM_DBLCLK: {
-        const auto& click = reinterpret_cast<const NMITEMACTIVATE&>(header);
-        OpenCell(hwnd, dialog, click.iItem, click.iSubItem);
-        return true;
     }
-    case LVN_ITEMCHANGED:
-        EnableWindow(Item(hwnd, IDC_OPTIONS_KEY_DELETE), ListView_GetNextItem(header.hwndFrom, -1, LVNI_SELECTED) >= 0);
-        return true;
-    case LVN_KEYDOWN: {
-        const WORD key = reinterpret_cast<const NMLVKEYDOWN&>(header).wVKey;
-        if (key == VK_F2) {
-            OpenCell(hwnd, dialog, ListView_GetNextItem(header.hwndFrom, -1, LVNI_SELECTED), 1);
-        } else if (key == VK_DELETE) {
-            DeleteKey(hwnd, dialog);
-        } else if (key == VK_INSERT) {
-            AddKey(hwnd, dialog);
+    switch (header.idFrom) {
+    case IDC_OPTIONS_KEYS:
+        return dialog.keys.OnNotify(header);
+    case IDC_OPTIONS_SYMTABS:
+        return dialog.symbolTables.OnNotify(header);
+    case IDC_OPTIONS_ENV:
+        return dialog.environment.OnNotify(header);
+    case IDC_OPTIONS_STYLES:
+        if (header.code == LVN_ITEMCHANGED) {
+            const auto& change = reinterpret_cast<const NMLISTVIEW&>(header);
+            const auto item = static_cast<size_t>(change.iItem);
+            if (change.iItem >= 0 && item < dialog.styles.size() &&
+                ((change.uNewState ^ change.uOldState) & LVIS_STATEIMAGEMASK) != 0) {
+                SetStyle(hwnd, dialog, dialog.styles[item], ListView_GetCheckState(header.hwndFrom, change.iItem));
+            }
+            return true;
         }
-        return true;
-    }
+        return false;
     default:
         return false;
     }
@@ -1042,13 +1516,14 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 } // namespace
 
-std::optional<Editor> EditOptions(HWND owner, const std::filesystem::path& project, Editor editor,
-                                  const Editor::Level& level)
+std::optional<ProjectOptions> EditOptions(HWND owner, const std::filesystem::path& project,
+                                          const std::filesystem::path& mainSource, ProjectOptions options,
+                                          const Editor::Level& level)
 {
-    Dialog dialog{project, std::move(editor), level};
+    Dialog dialog{project, mainSource, std::move(options.editor), std::move(options.start), level};
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_OPTIONS), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;
     }
-    return std::move(dialog.editor);
+    return ProjectOptions{std::move(dialog.editor), std::move(dialog.start)};
 }

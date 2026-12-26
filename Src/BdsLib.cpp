@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <shlobj.h>
+
 #include <cwchar>
 #include <string>
 #include <system_error>
@@ -9,6 +11,8 @@
 #include "Settings.h"
 
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
 
 namespace fs = std::filesystem;
 
@@ -74,5 +78,23 @@ fs::path FindFolder()
 const fs::path& BdsLibFolder()
 {
     static const fs::path folder = FindFolder();
+    return folder;
+}
+
+fs::path BdsCommonFolder()
+{
+    if (fs::path folder = EnvironmentVariable(L"BDSCOMMONDIR"); !folder.empty()) {
+        return folder;
+    }
+    if (BdsLibFolder().empty()) {
+        return {};
+    }
+    // "...\\Studio\\37.0\\lib" has its shared files in "Public Documents\\Embarcadero\\Studio\\37.0".
+    fs::path folder;
+    wchar_t* documents = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_PublicDocuments, KF_FLAG_DEFAULT, nullptr, &documents))) {
+        folder = fs::path(documents) / L"Embarcadero" / L"Studio" / BdsLibFolder().parent_path().filename();
+    }
+    CoTaskMemFree(documents);
     return folder;
 }

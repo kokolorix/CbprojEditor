@@ -146,9 +146,9 @@ std::wstring JoinCommands(const Commands& commands, const wchar_t* event)
     return Join(lines);
 }
 
-std::vector<VersionKey> SplitKeys(std::wstring_view text)
+std::vector<Pair> SplitPairs(std::wstring_view text)
 {
-    std::vector<VersionKey> keys;
+    std::vector<Pair> keys;
     for (size_t begin = 0; begin < text.size();) {
         const size_t end = std::min(text.find(L';', begin), text.size());
         const std::wstring_view entry = Trimmed(text.substr(begin, end - begin));
@@ -163,13 +163,47 @@ std::vector<VersionKey> SplitKeys(std::wstring_view text)
     return keys;
 }
 
-std::wstring JoinKeys(const std::vector<VersionKey>& keys)
+std::wstring JoinPairs(const std::vector<Pair>& keys)
 {
     std::wstring result;
-    for (const VersionKey& key : keys) {
+    for (const Pair& key : keys) {
         result += (result.empty() ? L"" : L";") + key.name + (key.plain ? L"" : L"=" + key.value);
     }
     return result;
+}
+
+std::vector<Style> SplitStyles(std::wstring_view text)
+{
+    std::vector<Style> styles;
+    for (size_t begin = 0; begin < text.size();) {
+        size_t end = begin;
+        for (bool quoted = false; end < text.size() && (quoted || text[end] != L';'); ++end) {
+            quoted = quoted != (text[end] == L'"');
+        }
+        if (const std::wstring_view entry = Trimmed(text.substr(begin, end - begin)); !entry.empty()) {
+            const std::wstring_view plain = entry.starts_with(L'"') ? entry.substr(1) : entry;
+            const size_t bar = plain.find(L'|');
+            styles.push_back({std::wstring(bar == std::wstring_view::npos ? L"" : plain.substr(0, bar)),
+                              std::wstring(entry)});
+        }
+        begin = end + 1;
+    }
+    return styles;
+}
+
+std::wstring JoinStyles(const std::vector<Style>& styles)
+{
+    std::wstring result;
+    for (const Style& style : styles) {
+        result += (result.empty() ? L"" : L";") + style.text;
+    }
+    return result;
+}
+
+Style MakeStyle(const std::wstring& name, const std::wstring& file)
+{
+    const std::wstring text = name + L"|VCLSTYLE|" + file;
+    return {name, text.find(L' ') == std::wstring::npos ? text : L'"' + text + L'"'};
 }
 
 std::optional<Version> ParseVersion(std::wstring_view text)
@@ -215,6 +249,18 @@ std::wstring DefaultOf(std::wstring_view name)
                        EqualNoCase(name.substr(name.size() - kCancelOnError.size()), kCancelOnError)
                    ? L"true"
                    : L"";
+    }
+    if (EqualNoCase(name, L"AppExecutionLevel")) {
+        return L"asInvoker";
+    }
+    if (EqualNoCase(name, L"AppEnableRuntimeThemes") || EqualNoCase(name, L"Debugger_LoadAllSymbols")) {
+        return L"true";
+    }
+    for (const wchar_t* other : {L"AppExecutionLevelUIAccess", L"Debugger_UseLauncher",
+                                 L"Debugger_LoadUnspecifiedSymbols", L"Debugger_IncludeSystemVars"}) {
+        if (EqualNoCase(name, other)) {
+            return L"false";
+        }
     }
     return name.starts_with(L"VerInfo_") && !EqualNoCase(name, kKeys) ? L"false" : L"";
 }
@@ -372,20 +418,20 @@ void Editor::SetVersion(const Level& level, const Version& version)
     for (size_t i = 0; i < version.size(); ++i) {
         Set(level, kVersionNames[i], std::to_wstring(version[i]));
     }
-    std::vector<VersionKey> keys = SplitKeys(Get(level, kKeys));
-    for (VersionKey& key : keys) {
+    std::vector<Pair> keys = SplitPairs(Get(level, kKeys));
+    for (Pair& key : keys) {
         if (EqualNoCase(key.name, kFileVersion) && !key.plain) {
             key.value = VersionText(version);
-            Set(level, kKeys, JoinKeys(keys));
+            Set(level, kKeys, JoinPairs(keys));
             break;
         }
     }
 }
 
-void Editor::SetKeys(const Level& level, const std::vector<VersionKey>& keys)
+void Editor::SetKeys(const Level& level, const std::vector<Pair>& keys)
 {
-    Set(level, kKeys, JoinKeys(keys));
-    for (const VersionKey& key : keys) {
+    Set(level, kKeys, JoinPairs(keys));
+    for (const Pair& key : keys) {
         const std::optional<Version> version =
             EqualNoCase(key.name, kFileVersion) ? ParseVersion(key.value) : std::nullopt;
         for (size_t i = 0; version && i < version->size(); ++i) {
