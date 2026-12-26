@@ -17,6 +17,7 @@
 extern const Lexilla::LexerModule lmBatch;
 extern const Lexilla::LexerModule lmCPP;
 extern const Lexilla::LexerModule lmPascal;
+extern const Lexilla::LexerModule lmPowerShell;
 extern const Lexilla::LexerModule lmProps;
 extern const Lexilla::LexerModule lmXML;
 
@@ -161,6 +162,19 @@ const StyleMap kBatchStyles{
     {SCE_BAT_AFTER_LABEL, Token::Comment},
 };
 
+const StyleMap kPowerShellStyles{
+    {SCE_POWERSHELL_COMMENT, Token::Comment},
+    {SCE_POWERSHELL_COMMENTSTREAM, Token::Comment},
+    {SCE_POWERSHELL_COMMENTDOCKEYWORD, Token::Comment},
+    {SCE_POWERSHELL_STRING, Token::String},
+    {SCE_POWERSHELL_CHARACTER, Token::String},
+    {SCE_POWERSHELL_HERE_STRING, Token::String},
+    {SCE_POWERSHELL_HERE_CHARACTER, Token::String},
+    {SCE_POWERSHELL_NUMBER, Token::Number},
+    {SCE_POWERSHELL_VARIABLE, Token::Key},
+    {SCE_POWERSHELL_KEYWORD, Token::Keyword},
+};
+
 // The second part are the extensions of C++Builder.
 constexpr char kCppKeywords[] =
     "alignas alignof and asm auto bool break case catch char char8_t char16_t char32_t class concept const "
@@ -190,6 +204,10 @@ constexpr char kBatchKeywords[] =
     "errorlevel exist exit for ftype geq goto gtr if in leq lss md mkdir mklink move neq not nul path pause popd "
     "prn prompt pushd rd rem ren rename rmdir set setlocal shift start time title type ver verify vol";
 
+constexpr char kPowerShellKeywords[] =
+    "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from "
+    "function hidden if in param process return static switch throw trap try until using while";
+
 struct LanguageInfo {
     const wchar_t* name;
     const Lexilla::LexerModule* lexer = nullptr;
@@ -206,6 +224,7 @@ const LanguageInfo& Info(Language language)
     static const LanguageInfo xml{L"XML", &lmXML, &kXmlStyles};
     static const LanguageInfo ini{L"INI", &lmProps, &kIniStyles};
     static const LanguageInfo batch{L"Batch", &lmBatch, &kBatchStyles, kBatchKeywords};
+    static const LanguageInfo powerShell{L"PowerShell", &lmPowerShell, &kPowerShellStyles, kPowerShellKeywords};
     switch (language) {
     case Language::Cpp:
         return cpp;
@@ -219,6 +238,8 @@ const LanguageInfo& Info(Language language)
         return ini;
     case Language::Batch:
         return batch;
+    case Language::PowerShell:
+        return powerShell;
     default:
         return none;
     }
@@ -319,7 +340,8 @@ Language LanguageOf(const std::filesystem::path& file)
         {L".optset", Language::Xml},  {L".cbproj", Language::Xml},     {L".dproj", Language::Xml},
         {L".manifest", Language::Xml}, {L".groupproj", Language::Xml}, {L".svg", Language::Xml},
         {L".ini", Language::Ini},     {L".cfg", Language::Ini},        {L".bat", Language::Batch},
-        {L".cmd", Language::Batch},
+        {L".cmd", Language::Batch},   {L".ps1", Language::PowerShell}, {L".psm1", Language::PowerShell},
+        {L".psd1", Language::PowerShell},
     };
     const std::wstring extension = file.extension().wstring();
     for (const Entry& entry : entries) {

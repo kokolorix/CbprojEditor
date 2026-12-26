@@ -79,6 +79,9 @@ private:
     std::vector<Item> items_;
 };
 
+/// Replaces "%3B" by the character.
+std::wstring Unescape(std::wstring text);
+
 /// The entries of a list with semicolons, without space around them; empty ones are left out.
 std::vector<std::wstring> SplitList(std::wstring_view text, wchar_t separator = L';');
 

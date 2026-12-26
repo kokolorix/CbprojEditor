@@ -121,6 +121,18 @@
 #define IDC_TOOLS_INSERT_COMMAND   1217
 #define IDC_TOOLS_INSERT_ARGUMENTS 1218
 #define IDC_TOOLS_INSERT_FOLDER    1219
+#define IDC_TOOLS_SCRIPT           1220
+#define IDC_TOOLS_OWNER            1221
+
+#define IDD_SCRIPT                 121
+#define IDC_SCRIPT_TEXT            1251
+#define IDC_SCRIPT_RESULT          1252
+#define IDC_SCRIPT_STATE           1253
+#define IDC_SCRIPT_NOTE            1254
+#define IDC_SCRIPT_INSERT          1255
+#define IDC_SCRIPT_RESOLVE         1256
+#define IDC_SCRIPT_RUN             1257
+#define IDC_SCRIPT_STOP            1258
 
 #define IDD_OPTIONS                130
 #define IDC_OPTIONS_PAGES          1301
@@ -138,6 +150,7 @@
 #define IDC_OPTIONS_MERGE_TEXT     1328
 #define IDC_OPTIONS_WHEN_LABEL     1331
 #define IDC_OPTIONS_WHEN           1332
+#define IDC_OPTIONS_SCRIPT         1333 // three
 // One for the icon and for each logo
 #define IDC_OPTIONS_ICON_LABEL     1340
 #define IDC_OPTIONS_ICON_PICTURE   1343
@@ -263,5 +276,8 @@
 #define IDM_MOVE_LAST         40999
 
 // Tools: one for each tool, from the first one on
+#define IDM_CONFIGURATION_FIRST 42201
+#define IDM_PLATFORM_FIRST      42301
+#define IDM_PLATFORM_LAST       42399
 #define IDM_TOOLS_CONFIGURE   42000
 #define IDM_TOOL_FIRST        42001

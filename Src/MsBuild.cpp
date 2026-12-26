@@ -23,18 +23,6 @@ std::wstring_view Trimmed(std::wstring_view text)
                                             : text.substr(begin, text.find_last_not_of(kSpace) - begin + 1);
 }
 
-/// Replaces "%3B" by the character.
-std::wstring Unescape(std::wstring text)
-{
-    for (size_t at = 0; (at = text.find(L'%', at)) != std::wstring::npos; ++at) {
-        if (at + 2 < text.size() && std::iswxdigit(text[at + 1]) && std::iswxdigit(text[at + 2])) {
-            const wchar_t code[]{text[at + 1], text[at + 2], L'\0'};
-            text.replace(at, 3, 1, static_cast<wchar_t>(std::wcstol(code, nullptr, 16)));
-        }
-    }
-    return text;
-}
-
 /// The end of a reference that begins with "$(", which is after its parenthesis, or npos.
 size_t EndOfReference(std::wstring_view text, size_t begin)
 {
@@ -92,6 +80,17 @@ bool Equal(const std::wstring& a, const std::wstring& b)
 }
 
 } // namespace
+
+std::wstring Unescape(std::wstring text)
+{
+    for (size_t at = 0; (at = text.find(L'%', at)) != std::wstring::npos; ++at) {
+        if (at + 2 < text.size() && std::iswxdigit(text[at + 1]) && std::iswxdigit(text[at + 2])) {
+            const wchar_t code[]{text[at + 1], text[at + 2], L'\0'};
+            text.replace(at, 3, 1, static_cast<wchar_t>(std::wcstol(code, nullptr, 16)));
+        }
+    }
+    return text;
+}
 
 bool LessNoCase::operator()(std::wstring_view a, std::wstring_view b) const
 {

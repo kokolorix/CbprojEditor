@@ -78,8 +78,10 @@ struct Project {
     std::filesystem::path path;
     std::wstring name;                   ///< The target, such as "BcbWindow.exe".
     std::wstring error;                  ///< Why the project could not be read; empty if it was.
-    std::wstring activeConfiguration;
-    std::wstring activePlatform;         ///< MSBuild name, such as "Win64x".
+    std::wstring activeConfiguration;    ///< Chosen here, see EditorFile(), otherwise the one the project names.
+    std::wstring activePlatform;         ///< Likewise. MSBuild name, such as "Win64x".
+    std::wstring ownConfiguration;       ///< The one that the project names.
+    std::wstring ownPlatform;            ///< Likewise.
     std::vector<BuildConfiguration> configurations; ///< Without "Base", which every one derives from.
     std::vector<TargetPlatform> platforms; ///< The enabled ones.
     std::vector<SourceFile> files;       ///< By name, as in C++Builder.
