@@ -533,12 +533,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             TVHITTESTINFO hit{{GET_X_LPARAM(GetMessagePos()), GET_Y_LPARAM(GetMessagePos())}};
             ScreenToClient(tree_.Handle(), &hit.pt);
             const bool onNode = TreeView_HitTest(tree_.Handle(), &hit) && (hit.flags & TVHT_ONITEM);
-            const std::wstring* configuration = onNode ? tree_.SelectedConfiguration() : nullptr;
-            const std::wstring* platform = onNode ? tree_.SelectedPlatform() : nullptr;
-            if (!configuration && !platform) {
+            if (!onNode || (!tree_.SelectedConfiguration() && !tree_.SelectedPlatform())) {
                 break;
             }
-            Activate(*tree_.SelectedProject(), configuration, platform);
+            ActivateSelectedLevel();
             return TRUE; // it does not expand
         }
         if (header->hwndFrom == properties_.ListHandle() && header->code == LVN_KEYDOWN &&
@@ -1157,6 +1155,9 @@ void MainWindow::OnCommand(int id)
         FillRecentMenu();
         settingsPage_.Show(hwnd_);
         break;
+    case IDM_LEVEL_ACTIVATE:
+        ActivateSelectedLevel();
+        break;
     case IDM_TOOLS_CONFIGURE:
         ConfigureTools();
         break;
@@ -1546,6 +1547,10 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Settings:
+        if (CanActivateSelectedLevel()) {
+            AppendMenuW(menu, MF_STRING, IDM_LEVEL_ACTIVATE, L"&Set as Active");
+            appendSeparator();
+        }
         appendPossible({IDM_PROPERTY_ADD, IDM_PROJECT_OPTIONS});
         appendFile(false);
         break;
@@ -3730,6 +3735,23 @@ void MainWindow::FillActiveMenus()
     fill(configurationMenu_, IDM_CONFIGURATION_FIRST, configurations_, project ? project->activeConfiguration : std::wstring(),
          [](const std::wstring& name) { return name; });
     fill(platformMenu_, IDM_PLATFORM_FIRST, platforms_, project ? project->activePlatform : std::wstring(), PlatformDisplayName);
+}
+
+/// For a configuration or a platform that is not active yet.
+bool MainWindow::CanActivateSelectedLevel() const
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    const std::wstring* configuration = tree_.SelectedConfiguration();
+    const std::wstring* platform = tree_.SelectedPlatform();
+    return project && ((configuration && !EqualNoCase(*configuration, project->activeConfiguration)) ||
+                       (platform && !EqualNoCase(*platform, project->activePlatform)));
+}
+
+void MainWindow::ActivateSelectedLevel()
+{
+    if (CanActivateSelectedLevel()) {
+        Activate(*tree_.SelectedProject(), tree_.SelectedConfiguration(), tree_.SelectedPlatform());
+    }
 }
 
 /// Changes what is active in a project for this program. The project itself stays as it is, since that is in the version

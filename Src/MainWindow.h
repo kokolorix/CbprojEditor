@@ -190,6 +190,8 @@ private:
     void FillMoveMenu(HMENU menu);
     bool CanMoveSelected() const;
     void FillActiveMenus();
+    bool CanActivateSelectedLevel() const;
+    void ActivateSelectedLevel();
     void Activate(const Project& project, const std::wstring* configuration, const std::wstring* platform);
     void FillToolsMenu(HMENU menu);
     void ConfigureTools();
