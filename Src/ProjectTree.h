@@ -27,6 +27,20 @@ public:
         ContentHits contents;   ///< Files that match because of their content.
     };
 
+    /// What a node stands for, as far as the commands for it differ.
+    enum class Kind {
+        None, ///< No node is selected.
+        Group,
+        Project,
+        Settings, ///< Configurations, platforms and option sets.
+        Contains,
+        Folder,    ///< A virtual one.
+        Directory, ///< Groups the files that are in no virtual folder.
+        File,      ///< Of the project, also one within a unit.
+        Requires,
+        Reference
+    };
+
     bool Create(HWND parent, int id);
     HWND Handle() const { return tree_; }
 
@@ -72,8 +86,18 @@ public:
     /// The option set that is selected, otherwise nullptr.
     const OptionSet* SelectedOptionSet() const;
     const std::wstring& SelectedText() const;
+    Kind SelectedKind() const;
     /// The virtual folder that is selected or holds the selected file, otherwise nullptr.
     const VirtualFolder* SelectedFolder() const;
+    /// A place in the project of the selected node where its files can be dropped.
+    struct DropPlace {
+        HTREEITEM item = nullptr; ///< The virtual folder, or "Contains".
+        std::wstring folder;      ///< The ID of the folder; empty for "Contains".
+    };
+    /// The place at a point of the tree. A file or a directory stands for what it is in.
+    std::optional<DropPlace> DropPlaceAt(POINT point) const;
+    /// Marks the node, or none.
+    void ShowDropTarget(HTREEITEM item);
     /// Whether the selected node is a virtual folder itself.
     bool FolderNodeSelected() const;
     /// The folder on the disk of the selected file or directory, otherwise that of the project.
@@ -118,6 +142,7 @@ private:
         const std::wstring* file = nullptr; ///< In content_; the path if the node is a file to look at.
         bool bold = false;
         bool searched = false;              ///< The filter looks at it, not only at what is below.
+        bool contains = false;              ///< It is the node "Contains".
         bool references = false;            ///< It is the node "Requires".
         const Project* pending = nullptr;   ///< The project whose nodes are not added yet.
         const Project* project = nullptr;   ///< In content_, if the node is a project.
@@ -165,6 +190,7 @@ private:
 
     HWND tree_ = nullptr;
     bool updating_ = false;
+    HTREEITEM dropTarget_ = nullptr; ///< Of a file that is dragged.
     ProjectGroup content_;
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
 

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Theme.h"
 #include "TreeText.h"
 
 namespace {
@@ -162,6 +163,7 @@ void ProjectTree::AddFolders(Node& node, const std::vector<VirtualFolder>& folde
 ProjectTree::Node ProjectTree::MakeContained(const Project& project)
 {
     Node contains = MakeNode(L"Contains", Icon::Folder, {}, nullptr);
+    contains.contains = true;
     AddFolders(contains, project.folders, project.files);
 
     Node directories;
@@ -745,6 +747,52 @@ const OptionSet* ProjectTree::SelectedOptionSet() const
     return node ? node->optionSet : nullptr;
 }
 
+ProjectTree::Kind ProjectTree::SelectedKind() const
+{
+    const HTREEITEM selected = TreeView_GetSelection(tree_);
+    const Node* node = Info(selected);
+    if (!node) {
+        return Kind::None;
+    }
+    if (node->project || node->contains || node->references || node->folder) {
+        return node->project    ? Kind::Project
+               : node->contains ? Kind::Contains
+               : node->folder   ? Kind::Folder
+                                : Kind::Requires;
+    }
+    if (!node->directory.empty()) {
+        return Kind::Directory;
+    }
+    if (node->source) {
+        return Info(TreeView_GetParent(tree_, selected))->references ? Kind::Reference : Kind::File;
+    }
+    return SelectedProject() ? Kind::Settings : Kind::Group;
+}
+
+std::optional<ProjectTree::DropPlace> ProjectTree::DropPlaceAt(POINT point) const
+{
+    TVHITTESTINFO hit{point};
+    std::optional<DropPlace> place;
+    for (HTREEITEM item = TreeView_HitTest(tree_, &hit); item; item = TreeView_GetParent(tree_, item)) {
+        const Node& node = *Info(item);
+        if (!place && (node.folder || node.contains)) {
+            place = DropPlace{item, node.folder ? node.folder->id : std::wstring()};
+        }
+        if (node.project) {
+            return node.project == SelectedProject() ? place : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+void ProjectTree::ShowDropTarget(HTREEITEM item)
+{
+    if (item != std::exchange(dropTarget_, item)) {
+        TreeView_SelectDropTarget(tree_, item);
+        InvalidateRect(tree_, nullptr, FALSE);
+    }
+}
+
 const VirtualFolder* ProjectTree::SelectedFolder() const
 {
     for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
@@ -930,14 +978,27 @@ LRESULT ProjectTree::OnCustomDraw(const NMTVCUSTOMDRAW& draw) const
     const auto index = static_cast<size_t>(draw.nmcd.lItemlParam);
     switch (draw.nmcd.dwDrawStage) {
     case CDDS_PREPAINT:
-        return Filtered() ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+        return Filtered() || dropTarget_ ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
     case CDDS_ITEMPREPAINT:
+        if (dropTarget_ && reinterpret_cast<HTREEITEM>(draw.nmcd.dwItemSpec) == dropTarget_) {
+            return CDRF_NOTIFYPOSTPAINT;
+        }
         return index < nodes_.size() && nodes_[index].match.second > 0 ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
     case CDDS_ITEMPOSTPAINT:
         if (index < nodes_.size()) {
             const std::wstring_view text = nodes_[index].text;
             const auto [start, length] = nodes_[index].match;
-            DrawTreeText(draw, {{text.substr(0, start)}, {text.substr(start, length), RGB(0, 0, 0), true}});
+            if (length > 0) {
+                DrawTreeText(draw, {{text.substr(0, start)}, {text.substr(start, length), RGB(0, 0, 0), true}});
+            }
+        }
+        if (dropTarget_ && reinterpret_cast<HTREEITEM>(draw.nmcd.dwItemSpec) == dropTarget_) {
+            // The selected node, which is dragged, has the same background.
+            RECT frame = draw.nmcd.rc;
+            for (int i = 0; i < 2; ++i) {
+                FrameRect(draw.nmcd.hdc, &frame, Theme::Brush(Theme::Colors().text));
+                InflateRect(&frame, -1, -1);
+            }
         }
         return CDRF_DODEFAULT;
     default:
