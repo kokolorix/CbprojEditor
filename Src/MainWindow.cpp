@@ -498,6 +498,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_GETINFOTIPW) {
+            if (dropping_) { // the tree still asks when it scrolls
+                reinterpret_cast<NMTVGETINFOTIPW*>(lParam)->pszText[0] = L'\0';
+                return 0;
+            }
             tree_.OnGetInfoTip(*reinterpret_cast<NMTVGETINFOTIPW*>(lParam));
             return 0;
         }
