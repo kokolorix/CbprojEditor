@@ -189,6 +189,10 @@
     <ClCompile Include="Src\PaletteView.cpp" />
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
+    <ClCompile Include="Src\ToolFile.cpp" />
+    <ClCompile Include="Src\ScriptRun.cpp" />
+    <ClCompile Include="Src\ScriptDialog.cpp" />
+    <ClCompile Include="Src\EventScript.cpp" />
     <ClCompile Include="Src\ToolCommand.cpp" />
     <ClCompile Include="Src\OptionsDialog.cpp" />
     <ClCompile Include="Src\ProjectOptions.cpp" />
@@ -274,6 +278,10 @@
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\Updater.h" />
+    <ClInclude Include="Src\ToolFile.h" />
+    <ClInclude Include="Src\ScriptRun.h" />
+    <ClInclude Include="Src\ScriptDialog.h" />
+    <ClInclude Include="Src\EventScript.h" />
     <ClInclude Include="Src\ToolCommand.h" />
     <ClInclude Include="Src\OptionsDialog.h" />
     <ClInclude Include="Src\ProjectOptions.h" />

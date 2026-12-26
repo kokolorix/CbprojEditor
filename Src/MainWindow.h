@@ -190,10 +190,13 @@ private:
     void MoveToFolder(const std::wstring& id);
     void FillMoveMenu(HMENU menu);
     bool CanMoveSelected() const;
+    void FillActiveMenus();
+    void Activate(const Project& project, const std::wstring* configuration, const std::wstring* platform);
     void FillToolsMenu(HMENU menu);
     void ConfigureTools();
     void RunTool(const Tool& tool);
     const Project* ToolProject() const;
+    std::vector<Property> EvaluatedProperties(const Project& project) const;
     tools::Values ToolValues() const;
     std::filesystem::path MainSource(const Project& project) const;
     std::vector<EditedFiles::Edit> EditMainSource(const std::filesystem::path& file,
@@ -278,6 +281,10 @@ private:
     HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.
     std::vector<std::wstring> moveTargets_; ///< The IDs of the folders in it, read when it opens.
     HMENU toolsMenu_ = nullptr;
+    HMENU configurationMenu_ = nullptr; ///< Project > Active Configuration.
+    HMENU platformMenu_ = nullptr;      ///< Project > Active Platform.
+    std::vector<std::wstring> configurations_; ///< Their entries.
+    std::vector<std::wstring> platforms_;
     std::vector<Tool> tools_;    ///< The entries of the menu, read when it opens.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.

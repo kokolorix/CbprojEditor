@@ -108,6 +108,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeConfigurations(const std::vector
         Node& node    = nodes.emplace_back(
             MakeNode(configuration.name, Icon::Configuration, {}, &configuration.sections));
         node.bold     = EqualNoCase(configuration.name, active);
+        node.configuration = &configuration.name;
         node.children = MakeOptionSets(configuration.optionSets);
         std::ranges::move(MakeConfigurations(configuration.children, active), std::back_inserter(node.children));
     }
@@ -251,6 +252,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
         platforms.children.push_back(
             MakeNode(PlatformDisplayName(platform.name), Icon::Platform, {}, &platform.sections));
         platforms.children.back().bold = EqualNoCase(platform.name, project.activePlatform);
+        platforms.children.back().platform = &platform.name;
     }
 
     std::vector<Node> nodes;
@@ -704,6 +706,18 @@ const std::wstring& ProjectTree::SelectedText() const
     static const std::wstring none;
     const Node* info = Info(TreeView_GetSelection(tree_));
     return info ? info->text : none;
+}
+
+const std::wstring* ProjectTree::SelectedConfiguration() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info ? info->configuration : nullptr;
+}
+
+const std::wstring* ProjectTree::SelectedPlatform() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info ? info->platform : nullptr;
 }
 
 const Project* ProjectTree::SelectedProject() const
