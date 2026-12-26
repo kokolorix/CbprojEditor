@@ -156,6 +156,18 @@
     <ClCompile Include="Src\DialogText.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ToolFile.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ScriptRun.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ScriptDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EventScript.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ToolCommand.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -422,6 +434,18 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\DialogText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ToolFile.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ScriptRun.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ScriptDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\EventScript.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ToolCommand.h">

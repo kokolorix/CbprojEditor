@@ -1,0 +1,96 @@
+#include "ScriptRun.h"
+
+#include <array>
+#include <utility>
+
+std::wstring ScriptRun::Start(const tools::Call& call, HWND window, UINT message)
+{
+    Stop();
+    window_  = window;
+    message_ = message;
+    news_    = {};
+
+    SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+    HANDLE pipe = nullptr;
+    STARTUPINFOW startup{};
+    startup.cb      = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    if (!CreatePipe(&pipe, &startup.hStdOutput, &inherited, 0)) {
+        return L"There is no pipe for the output.";
+    }
+    SetHandleInformation(pipe, HANDLE_FLAG_INHERIT, 0);
+    startup.hStdError = startup.hStdOutput;
+    startup.hStdInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, nullptr);
+
+    PROCESS_INFORMATION process{};
+    std::wstring error = tools::StartConsole(call, CREATE_NO_WINDOW | CREATE_SUSPENDED, startup, process);
+    CloseHandle(startup.hStdOutput);
+    CloseHandle(startup.hStdInput);
+    if (!error.empty()) {
+        CloseHandle(pipe);
+        return error;
+    }
+    const HANDLE job = CreateJobObjectW(nullptr, nullptr); // so that Stop() reaches what the script starts
+    AssignProcessToJobObject(job, process.hProcess);
+    ResumeThread(process.hThread);
+    CloseHandle(process.hThread);
+    thread_ = std::jthread([this, job, pipe, handle = process.hProcess](const std::stop_token& stop) {
+        Read(stop, handle, job, pipe);
+        CloseHandle(pipe);
+        CloseHandle(handle);
+        CloseHandle(job);
+    });
+    return {};
+}
+
+void ScriptRun::Stop()
+{
+    if (thread_.joinable()) {
+        thread_.request_stop();
+        thread_.join();
+    }
+}
+
+ScriptRun::News ScriptRun::Take()
+{
+    const std::lock_guard lock(mutex_);
+    return std::exchange(news_, {});
+}
+
+/// The end of the script counts, not that of the pipe: a program that it has started may keep that open.
+void ScriptRun::Read(const std::stop_token& stop, HANDLE process, HANDLE job, HANDLE pipe)
+{
+    constexpr DWORD kPause = 30; // ms
+    bool ended = false;
+    for (;;) {
+        std::array<char, 8192> buffer{};
+        DWORD available = 0;
+        DWORD read = 0;
+        if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr) && available > 0 &&
+            ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read > 0) {
+            Add({std::string(buffer.data(), read), std::nullopt});
+        } else if (ended) {
+            break;
+        } else {
+            ended = WaitForSingleObject(process, kPause) == WAIT_OBJECT_0; // then once more for the rest
+        }
+        if (stop.stop_requested()) {
+            TerminateJobObject(job, 1);
+            WaitForSingleObject(process, 1000);
+            break;
+        }
+    }
+    DWORD exitCode = 0;
+    GetExitCodeProcess(process, &exitCode);
+    Add({{}, exitCode});
+}
+
+void ScriptRun::Add(News news)
+{
+    {
+        const std::lock_guard lock(mutex_);
+        news_.output += news.output;
+        news_.exitCode = news.exitCode;
+    }
+    PostMessageW(window_, message_, 0, 0);
+}

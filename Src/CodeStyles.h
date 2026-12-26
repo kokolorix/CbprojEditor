@@ -29,7 +29,7 @@ private:
     sptr_t pointer_ = 0;
 };
 
-enum class Language { None, Cpp, Pascal, Form, Xml, Ini, Batch };
+enum class Language { None, Cpp, Pascal, Form, Xml, Ini, Batch, PowerShell };
 
 /// The language by the file name's extension; None if it is unknown.
 Language LanguageOf(const std::filesystem::path& file);

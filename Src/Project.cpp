@@ -14,6 +14,7 @@
 
 #include "BdsLib.h"
 #include "TextFile.h"
+#include "ToolFile.h"
 #include "Xml.h"
 
 namespace fs = std::filesystem;
@@ -623,6 +624,31 @@ std::wstring DurationText(std::chrono::duration<double> time)
                               : std::format(L"{:.2f} s", time.count());
 }
 
+/// Makes the configuration and the platform active that the user has chosen, as far as the project still has them.
+void ActivateChosen(Project& project, const xml::Node& root, const std::vector<ConfigurationItem>& configurations)
+{
+    ToolFile chosen;
+    try {
+        chosen = ReadToolFile(EditorFile(project.path));
+    } catch (const xml::Error&) { // the project is complete without it
+        return;
+    }
+    if (std::ranges::any_of(configurations, [&chosen](const ConfigurationItem& item) {
+            return !item.parent.empty() && EqualNoCase(item.name, chosen.configuration);
+        })) {
+        project.activeConfiguration = chosen.configuration;
+    }
+    const xml::Node* node = &root;
+    for (const wchar_t* name : {L"ProjectExtensions", L"BorlandProject", L"Platforms"}) {
+        node = node ? node->Child(name) : nullptr;
+    }
+    if (node && std::ranges::any_of(node->children, [&chosen](const xml::Node& platform) {
+            return EqualNoCase(platform.Attribute(L"value"), chosen.platform) && EqualNoCase(platform.text, L"True");
+        })) {
+        project.activePlatform = chosen.platform;
+    }
+}
+
 } // namespace
 
 bool EqualNoCase(std::wstring_view a, std::wstring_view b)
@@ -850,6 +876,10 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
             }
         }
     }
+
+    project.ownConfiguration = project.activeConfiguration;
+    project.ownPlatform      = project.activePlatform;
+    ActivateChosen(project, root, configurations);
 
     const std::wstring extension = TargetExtension(appType, projectType);
     project.package = extension == L".bpl";

@@ -209,6 +209,10 @@ change. Without a change the file is not written at all.
   active one. As in C++Builder that is not in the group but in the `.groupproj.local` next
   to it, which is made if it is missing. If C++Builder has the group open at
   the same time, it may write its own active project there later.
+- **Active configuration and platform:** Project → Active Configuration and Active Platform, or a
+  double click on one in the tree. The tools get them, the options of the project start with
+  them, and *Requires* goes by them. The `.cbproj` stays as it is: the choice is in a file
+  next to it, see *Files next to a project*, so C++Builder keeps its own.
 - **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
   shows all of them in a list, to be moved with buttons or the mouse. The `.groupproj` then has
   its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.
@@ -239,7 +243,7 @@ all changes as one step to undo; as always, the file is written with File → Sa
   ones. C++Builder keeps the commands a second time at the end of the file, for each
   configuration and platform, and MSBuild uses those. CbprojEditor changes them along, also
   when a build event is changed in the list of properties, but not after a change in the text
-  or in an option set.
+  or in an option set. *Edit* opens the commands in the dialog for scripts, see *Scripts*.
 - **Icons:** the icon and the two logos with a preview. A file is stored relative to the project;
   *Default* is what C++Builder sets for a new project.
 - **Version Info:** the numbers, the attributes, the language and the keys. A program gets
@@ -392,13 +396,17 @@ The units of the types for the online help are in `Res/VclUnits.txt`, which
 `Tools/VclCatalog.cpp` writes as well.
 
 ## Tools
-Tools → Configure Tools, also on the settings page, keeps a list of up to 50 programs and commands. They are in
+Tools → Configure Tools, also on the settings page, keeps a list of up to 50 programs and scripts. They are in
 the Tools menu and in the context menu of the project tree, the first ten with a digit: Alt+T, 1 starts the first
 one. There are three types:
 
 - **Program:** a program or a document with its arguments.
-- **PowerShell:** a script or commands for Windows PowerShell. It starts with the execution policy *Bypass*.
-- **Cmd:** a batch file or commands for cmd.exe.
+- **PowerShell:** the path of a script, or its text, for Windows PowerShell. It starts with the execution policy
+  *Bypass*.
+- **Cmd:** the path of a batch file, or its text, for cmd.exe.
+
+*For* tells whether a tool is there for all projects or only for the present one. The first are in
+`%LOCALAPPDATA%\CbprojEditor\CbprojEditor.tools`, the others next to the project.
 
 For the last two the console can stay open after the end. Unless that is turned off for a tool, all changed files
 are saved before it starts. What a tool has changed in a file shows after F5.
@@ -423,6 +431,31 @@ A value with spaces gets quotation marks by itself, and characters such as `&` i
 `$(DebuggerArgs)` stands for several arguments. In PowerShell a value works within `"..."`, but not within `'...'`.
 cmd.exe cannot take a selection of several lines, and a batch file replaces percent signs in its arguments once more.
 PowerShell scripts and batch files also find the values in variables such as `CBP_File`.
+
+### Scripts
+A command of one line runs as if it was typed. Several lines run as a file in the folder for temporary files, with the
+arguments as `%1` or `$args`; in a batch file a loop then has `%%i` instead of `%i`. The script starts in the
+folder of the tool, not in that of its file.
+
+*Edit* opens the script in a window of any size, with these functions for a trial:
+
+- **Resolve (F6)** shows the script with the present values in it.
+- **Test Run (F5)** runs the script with the present values and arguments and shows what it writes, its exit code and
+  the time. It has no input, so `pause` goes on by itself. *Stop* also ends what the script has started. The run is a real
+  one: what the script deletes is gone. Changed files are not saved before.
+
+Ctrl+Enter takes the script over, Ctrl+Tab leaves the text.
+
+For the build events the same dialog does what MSBuild does: the macros such as `$(OUTPUTPATH)` become text, `%25`
+becomes a percent sign, and the lines are joined with `&&`, so that an error ends them. A percent sign before two
+hexadecimal digits has to be written as `%25`: `%DATE%` arrives broken, `%25DATE%25` does not. A remark names macros
+that CbprojEditor does not know. The values are those of the chosen configuration and platform, or of the active ones if
+all are chosen. The inherited commands are not part of the trial.
+
+### Files next to a project
+`Sample.cbproj.editor` next to `Sample.cbproj` has what CbprojEditor keeps for a project: the active configuration and
+platform, if they are others than in the project, and the tools that are only for it. The file is there only if there
+is something in it. Add it to the version control to share the tools, or ignore it like `.cbproj.local`.
 
 | Example | Type | Command | Arguments |
 | --- | --- | --- | --- |
