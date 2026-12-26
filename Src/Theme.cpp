@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <vsstyle.h>
 #include <vssym32.h>
 
 #include <algorithm>
@@ -675,6 +676,38 @@ void ApplyToDialog(HWND hwnd)
     for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
         ApplyToControl(child);
     }
+}
+
+void ApplyToCheckBoxes(HWND list)
+{
+    int width  = 0;
+    int height = 0;
+    const HTHEME theme = dark_ ? OpenThemeData(list, L"DarkMode_Explorer::Button") : nullptr;
+    const HIMAGELIST present = ListView_GetImageList(list, LVSIL_STATE);
+    if (!theme || !present || !ImageList_GetIconSize(present, &width, &height)) {
+        if (theme) {
+            CloseThemeData(theme);
+        }
+        return;
+    }
+    const HDC screen = GetDC(list);
+    const HDC dc     = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, 2 * width, height);
+    const HGDIOBJ previous = SelectObject(dc, bitmap);
+    const RECT all{0, 0, 2 * width, height};
+    FillRect(dc, &all, Brush(palette_.window));
+    for (int i = 0; i < 2; ++i) {
+        const RECT box{i * width, 0, (i + 1) * width, height};
+        DrawThemeBackground(theme, dc, BP_CHECKBOX, i == 0 ? CBS_UNCHECKEDNORMAL : CBS_CHECKEDNORMAL, &box, nullptr);
+    }
+    SelectObject(dc, previous);
+    DeleteDC(dc);
+    ReleaseDC(list, screen);
+    CloseThemeData(theme);
+    const HIMAGELIST images = ImageList_Create(width, height, ILC_COLOR32, 2, 0);
+    ImageList_Add(images, bitmap, nullptr);
+    DeleteObject(bitmap);
+    ImageList_Destroy(ListView_SetImageList(list, images, LVSIL_STATE)); // the list destroys the new one
 }
 
 bool DrawToolbar(LPARAM lParam, LRESULT& result)

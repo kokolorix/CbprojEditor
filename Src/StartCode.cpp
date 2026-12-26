@@ -18,7 +18,7 @@ using cpp::Part;
 using cpp::Token;
 
 /// In the order in which C++Builder writes them.
-enum class Kind { Initialize, TaskBar, Style, Title, HelpFile, Create, Run };
+enum class Kind { Initialize, TaskBar, Style, Title, HelpFile, Create };
 
 struct Statement {
     Kind kind{};
@@ -27,6 +27,8 @@ struct Statement {
     size_t valueBegin = 0; ///< What is assigned or passed.
     size_t valueEnd = 0;
     size_t block = 0;      ///< The place of the brace around it.
+    std::vector<size_t> blocks;   ///< The places of all braces around it.
+    bool conditional = false;     ///< The block around it is that of an "if" or the like.
     bool alone = false;    ///< Not behind a condition.
     std::string name;      ///< Of the form.
 };
@@ -105,19 +107,21 @@ Source Parse(const std::string& text)
     const std::vector<Token> tokens = cpp::Tokens(source.code);
     const auto is = [&tokens](size_t i, std::string_view word) { return i < tokens.size() && tokens[i].text == word; };
     std::vector<size_t> blocks{0};
+    std::vector<bool> conditional{false};
     for (size_t i = 0; i < tokens.size(); ++i) {
         if (is(i, "{")) {
+            // The parameters of the function have a parenthesis in front of the brace as well, but no block around.
+            conditional.push_back(blocks.size() > 1 && i > 0 && (is(i - 1, ")") || is(i - 1, "else")));
             blocks.push_back(tokens[i].at);
         } else if (is(i, "}") && blocks.size() > 1) {
             blocks.pop_back();
+            conditional.pop_back();
         }
         std::optional<Kind> kind;
         size_t value = 0; // the token before it
         if (is(i, "Application") && is(i + 1, "->")) {
             if (is(i + 2, "Initialize") && is(i + 3, "(")) {
                 kind = Kind::Initialize;
-            } else if (is(i + 2, "Run") && is(i + 3, "(")) {
-                kind = Kind::Run;
             } else if (is(i + 2, "CreateForm") && is(i + 3, "(")) {
                 kind = Kind::Create;
             } else if (is(i + 2, "MainFormOnTaskBar") && is(i + 3, "=") && !is(i + 4, "=")) {
@@ -139,6 +143,8 @@ Source Parse(const std::string& text)
         Statement statement;
         statement.kind  = *kind;
         statement.block = blocks.back();
+        statement.blocks = blocks;
+        statement.conditional = conditional.back();
         size_t first = i;
         while (first > 0 && is(first - 1, "::")) {
             first -= first > 1 && IsName(tokens[first - 2]) ? 2 : 1;
@@ -262,7 +268,7 @@ Value ReadValue(const std::string& text, const Source& source, Kind kind)
 {
     const std::vector<const Statement*> all = source.Of(kind);
     if (all.empty()) {
-        return {};
+        return {{}, Anchor(source)->conditional}; // there is no place for it
     }
     const Statement& statement = *all.front();
     if (const auto literal = FindLiteral(text, statement.valueBegin, statement.valueEnd)) {
@@ -352,11 +358,7 @@ std::wstring FormsProblem(const std::string& text, const Source& source)
     const Statement& anchor = *Anchor(source);
     const std::vector<const Statement*> all = source.Of(Kind::Create);
     if (all.empty()) {
-        const std::vector<const Statement*> run = source.Of(Kind::Run);
-        return run.size() == 1 && run.front()->alone && run.front()->block == anchor.block &&
-                       LineOf(text, source, *run.front()).only
-                   ? L""
-                   : L"it has no single Application->Run() to create forms before";
+        return anchor.conditional ? L"it calls Application->Initialize() only under a condition" : L"";
     }
     for (size_t i = 0; i < all.size(); ++i) {
         const Statement& statement = *all[i];
@@ -366,7 +368,9 @@ std::wstring FormsProblem(const std::string& text, const Source& source)
         if (!statement.alone) {
             return L"it creates " + cpp::Decode(statement.name, CP_ACP) + L" only under a condition";
         }
-        if (statement.block != anchor.block) {
+        // A service has Application->Initialize() alone behind a condition.
+        if (statement.block != all.front()->block ||
+            std::ranges::find(anchor.blocks, statement.block) == anchor.blocks.end()) {
             return L"it creates " + cpp::Decode(statement.name, CP_ACP) + L" in another block than that with Application->Initialize()";
         }
         if (!LineOf(text, source, statement).only) {
@@ -413,9 +417,10 @@ std::string WriteForms(const std::string& text, const std::vector<std::wstring>&
     if (!all.empty()) {
         end = LineOf(text, source, *all.back()).end;
     } else {
-        const Line run = LineOf(text, source, *source.Of(Kind::Run).front());
-        end    = run.begin;
-        indent = IndentOf(text, run);
+        // Not before Application->Run(), as code in front of that can use the forms.
+        const Line before = LineBefore(text, source, Kind::Create);
+        end    = before.end;
+        indent = IndentOf(text, before);
     }
     std::string added;
     for (size_t i = 0; i < names.size(); ++i) {

@@ -562,7 +562,7 @@ std::wstring MainSourceNote(const Dialog& dialog)
     for (const auto& [value, text] : {std::pair{&start.title, L"title"}, {&start.helpFile, L"help file"},
                                       {&start.style, L"default style"}}) {
         if (value->fixed) {
-            note += std::wstring(L" The ") + text + L" is set in a way that can only be changed in the source.";
+            note += std::wstring(L" The ") + text + L" can only be changed in the source.";
         }
     }
     const std::wstring& style = start.style.text;
@@ -1140,6 +1140,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     ListView_InsertColumn(styles, 0, &column);
 
     Theme::ApplyToDialog(hwnd);
+    Theme::ApplyToCheckBoxes(styles);
     ShowMainSource(hwnd, dialog);
     ShowLevel(hwnd, dialog);
     ShowPage(hwnd, dialog);

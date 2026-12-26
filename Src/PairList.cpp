@@ -211,7 +211,13 @@ LRESULT CALLBACK PairList::CellProc(HWND cell, UINT msg, WPARAM wParam, LPARAM l
         return DLGC_WANTALLKEYS;
     case WM_KEYDOWN:
         if (wParam == VK_RETURN || wParam == VK_ESCAPE) {
+            const auto row  = static_cast<size_t>(self.row_);
+            const bool name = self.column_ == 0;
             self.Close(wParam == VK_RETURN);
+            if (wParam == VK_RETURN && name && row < self.pairs_.size() && self.pairs_[row].value.empty() &&
+                !self.pairs_[row].plain) {
+                self.Open(static_cast<int>(row), 1); // a new one needs a value as well
+            }
             return 0;
         }
         if (wParam == VK_TAB) { // from the name to the value, then to the next one
