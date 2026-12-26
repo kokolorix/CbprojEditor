@@ -282,6 +282,7 @@
 #define IDM_MOVE_LAST         40999
 
 // Tools: one for each tool, from the first one on
+#define IDM_LEVEL_ACTIVATE      42200 // only in the context menu of the project tree
 #define IDM_CONFIGURATION_FIRST 42201
 #define IDM_PLATFORM_FIRST      42301
 #define IDM_PLATFORM_LAST       42399
