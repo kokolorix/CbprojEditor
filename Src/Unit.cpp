@@ -23,6 +23,10 @@ bool IsDigit(char c)
     return c >= '0' && c <= '9';
 }
 
+using cpp::CheckEditable;
+using cpp::CodePageOf;
+using cpp::Decode;
+using cpp::Encode;
 using cpp::IsWord;
 
 char Lower(char c)
@@ -46,49 +50,6 @@ bool IsForm(const fs::path& file)
 {
     const std::wstring extension = file.extension().wstring();
     return EqualNoCase(extension, L".dfm") || EqualNoCase(extension, L".fmx");
-}
-
-// --- Encoding ---
-
-/// The code page of a text without the need to decode it. Letters beyond ASCII only count as UTF-8 if
-/// the text has such already or a byte order mark, as C++Builder reads the file as ANSI otherwise.
-UINT CodePageOf(std::string_view bytes)
-{
-    const bool ascii = std::ranges::none_of(bytes, [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
-    return !ascii && IsUtf8(bytes) ? CP_UTF8 : GetACP();
-}
-
-std::string Encode(const std::wstring& text, UINT codePage)
-{
-    if (codePage == CP_UTF8) {
-        return ToUtf8(text);
-    }
-    const int length = static_cast<int>(text.size());
-    BOOL lost = FALSE;
-    std::string result(static_cast<size_t>(WideCharToMultiByte(codePage, WC_NO_BEST_FIT_CHARS, text.data(), length,
-                                                               nullptr, 0, nullptr, &lost)),
-                       '\0');
-    if (lost) {
-        throw xml::Error(L"\"" + text + L"\" has characters that the encoding of the source files does not have.");
-    }
-    WideCharToMultiByte(codePage, 0, text.data(), length, result.data(), static_cast<int>(result.size()), nullptr,
-                        nullptr);
-    return result;
-}
-
-std::wstring Decode(std::string_view text, UINT codePage)
-{
-    const int length = static_cast<int>(text.size());
-    std::wstring result(static_cast<size_t>(MultiByteToWideChar(codePage, 0, text.data(), length, nullptr, 0)), L'\0');
-    MultiByteToWideChar(codePage, 0, text.data(), length, result.data(), static_cast<int>(result.size()));
-    return result;
-}
-
-void CheckEditable(const fs::path& file, std::string_view bytes)
-{
-    if (bytes.starts_with("\xFF\xFE") || bytes.starts_with("\xFE\xFF")) {
-        throw xml::Error(file.wstring() + L" is in UTF-16, which cannot be changed.");
-    }
 }
 
 // --- C++ ---
@@ -883,6 +844,17 @@ std::vector<File> Create(Kind kind, const fs::path& path, const std::string& cla
         break;
     }
     return files;
+}
+
+std::vector<UsedForm> UsedForms(const std::string& text)
+{
+    std::vector<UsedForm> forms;
+    for (const UseForm& use : FindUseForms(text)) {
+        const size_t begin = use.type.find_first_not_of(" \t/*");
+        forms.push_back({use.form, begin == std::string::npos ? std::string()
+                                                              : use.type.substr(begin, use.type.find(':') - begin)});
+    }
+    return forms;
 }
 
 std::string AddUseForm(const std::string& text, const fs::path& directory, const fs::path& source,

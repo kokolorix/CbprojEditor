@@ -165,7 +165,7 @@ change. Without a change the file is not written at all.
   Project → Add Property adds one on a chosen level, Remove Property removes the
   selected one, so that the inherited value applies again.
 - **Project options:** Project → Options (Ctrl+Shift+F11), also in the context menu of the
-  tree, has the pages *Build Events*, *Icons* and *Version Info*, see *Project options*.
+  tree, changes what C++Builder has in its dialog of that name, see *Project options*.
 - **Option sets:** the same goes for the options of an `.optset`, on its own node
   in the tree. A change is saved in that file and applies to all projects that
   import it. Among the properties of a configuration its options are only shown.
@@ -246,8 +246,8 @@ also asks before it overwrites a file that another program has changed in the
 meantime.
 
 ## Project options
-Project → Options shows the build events, the icons and the version information as
-C++Builder does. *Configuration* and *Platform* at the top choose what is edited: one of
+Project → Options shows the build events, the icons, the version information, the manifest,
+the appearance, the forms and the settings of the debugger as C++Builder does. *Configuration* and *Platform* at the top choose what is edited: one of
 them, or all. The dialog starts with the level of the selected node, otherwise with the
 active configuration and platform. Names in bold are set on this level, the other values
 are inherited; a right click on a bold name lets the inherited value apply again, and
@@ -267,6 +267,20 @@ all changes as one step to undo; as always, the file is written with File → Sa
   its version from the key `FileVersion`, not from the numbers, so both are changed
   together. If the keys of another level decide, the dialog tells. A value cannot
   contain a semicolon, as C++Builder has no way to write it.
+- **Manifest:** none, the one that C++Builder generates or a file, with the runtime themes, the
+  DPI awareness and the execution level.
+- **Appearance:** the title, the help file and the styles of the VCL. The checked styles are
+  linked into the program. The dialog tells if the default style is missing for a
+  configuration. There is no preview.
+- **Forms:** the main form and the forms that the program creates at its start, in their
+  order. A form that the main source creates under a condition or between other code is only
+  shown.
+- **Debugger:** the host application, the parameters, the folders and the launcher, on pages of
+  their own the symbol tables and the environment variables.
+
+The title, the help file, the default style and the forms are not in the project, but in its
+main source, for all configurations and platforms. Only the lines concerned change there. A
+title that is an expression instead of a plain text is only shown.
 
 ## Form designer
 A form file (`.dfm`) opens in the designer. The tabs below the middle switch between

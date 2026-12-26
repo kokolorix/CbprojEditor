@@ -4533,9 +4533,14 @@ void MainWindow::ChangeOptions()
     const std::filesystem::path path = project->path;
     const size_t hash = project->hash;
     const auto unsaved = [this](const std::filesystem::path& file) { return edited_.Text(file); };
+    const std::filesystem::path mainSource = MainSource(*project);
     std::optional<options::Editor> editor;
     options::Editor::Level level;
+    startcode::Start start;
     try {
+        if (std::string source; !mainSource.empty() && ReadSource(mainSource, source)) {
+            start = startcode::Read(source);
+        }
         editor.emplace(path, edited_.Open(path, hash), unsaved);
         const auto& configurations = editor->Levels().configurations;
         if (configurations.empty()) {
@@ -4583,15 +4588,27 @@ void MainWindow::ChangeOptions()
         chosen.activePlatform      = platform.empty() ? built.activePlatform : platform;
         return events::Values(chosen, EvaluatedProperties(chosen));
     };
-    const std::optional<options::Editor> changed = EditOptions(hwnd_, path, std::move(*editor), level, values);
-    if (!changed || !changed->Changed()) {
+    const std::optional<ProjectOptions> changed =
+        EditOptions(hwnd_, path, mainSource, {std::move(*editor), start}, level, values);
+    if (!changed) {
         return;
     }
-    if (Edit(path, hash, [&](const std::string& text) { return changed->Apply(text, unsaved); })) {
+    const auto write = [&changed](const std::string& text) { return startcode::Write(text, changed->start); };
+    const std::filesystem::path source = changed->start == start ? std::filesystem::path() : mainSource;
+    if (changed->editor.Changed()) {
+        if (!Edit(path, hash, [&](const std::string& text) { return changed->editor.Apply(text, unsaved); },
+                  [&] { return EditMainSource(source, write); })) {
+            return;
+        }
         ShowEdited(path);
-        SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
-        SetStatus(L"The options of " + path.filename().wstring() + L" are changed (Ctrl+Z undoes it)");
+    } else if (!source.empty() && Edit(source, std::nullopt, write)) {
+        MarkModified();
+        UpdateState();
+    } else {
+        return;
     }
+    SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
+    SetStatus(L"The options of " + path.filename().wstring() + L" are changed (Ctrl+Z undoes it)");
 }
 
 void MainWindow::RemoveProperty()

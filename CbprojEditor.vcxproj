@@ -132,6 +132,7 @@
     <ClCompile Include="Src\RibbonPainter.cpp" />
     <ClCompile Include="Src\ArrangeDialogs.cpp" />
     <ClCompile Include="Src\BdsLib.cpp" />
+    <ClCompile Include="Src\VclStyles.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
     <ClCompile Include="Src\Dfm.cpp" />
@@ -167,6 +168,7 @@
     <ClCompile Include="Src\CommandLine.cpp" />
     <ClCompile Include="Src\ComponentIcon.cpp" />
     <ClCompile Include="Src\CppText.cpp" />
+    <ClCompile Include="Src\StartCode.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
     <ClCompile Include="Src\FormEdit.cpp" />
@@ -195,6 +197,7 @@
     <ClCompile Include="Src\EventScript.cpp" />
     <ClCompile Include="Src\ToolCommand.cpp" />
     <ClCompile Include="Src\OptionsDialog.cpp" />
+    <ClCompile Include="Src\PairList.cpp" />
     <ClCompile Include="Src\ProjectOptions.cpp" />
     <ClCompile Include="Src\NewProject.cpp" />
     <ClCompile Include="Src\NewProjectDialog.cpp" />
@@ -222,6 +225,7 @@
     <ClInclude Include="Src\ArrangeDialogs.h" />
     <ClInclude Include="Src\BcbSwitches.h" />
     <ClInclude Include="Src\BdsLib.h" />
+    <ClInclude Include="Src\VclStyles.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
     <ClInclude Include="Src\Dfm.h" />
@@ -257,6 +261,7 @@
     <ClInclude Include="Src\CommandLine.h" />
     <ClInclude Include="Src\ComponentIcon.h" />
     <ClInclude Include="Src\CppText.h" />
+    <ClInclude Include="Src\StartCode.h" />
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
     <ClInclude Include="Src\FormEdit.h" />
@@ -284,6 +289,7 @@
     <ClInclude Include="Src\EventScript.h" />
     <ClInclude Include="Src\ToolCommand.h" />
     <ClInclude Include="Src\OptionsDialog.h" />
+    <ClInclude Include="Src\PairList.h" />
     <ClInclude Include="Src\ProjectOptions.h" />
     <ClInclude Include="Src\NewProject.h" />
     <ClInclude Include="Src\NewProjectDialog.h" />
