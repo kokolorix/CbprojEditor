@@ -223,7 +223,7 @@ change. Without a change the file is not written at all.
   to it, which is made if it is missing. If C++Builder has the group open at
   the same time, it may write its own active project there later.
 - **Active configuration and platform:** Project → Active Configuration and Active Platform, or a
-  double click on one in the tree. The tools get them, the options of the project start with
+  double click or *Set as Active* in the context menu on one in the tree. The tools get them, the options of the project start with
   them, and *Requires* goes by them. The `.cbproj` stays as it is: the choice is in a file
   next to it, see *Files next to a project*, so C++Builder keeps its own.
 - **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
