@@ -1629,7 +1629,7 @@ void MainWindow::Open(std::vector<std::filesystem::path> files, std::optional<Pl
     Load(std::move(request));
 }
 
-void MainWindow::Add(std::vector<std::filesystem::path> files)
+void MainWindow::Add(std::vector<std::filesystem::path> files, std::optional<Place> place)
 {
     if (files.empty()) {
         return;
@@ -1641,6 +1641,9 @@ void MainWindow::Add(std::vector<std::filesystem::path> files)
         request.reload    = false;
     }
     std::ranges::move(files, std::back_inserter(request.files));
+    if (place) {
+        request.place = std::move(place);
+    }
     Load(std::move(request));
 }
 
@@ -1763,6 +1766,8 @@ void MainWindow::OnLoaded(WPARAM run)
             GoTo(*place, false);
         }
         UpdateHistoryCommands();
+    } else if (place) {
+        GoTo(*place);
     }
 }
 
@@ -3437,7 +3442,7 @@ void MainWindow::AddNewProject()
                     MB_OK | MB_ICONERROR);
         return;
     }
-    Add({wanted->path});
+    Add({wanted->path}, Place{{}, wanted->path});
 }
 
 /// A static library links nothing.

@@ -58,6 +58,12 @@ std::wstring Problem(const NewProject& project, const std::wstring& name, const 
     if (!IsFileName(name) || name.find_first_of(L"$@%;'()") != std::wstring::npos) { // these mean something to MSBuild
         return L"This is no valid name for a project.";
     }
+    if (std::ranges::any_of(name, [](wchar_t c) { return c > L'~'; })) { // ld.lld does not find the object files
+        return L"C++Builder cannot build a project for Win64x if its name has letters outside ASCII.";
+    }
+    if (project.kind == newproject::Kind::Package && name.contains(L' ')) { // ilink32 takes them for two files
+        return L"C++Builder cannot build a package for Win32 if its name has a space.";
+    }
     if (!folder.is_absolute()) {
         return L"The location has to be a full path.";
     }
@@ -66,10 +72,10 @@ std::wstring Problem(const NewProject& project, const std::wstring& name, const 
         if (fs::exists(file.path, error)) {
             return file.path.wstring() + L" already exists.";
         }
-        if (file.path != project.path && file.path.extension() == L".cpp" && file.path.stem() == L"Unit1" &&
-            EqualNoCase(name, L"Unit1")) {
-            return L"Unit1 is the name of the first unit.";
-        }
+    }
+    if ((project.kind == newproject::Kind::Vcl || project.kind == newproject::Kind::StaticLibrary) &&
+        EqualNoCase(name, L"Unit1")) {
+        return L"Unit1 is the name of the first unit.";
     }
     return {};
 }
