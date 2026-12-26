@@ -78,6 +78,8 @@ void ApplyToWindow(HWND hwnd);
 void ApplyToControl(HWND hwnd);
 /// A dialog and all its controls.
 void ApplyToDialog(HWND hwnd);
+/// The check boxes of a list view, which Windows draws light in every style.
+void ApplyToCheckBoxes(HWND list);
 
 /// For NM_CUSTOMDRAW of a toolbar and of a list view. Both return false if the control draws
 /// itself, as it always does in light mode.

@@ -63,6 +63,9 @@
     <ClCompile Include="Src\BdsLib.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\VclStyles.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\CodeStyles.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -174,6 +177,9 @@
     <ClCompile Include="Src\OptionsDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\PairList.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\References.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -208,6 +214,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\CppText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\StartCode.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyDialog.cpp">
@@ -346,6 +355,9 @@
     <ClInclude Include="Src\BdsLib.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\VclStyles.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\CodeStyles.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -457,6 +469,9 @@
     <ClInclude Include="Src\OptionsDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\PairList.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\References.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -506,6 +521,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CppText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StartCode.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyDialog.h">

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <windows.h>
+
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -28,5 +31,16 @@ struct Token {
 
 /// The words and single characters of code, but "::" and "->" as one.
 std::vector<Token> Tokens(std::string_view code);
+
+/// The code page of a text without the need to decode it. Letters beyond ASCII only count as UTF-8 if
+/// the text has such already or a byte order mark, as C++Builder reads the file as ANSI otherwise.
+UINT CodePageOf(std::string_view bytes);
+
+/// Throws xml::Error if the code page does not have a character.
+std::string Encode(const std::wstring& text, UINT codePage);
+std::wstring Decode(std::string_view text, UINT codePage);
+
+/// Throws xml::Error if the text is in UTF-16.
+void CheckEditable(const std::filesystem::path& file, std::string_view bytes);
 
 } // namespace cpp

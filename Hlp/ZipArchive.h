@@ -47,7 +47,8 @@ Directory ReadDirectory(const std::filesystem::path& archive, std::stop_token st
 bool Read(const std::filesystem::path& archive, const Directory& directory, const Entry& entry, uint64_t maxSize,
           std::vector<uint8_t>& data, std::wstring& problem);
 
-/// Unpacks raw deflate data (RFC 1951). The expected size is also the limit.
+/// Unpacks raw deflate data (RFC 1951). The expected size is also the limit. If it returns
+/// false, the output has what was unpacked until then.
 bool Inflate(std::string_view input, uint64_t expected, std::vector<uint8_t>& output);
 
 uint32_t Crc32(const uint8_t* data, size_t size) noexcept;

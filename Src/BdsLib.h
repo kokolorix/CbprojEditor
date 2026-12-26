@@ -15,5 +15,9 @@
 /// Empty if there is none. It is looked up once and can be called from any thread.
 const std::filesystem::path& BdsLibFolder();
 
+/// The folder with what C++Builder shares among the users, such as its styles, which the IDE calls BDSCOMMONDIR.
+/// Empty if it is unknown.
+std::filesystem::path BdsCommonFolder();
+
 /// Empty if it is not set.
 std::wstring EnvironmentVariable(const wchar_t* name);
