@@ -78,8 +78,8 @@ std::string AddProjects(std::string_view text, const std::filesystem::path& grou
 std::string RemoveProject(std::string_view text, const std::filesystem::path& group,
                           const std::filesystem::path& project);
 
-/// Lets a project of a group depend on others, which are then built before it. Projects that are not in the group
-/// are left out. Throws xml::Error if they would depend on each other in a circle.
+/// Lets a project of a group depend on others, and puts them before it, as the target "Build" goes by the order only.
+/// Projects that are not in the group are left out. Throws xml::Error if they would depend on each other in a circle.
 std::string AddDependencies(std::string_view text, const std::filesystem::path& group,
                             const std::filesystem::path& project, const std::vector<std::filesystem::path>& others);
 

@@ -1050,13 +1050,17 @@ std::string AddDependencies(std::string_view text, const fs::path& group, const 
     }
     std::vector<std::wstring> paths = Split(self->ChildText(L"Dependencies"));
     const std::vector<const xml::Node*> present = dependenciesOf(*self);
-    const size_t before = paths.size();
+    std::vector<const xml::Node*> direct;
+    std::vector<const xml::Node*> needed; // with all that these need
     for (const fs::path& path : others) {
         const xml::Node* other = find(path);
-        if (!other || std::ranges::find(present, other) != present.end()) {
+        if (!other || std::ranges::find(direct, other) != direct.end()) {
             continue;
         }
-        std::vector<const xml::Node*> needed{other}; // with all that these need
+        direct.push_back(other);
+        if (std::ranges::find(needed, other) == needed.end()) {
+            needed.push_back(other);
+        }
         for (size_t i = 0; i < needed.size(); ++i) {
             if (needed[i] == self) {
                 throw xml::Error(path.filename().wstring() + L" depends on " + project.filename().wstring() +
@@ -1068,14 +1072,68 @@ std::string AddDependencies(std::string_view text, const fs::path& group, const 
                 }
             }
         }
-        paths.emplace_back(other->Attribute(L"Include"));
+        if (std::ranges::find(present, other) == present.end()) {
+            paths.emplace_back(other->Attribute(L"Include"));
+        }
     }
-    if (paths.size() == before) {
+    if (direct.empty()) {
         return std::string(text);
     }
-    const xml::Node* list = self->Child(L"Dependencies");
-    return ApplyChecked(text, {list ? xml::SetText(text, *list, Join(paths))
-                                    : xml::Append(text, *self, {L"Dependencies", {}, Join(paths)})});
+    std::vector<xml::Change> changes;
+    if (paths.size() > Split(self->ChildText(L"Dependencies")).size()) {
+        const xml::Node* list = self->Child(L"Dependencies");
+        changes.push_back(list ? xml::SetText(text, *list, Join(paths))
+                               : xml::Append(text, *self, {L"Dependencies", {}, Join(paths)}));
+    }
+
+    // The targets of a single project go by names. Those for "Clean" need no order.
+    const auto targetOf = [&](const xml::Node* item, std::wstring_view kind) -> const xml::Node* {
+        for (const xml::Node& target : root.children) {
+            const xml::Node* msBuild = target.name == L"Target" ? target.Child(L"MSBuild") : nullptr;
+            if (msBuild && msBuild->Attribute(L"Targets") == kind &&
+                find(FullPath(group.parent_path(), msBuild->Attribute(L"Projects"))) == item) {
+                return &target;
+            }
+        }
+        return nullptr;
+    };
+    for (const wchar_t* kind : {L"", L"Make"}) {
+        const xml::Node* target = targetOf(self, kind);
+        if (!target) {
+            continue;
+        }
+        std::vector<std::wstring> names = Split(target->Attribute(L"DependsOnTargets"));
+        const size_t count = names.size();
+        for (const xml::Node* other : direct) {
+            const xml::Node* first = targetOf(other, kind);
+            const std::wstring name(first ? first->Attribute(L"Name") : std::wstring_view());
+            if (!name.empty() && std::ranges::none_of(names, [&name](const std::wstring& known) {
+                    return EqualNoCase(known, name);
+                })) {
+                names.push_back(name);
+            }
+        }
+        if (names.size() > count) {
+            changes.push_back(xml::SetAttribute(text, *target, L"DependsOnTargets", Join(names)));
+        }
+    }
+    const std::string result = ApplyChecked(text, std::move(changes));
+
+    std::vector<fs::path> order;
+    const auto add = [&](const xml::Node* node) { order.push_back(FullPath(group.parent_path(), node->Attribute(L"Include"))); };
+    const auto place = std::ranges::find(nodes, self);
+    std::for_each(nodes.begin(), place, add);
+    std::for_each(place, nodes.end(), [&](const xml::Node* node) { // those that are needed keep their order
+        if (std::ranges::find(needed, node) != needed.end()) {
+            add(node);
+        }
+    });
+    std::for_each(place, nodes.end(), [&](const xml::Node* node) {
+        if (std::ranges::find(needed, node) == needed.end()) {
+            add(node);
+        }
+    });
+    return OrderProjects(result, group, order);
 }
 
 std::string OrderProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& order)

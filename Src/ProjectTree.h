@@ -93,6 +93,8 @@ public:
     };
     /// The place at a point of the tree. A file or a directory stands for what it is in.
     std::optional<DropPlace> DropPlaceAt(POINT point) const;
+    /// Marks the node, or none.
+    void ShowDropTarget(HTREEITEM item);
     /// Whether the selected node is a virtual folder itself.
     bool FolderNodeSelected() const;
     /// The folder on the disk of the selected file or directory, otherwise that of the project.
@@ -183,6 +185,7 @@ private:
 
     HWND tree_ = nullptr;
     bool updating_ = false;
+    HTREEITEM dropTarget_ = nullptr; ///< Of a file that is dragged.
     ProjectGroup content_;
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
 

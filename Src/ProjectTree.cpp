@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Theme.h"
 #include "TreeText.h"
 
 namespace {
@@ -770,6 +771,14 @@ std::optional<ProjectTree::DropPlace> ProjectTree::DropPlaceAt(POINT point) cons
     return std::nullopt;
 }
 
+void ProjectTree::ShowDropTarget(HTREEITEM item)
+{
+    if (item != std::exchange(dropTarget_, item)) {
+        TreeView_SelectDropTarget(tree_, item);
+        InvalidateRect(tree_, nullptr, FALSE);
+    }
+}
+
 const VirtualFolder* ProjectTree::SelectedFolder() const
 {
     for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
@@ -955,14 +964,27 @@ LRESULT ProjectTree::OnCustomDraw(const NMTVCUSTOMDRAW& draw) const
     const auto index = static_cast<size_t>(draw.nmcd.lItemlParam);
     switch (draw.nmcd.dwDrawStage) {
     case CDDS_PREPAINT:
-        return Filtered() ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+        return Filtered() || dropTarget_ ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
     case CDDS_ITEMPREPAINT:
+        if (dropTarget_ && reinterpret_cast<HTREEITEM>(draw.nmcd.dwItemSpec) == dropTarget_) {
+            return CDRF_NOTIFYPOSTPAINT;
+        }
         return index < nodes_.size() && nodes_[index].match.second > 0 ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
     case CDDS_ITEMPOSTPAINT:
         if (index < nodes_.size()) {
             const std::wstring_view text = nodes_[index].text;
             const auto [start, length] = nodes_[index].match;
-            DrawTreeText(draw, {{text.substr(0, start)}, {text.substr(start, length), RGB(0, 0, 0), true}});
+            if (length > 0) {
+                DrawTreeText(draw, {{text.substr(0, start)}, {text.substr(start, length), RGB(0, 0, 0), true}});
+            }
+        }
+        if (dropTarget_ && reinterpret_cast<HTREEITEM>(draw.nmcd.dwItemSpec) == dropTarget_) {
+            // The selected node, which is dragged, has the same background.
+            RECT frame = draw.nmcd.rc;
+            for (int i = 0; i < 2; ++i) {
+                FrameRect(draw.nmcd.hdc, &frame, Theme::Brush(Theme::Colors().text));
+                InflateRect(&frame, -1, -1);
+            }
         }
         return CDRF_DODEFAULT;
     default:

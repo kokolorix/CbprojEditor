@@ -491,8 +491,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 OnCommand(IDM_PROJECT_REMOVE);
             } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_F2) {
                 OnCommand(IDM_FOLDER_RENAME);
-            } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_ESCAPE && dropping_) {
-                ReleaseCapture();
             }
             return 0;
         }
@@ -1253,7 +1251,9 @@ void MainWindow::OnCommand(int id)
         RemoveProperty();
         break;
     case IDCANCEL: // IsDialogMessageW makes it from Escape
-        if (loader_.Running()) {
+        if (dropping_) {
+            ReleaseCapture();
+        } else if (loader_.Running()) {
             CancelLoading();
         } else if (generator_.Running()) {
             generator_.Stop();
@@ -1445,9 +1445,14 @@ void MainWindow::ShowTreeMenu(POINT point)
             }
         }
     };
-    const auto appendSeparator = [&menu] { // none at the top, nor two in a row
+    const auto endsWithSeparator = [&menu] { // GetMenuState() mixes the number of entries into that of a submenu
+        MENUITEMINFOW last{sizeof(last), MIIM_FTYPE};
         const int count = GetMenuItemCount(menu);
-        if (count > 0 && !(GetMenuState(menu, static_cast<UINT>(count - 1), MF_BYPOSITION) & MF_SEPARATOR)) {
+        return count > 0 && GetMenuItemInfoW(menu, static_cast<UINT>(count - 1), TRUE, &last) &&
+               (last.fType & MFT_SEPARATOR);
+    };
+    const auto appendSeparator = [&] { // none at the top, nor two in a row
+        if (GetMenuItemCount(menu) > 0 && !endsWithSeparator()) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
     };
@@ -1508,9 +1513,8 @@ void MainWindow::ShowTreeMenu(POINT point)
     default: // a directory, whose files are added with "Contains"
         break;
     }
-    if (const int count = GetMenuItemCount(menu);
-        count > 0 && GetMenuState(menu, static_cast<UINT>(count - 1), MF_BYPOSITION) & MF_SEPARATOR) {
-        DeleteMenu(menu, static_cast<UINT>(count - 1), MF_BYPOSITION);
+    if (endsWithSeparator()) {
+        DeleteMenu(menu, static_cast<UINT>(GetMenuItemCount(menu) - 1), MF_BYPOSITION);
     }
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
@@ -3394,16 +3398,30 @@ void MainWindow::AddReference()
         }
         return;
     }
+    bool libraries = false; // it is linked without runtime packages, at least somewhere
+    try {
+        const std::string* text = edited_.Text(path);
+        libraries = text && references::UsesLibraries(*text, path, unsaved);
+    } catch (const xml::Error&) {
+        // It has just been read.
+    }
     if (grouped) {
         ShowEdited(group);
     }
     ShowEdited(path);
     std::wstring names;
+    std::wstring missing;
     for (const references::Reference& reference : added) {
         names += (names.empty() ? L"" : L", ") + reference.name;
+        missing += libraries && reference.noLibrary ? L"\n" + reference.project.wstring() : L"";
     }
     SetStatus(path.filename().wstring() + L" requires " + names + L" now" +
               (grouped ? L", and the group builds it before" : L""));
+    if (!missing.empty()) {
+        MessageBoxW(hwnd_, (path.filename().wstring() + L" is linked without runtime packages (UsePackages) and needs static "
+                            L"libraries. These packages make none, as ILINK_GenerateLibFile is false:\n" + missing).c_str(),
+                    kTitle, MB_OK | MB_ICONWARNING);
+    }
 }
 
 /// Creates a unit or a single file and adds it to the project, in the virtual folder that is selected.
@@ -3769,7 +3787,7 @@ void MainWindow::StartDrop(const NMTREEVIEWW& drag)
     FinishEditing(); // may build the tree again
     if (CanMoveSelected()) {
         dropping_ = true;
-        SetFocus(tree_.Handle()); // for Escape
+        SendMessageW(TreeView_GetToolTips(tree_.Handle()), TTM_ACTIVATE, FALSE, 0);
         SetCapture(hwnd_);
         SetTimer(hwnd_, kDropTimer, kDropInterval, nullptr);
     }
@@ -3791,7 +3809,7 @@ std::optional<ProjectTree::DropPlace> MainWindow::DropPlaceAt(POINT point) const
 void MainWindow::DragFile(POINT point)
 {
     const auto place = DropPlaceAt(point);
-    TreeView_SelectDropTarget(tree_.Handle(), place ? place->item : nullptr);
+    tree_.ShowDropTarget(place ? place->item : nullptr);
     SetCursor(LoadCursorW(nullptr, place ? IDC_ARROW : IDC_NO));
 }
 
@@ -3804,7 +3822,7 @@ void MainWindow::ScrollTree()
     ScreenToClient(tree, &point);
     RECT client{};
     GetClientRect(tree, &client);
-    const int edge = TreeView_GetItemHeight(tree);
+    const int edge = TreeView_GetItemHeight(tree) / 2; // the other half is for dropping on the first line
     if (point.x >= 0 && point.x < client.right) {
         if (point.y < edge) {
             SendMessageW(tree, WM_VSCROLL, SB_LINEUP, 0);
@@ -3831,7 +3849,8 @@ void MainWindow::FinishDrop()
 {
     if (std::exchange(dropping_, false)) {
         KillTimer(hwnd_, kDropTimer);
-        TreeView_SelectDropTarget(tree_.Handle(), nullptr);
+        tree_.ShowDropTarget(nullptr);
+        SendMessageW(TreeView_GetToolTips(tree_.Handle()), TTM_ACTIVATE, TRUE, 0);
         dropHover_ = nullptr;
     }
 }

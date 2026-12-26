@@ -177,9 +177,10 @@ change. Without a change the file is not written at all.
   added to `LinkPackageImports` for all configurations and enabled platforms that use runtime packages,
   otherwise to `AllPackageLibs`. The folder of a `.bpi` file that C++Builder does not search
   by itself is added to the library path, with `$(Platform)` and `$(Config)` in place of folders
-  with these names. If the project of the package is in the same group, it is built first by a dependency in the
-  group. Remove (Del) takes a package off all lists again; the library path and the
-  dependency stay.
+  with these names. If the project of the package is in the same group, the group gets a
+  dependency and builds it first, for which it moves before the project in the build order. Remove (Del) takes a package off all lists again; the library path and the
+  dependency stay. Without runtime packages the package has to make a static library, see
+  `ILINK_GenerateLibFile`; a message names those that do not.
 - **Files:** Project → Add Files adds files to the selected project, Remove (Del)
   removes the selected one. The file itself is never deleted from the disk. The
   main source of a project cannot be removed.

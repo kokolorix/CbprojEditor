@@ -14,6 +14,7 @@ struct Reference {
     std::wstring name;             ///< Of the package, without an extension.
     std::filesystem::path folder;  ///< Where its .bpi file is; empty if C++Builder looks there anyway.
     std::filesystem::path project; ///< The .cbproj that makes it; empty if a .bpi file was chosen.
+    bool noLibrary = false;        ///< The project is known to make no static library.
 };
 
 /// Finds out what a .bpi file or the .cbproj of a package stands for. Throws xml::Error if it is no package.
@@ -30,6 +31,10 @@ Reference Resolve(const std::filesystem::path& file, std::string_view text, cons
 /// @param text  Of the project, whose hash it must have.
 std::string Add(std::string_view text, const Project& project, const std::vector<Reference>& references,
                 const UnsavedText& unsaved = {});
+
+/// Whether the project is linked with the static libraries of packages, for a configuration and an enabled platform
+/// at least. Throws xml::Error.
+bool UsesLibraries(std::string_view text, const std::filesystem::path& project, const UnsavedText& unsaved = {});
 
 /// Removes a package from the options for the linker, on all levels. For an application or a DLL only, as those of
 /// a package are items. The library path stays. Throws xml::Error.

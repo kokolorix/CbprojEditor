@@ -229,7 +229,7 @@ List UsualImports(const options::Editor& editor)
 
 Reference Resolve(const fs::path& file, std::string_view text, const Project& user, const UnsavedText& unsaved)
 {
-    Reference reference{file.stem().wstring(), file.parent_path(), {}};
+    Reference reference{file.stem().wstring(), file.parent_path(), {}, false};
     if (EqualNoCase(file.extension().native(), L".cbproj")) {
         if (EqualNoCase(file.native(), user.path.native())) {
             throw xml::Error(L"A project cannot require itself.");
@@ -253,6 +253,7 @@ Reference Resolve(const fs::path& file, std::string_view text, const Project& us
         if (const std::wstring name = Expand(editor, target, editor.Get(target.level, L"OutputName")); !name.empty()) {
             reference.name = name;
         }
+        reference.noLibrary = EqualNoCase(editor.Get(target.level, L"ILINK_GenerateLibFile"), L"false");
         for (const wchar_t* property : {L"BPILibOutputDir", L"CBuilderBPIOutputPath"}) { // otherwise the standard one
             if (const std::wstring folder = Expand(editor, target, editor.Get(target.level, property)); !folder.empty()) {
                 reference.folder = FolderPath(file.parent_path(), folder);
@@ -305,6 +306,17 @@ std::string Add(std::string_view text, const Project& project, const std::vector
         }
     }
     return editor.Changed() ? editor.Apply(result, unsaved) : result;
+}
+
+bool UsesLibraries(std::string_view text, const fs::path& project, const UnsavedText& unsaved)
+{
+    if (LoadProject(project, text, unsaved).package) {
+        return false;
+    }
+    const options::Editor editor(project, text, unsaved);
+    return std::ranges::any_of(TargetsOf(editor.Levels(), true), [&editor](const Target& target) {
+        return !EqualNoCase(editor.Get(target.level, L"UsePackages"), L"true");
+    });
 }
 
 std::string Remove(std::string_view text, const Project& project, const std::wstring& name, const UnsavedText& unsaved)
