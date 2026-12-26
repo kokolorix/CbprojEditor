@@ -22,7 +22,8 @@ relative to the folder shown at the top.
 
 Each project has the nodes *Contains* and *Requires*, as C++Builder shows them
 for a package. An application or a DLL requires the packages it is linked with
-(`LinkPackageImports`), or without runtime packages the static libraries. If the
+(`LinkPackageImports`), or without runtime packages the static libraries
+(`LinkPackageStatics`, `AllPackageLibs`). If the
 active configuration and platform have no such list, it is taken from another
 one, and the properties name it.
 
@@ -168,18 +169,30 @@ change. Without a change the file is not written at all.
 - **Option sets:** the same goes for the options of an `.optset`, on its own node
   in the tree. A change is saved in that file and applies to all projects that
   import it. Among the properties of a configuration its options are only shown.
+- **Context menu of the tree:** each node has only the commands for itself, such as *Activate Project*
+  on a project, *Add Files* and *Add New* on *Contains* and the virtual folders, *Add Projects* on
+  the group and *Add Reference* on *Requires*. The Project menu has all of them for every node.
+- **References:** *Add Reference* on *Requires* adds packages, by their `.bpi` files or by the
+  `.cbproj` that makes them. A package lists them as items. In an application or a DLL they are
+  added to `LinkPackageImports` for all configurations and enabled platforms that use runtime packages,
+  otherwise to `AllPackageLibs`. The folder of a `.bpi` file that C++Builder does not search
+  by itself is added to the library path, with `$(Platform)` and `$(Config)` in place of folders
+  with these names. If the project of the package is in the same group, the group gets a
+  dependency and builds it first, for which it moves before the project in the build order. Remove (Del) takes a package off all lists again; the library path and the
+  dependency stay. Without runtime packages the package has to make a static library, see
+  `ILINK_GenerateLibFile`; a message names those that do not.
 - **Files:** Project → Add Files adds files to the selected project, Remove (Del)
   removes the selected one. The file itself is never deleted from the disk. The
   main source of a project cannot be removed.
-- **New files:** Project → Add New, also in the context menu of the tree, creates
+- **New files:** Project → Add New, also in the context menu of *Contains* and the virtual folders, creates
   a VCL form, a VCL frame, a data module or a unit. *Other* lists these and a C
   file, a CPP file, a header file and a thread object. The dialog asks for the
   name of the file, which may have a path relative to the project, and of the
   class. The files are written when the project is saved.
 - **Virtual folders:** Project → Add New → Virtual Folder creates one in the
   selected folder or below *Contains*. New, added and cloned files go into the
-  folder of the selected node. Move to Folder puts the selected file into another
-  folder or takes it out, Rename Folder (F2) changes the name. Remove (Del)
+  folder of the selected node. The mouse drags a unit or another file into a folder, or to
+  *Contains* to take it out; Escape cancels that. Move to Folder does the same, Rename Folder (F2) changes the name. Remove (Del)
   removes the folder with the folders in it; their files stay in the project and
   move to the folder above. On the disk no file is moved or deleted by that.
 - **Clone a unit:** Project → Clone Unit, also in the context menu of the tree,

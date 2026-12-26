@@ -67,6 +67,7 @@ BEGIN
             MENUITEM SEPARATOR
             MENUITEM "&Virtual Folder...", IDM_NEW_FOLDER
         END
+        MENUITEM "Add Reference...",          IDM_REFERENCE_ADD // letters are scarce in this menu
         MENUITEM "&Clone Unit...",            IDM_PROJECT_CLONE
         POPUP "&Move to Folder"
         BEGIN
