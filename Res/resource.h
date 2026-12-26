@@ -101,6 +101,11 @@
 #define IDC_IMAGES_APPLY    1143
 #define IDC_IMAGES_COUNT    1144
 
+#define IDD_NEW_PROJECT     117 // the list and the note are those of IDD_NEW_ITEMS
+#define IDC_NEWPROJECT_NAME   1151
+#define IDC_NEWPROJECT_FOLDER 1152
+#define IDC_NEWPROJECT_BROWSE 1153
+
 #define IDD_TOOLS           120
 #define IDC_TOOLS_LIST      1201
 #define IDC_TOOLS_ADD       1202
@@ -241,6 +246,7 @@
 #define IDM_FILE_ADD          40005
 #define IDM_FILE_SETTINGS     40006
 #define IDM_FILE_SAVE         40007
+#define IDM_FILE_NEW_PROJECT  40008
 #define IDM_EDIT_COPY_VALUE   40021
 #define IDM_EDIT_COPY_JSON    40022
 #define IDM_EDIT_FIND         40023

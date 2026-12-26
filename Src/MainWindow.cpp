@@ -2,6 +2,7 @@
 
 #include <windowsx.h>
 #include <shlwapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -22,6 +23,7 @@
 #include "FolderDialog.h"
 #include "HistoryDialog.h"
 #include "NewFileDialog.h"
+#include "NewProjectDialog.h"
 #include "OptionsDialog.h"
 #include "ProjectEdit.h"
 #include "ProjectOptions.h"
@@ -193,7 +195,7 @@ const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, cons
 
 /// The parts of the status bar.
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
-constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
+constexpr int kRecentPosition  = 3;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
 constexpr int kToolsMenu       = 4;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
@@ -1207,6 +1209,9 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_ADD:
         Add(AskForProjects(L"Add Projects"));
         break;
+    case IDM_FILE_NEW_PROJECT:
+        AddNewProject();
+        break;
     case IDM_FILE_RELOAD:
         if (view_.filesystem) {
             explorer_.Refresh();
@@ -1535,7 +1540,7 @@ void MainWindow::ShowTreeMenu(POINT point)
     // Each node has only the commands for itself; the menu bar has all of them.
     switch (tree_.SelectedKind()) {
     case ProjectTree::Kind::Group:
-        AppendCommands(menu, {IDM_FILE_ADD});
+        AppendCommands(menu, {IDM_FILE_ADD, IDM_FILE_NEW_PROJECT});
         appendSeparator();
         appendPossible({IDM_BUILD_ORDER, IDM_GENERATE_SOLUTION});
         appendFile(true);
@@ -1624,7 +1629,7 @@ void MainWindow::Open(std::vector<std::filesystem::path> files, std::optional<Pl
     Load(std::move(request));
 }
 
-void MainWindow::Add(std::vector<std::filesystem::path> files)
+void MainWindow::Add(std::vector<std::filesystem::path> files, std::optional<Place> place)
 {
     if (files.empty()) {
         return;
@@ -1636,6 +1641,9 @@ void MainWindow::Add(std::vector<std::filesystem::path> files)
         request.reload    = false;
     }
     std::ranges::move(files, std::back_inserter(request.files));
+    if (place) {
+        request.place = std::move(place);
+    }
     Load(std::move(request));
 }
 
@@ -1758,6 +1766,8 @@ void MainWindow::OnLoaded(WPARAM run)
             GoTo(*place, false);
         }
         UpdateHistoryCommands();
+    } else if (place) {
+        GoTo(*place);
     }
 }
 
@@ -3397,6 +3407,42 @@ void MainWindow::AddFiles()
         SetStatus(L"Added to " + path.filename().wstring() + L": " + files.front().filename().wstring() +
                   (files.size() > 1 ? std::format(L" and {} more", files.size() - 1) : L""));
     }
+}
+
+/// Creates a project on the disk and adds it to what is open.
+void MainWindow::AddNewProject()
+{
+    FinishEditing();
+    const ProjectGroup& content = tree_.Content();
+    std::filesystem::path folder = content.path.parent_path();
+    if (folder.empty() && !content.projects.empty()) { // next to the folder of the first project
+        folder = content.projects.front().path.parent_path().parent_path();
+    }
+    wchar_t* documents = nullptr;
+    if (folder.empty() && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents))) {
+        folder = documents;
+    }
+    CoTaskMemFree(documents);
+    const std::optional<NewProject> wanted = AskForNewProject(hwnd_, folder);
+    GUID guid{};
+    wchar_t id[40]{};
+    if (!wanted || FAILED(CoCreateGuid(&guid)) || StringFromGUID2(guid, id, ARRAYSIZE(id)) == 0) {
+        return;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(wanted->path.parent_path(), error);
+    std::wstring problem = error ? L"The folder cannot be created." : L"";
+    for (const unit::File& file : newproject::Create(wanted->kind, wanted->path, id)) {
+        if (problem.empty()) {
+            problem = WriteFileBytes(file.path, file.bytes);
+        }
+    }
+    if (!problem.empty()) {
+        MessageBoxW(hwnd_, (L"Cannot create " + wanted->path.wstring() + L"\n\n" + problem).c_str(), kTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+    Add({wanted->path}, Place{{}, wanted->path});
 }
 
 /// A static library links nothing.

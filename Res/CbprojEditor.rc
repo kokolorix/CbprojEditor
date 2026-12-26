@@ -11,6 +11,7 @@ BEGIN
     BEGIN
         MENUITEM "&Open...\tCtrl+O", IDM_FILE_OPEN
         MENUITEM "&Add Projects...\tCtrl+Shift+O", IDM_FILE_ADD
+        MENUITEM "&New Project...",  IDM_FILE_NEW_PROJECT
         POPUP "Recent &Files"
         BEGIN
             MENUITEM "&Clear List",  IDM_RECENT_CLEAR // the files are added when it opens
@@ -99,7 +100,7 @@ BEGIN
         BEGIN
             MENUITEM "(none)",            IDM_CONFIGURATION_FIRST // those of the project are added when it opens
         END
-        POPUP "Active Platfor&m"
+        POPUP "Active Platform"
         BEGIN
             MENUITEM "(none)",            IDM_PLATFORM_FIRST
         END
@@ -249,6 +250,22 @@ BEGIN
     LTEXT         "", IDC_NEW_NOTE, 56, 248, 256, 28, SS_NOPREFIX
     DEFPUSHBUTTON "OK", IDOK, 206, 282, 50, 14
     PUSHBUTTON    "Cancel", IDCANCEL, 262, 282, 50, 14
+END
+
+IDD_NEW_PROJECT DIALOGEX 0, 0, 320, 276
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New Project"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LISTBOX       IDC_NEW_LIST, 8, 8, 304, 152, LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT         "&Name:", IDC_STATIC, 8, 171, 44, 8
+    EDITTEXT      IDC_NEWPROJECT_NAME, 56, 168, 256, 13, ES_AUTOHSCROLL
+    LTEXT         "&Location:", IDC_STATIC, 8, 191, 44, 8
+    EDITTEXT      IDC_NEWPROJECT_FOLDER, 56, 188, 236, 13, ES_AUTOHSCROLL
+    PUSHBUTTON    "...", IDC_NEWPROJECT_BROWSE, 296, 188, 16, 13
+    LTEXT         "", IDC_NEW_NOTE, 56, 208, 256, 40, SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 206, 254, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 262, 254, 50, 14
 END
 
 IDD_STRINGS DIALOGEX 0, 0, 320, 208

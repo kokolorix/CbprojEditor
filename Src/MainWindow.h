@@ -53,7 +53,9 @@ public:
     void Open(std::vector<std::filesystem::path> files, std::optional<Place> place = std::nullopt);
     /// Likewise, but adds their projects to the current content: to the group that is open, otherwise
     /// to a temporary group that is made from it.
-    void Add(std::vector<std::filesystem::path> files);
+    ///
+    /// @param place  Where to go then; without it the selection stays.
+    void Add(std::vector<std::filesystem::path> files, std::optional<Place> place = std::nullopt);
     /// Shows a place in what is open, whatever its group is. A file that belongs to no project is shown
     /// as well.
     ///
@@ -183,6 +185,7 @@ private:
     void AddFiles();
     bool CanAddReference() const;
     void AddReference();
+    void AddNewProject();
     void AddNew(std::optional<unit::Kind> kind);
     void AddFolder();
     void RenameFolder();

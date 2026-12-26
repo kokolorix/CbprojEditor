@@ -199,6 +199,8 @@
     <ClCompile Include="Src\OptionsDialog.cpp" />
     <ClCompile Include="Src\PairList.cpp" />
     <ClCompile Include="Src\ProjectOptions.cpp" />
+    <ClCompile Include="Src\NewProject.cpp" />
+    <ClCompile Include="Src\NewProjectDialog.cpp" />
     <ClCompile Include="Src\References.cpp" />
     <ClCompile Include="Src\ToolsDialog.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
@@ -289,6 +291,8 @@
     <ClInclude Include="Src\OptionsDialog.h" />
     <ClInclude Include="Src\PairList.h" />
     <ClInclude Include="Src\ProjectOptions.h" />
+    <ClInclude Include="Src\NewProject.h" />
+    <ClInclude Include="Src\NewProjectDialog.h" />
     <ClInclude Include="Src\References.h" />
     <ClInclude Include="Src\ToolsDialog.h" />
     <ClInclude Include="Src\TabStrip.h" />
