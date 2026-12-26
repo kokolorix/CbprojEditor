@@ -335,6 +335,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     editor(SCI_SETREADONLY, 0);
     SetText(editor, script.text);
     editor(SCI_EMPTYUNDOBUFFER);
+    editor(SCI_SETSCROLLWIDTH, 1); // it grows with the text
     editor(SCI_SETSAVEPOINT);
     ShowLineNumbers(editor);
 
