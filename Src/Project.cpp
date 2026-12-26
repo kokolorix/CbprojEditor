@@ -14,6 +14,7 @@
 
 #include "BdsLib.h"
 #include "TextFile.h"
+#include "ToolFile.h"
 #include "Xml.h"
 
 namespace fs = std::filesystem;
@@ -236,16 +237,46 @@ void Apply(Values& values, const std::vector<Property>& properties)
     }
 }
 
+/// The folders of C++Builder by their macros, such as BDSCOMMONDIR. MSBuild has them from the file in which the IDE keeps
+/// its environment variables, unless rsvars.bat has set them.
+const Values& StudioFolders()
+{
+    static const Values folders = [] {
+        Values values;
+        const fs::path& lib = BdsLibFolder();
+        if (lib.empty()) {
+            return values;
+        }
+        const fs::path root = lib.parent_path();
+        values = {{L"BDS", root.wstring()}, {L"BDSLIB", lib.wstring()}};
+        std::string text;
+        const fs::path file = fs::path(EnvironmentVariable(L"APPDATA")) / L"Embarcadero" / L"BDS" / root.filename() / L"environment.proj";
+        if (!ReadFileBytes(file, text).empty()) {
+            return values;
+        }
+        try {
+            for (const xml::Node& group : xml::Parse(text).children) {
+                for (const xml::Node& property : group.children) {
+                    if (EqualNoCase(std::wstring_view(property.name).substr(0, 3), L"BDS") && !values.contains(property.name)) {
+                        const std::wstring variable = EnvironmentVariable(property.name.c_str());
+                        values.emplace(property.name, variable.empty() ? Expand(property.text, values) : variable);
+                    }
+                }
+            }
+        } catch (const xml::Error&) { // the rest is known without it
+        }
+        return values;
+    }();
+    return folders;
+}
+
 /// What the project and its option sets set, without the defaults of C++Builder. A value can refer to
 /// the one before, as in "Lib;$(ILINK_LibraryPath)".
 Values Evaluate(const std::vector<Property>& general, const Settings& settings,
                 const std::vector<ConfigurationItem>& configurations, const std::wstring& configuration,
                 const std::wstring& platform)
 {
-    Values values;
-    if (const fs::path& lib = BdsLibFolder(); !lib.empty()) {
-        values = {{L"BDS", lib.parent_path().wstring()}, {L"BDSLIB", lib.wstring()}};
-    }
+    Values values = StudioFolders();
     Apply(values, general);
     values.insert_or_assign(L"Config", configuration);
     values.insert_or_assign(L"Platform", platform);
@@ -623,6 +654,31 @@ std::wstring DurationText(std::chrono::duration<double> time)
                               : std::format(L"{:.2f} s", time.count());
 }
 
+/// Makes the configuration and the platform active that the user has chosen, as far as the project still has them.
+void ActivateChosen(Project& project, const xml::Node& root, const std::vector<ConfigurationItem>& configurations)
+{
+    ToolFile chosen;
+    try {
+        chosen = ReadToolFile(EditorFile(project.path));
+    } catch (const xml::Error&) { // the project is complete without it
+        return;
+    }
+    if (std::ranges::any_of(configurations, [&chosen](const ConfigurationItem& item) {
+            return !item.parent.empty() && EqualNoCase(item.name, chosen.configuration);
+        })) {
+        project.activeConfiguration = chosen.configuration;
+    }
+    const xml::Node* node = &root;
+    for (const wchar_t* name : {L"ProjectExtensions", L"BorlandProject", L"Platforms"}) {
+        node = node ? node->Child(name) : nullptr;
+    }
+    if (node && std::ranges::any_of(node->children, [&chosen](const xml::Node& platform) {
+            return EqualNoCase(platform.Attribute(L"value"), chosen.platform) && EqualNoCase(platform.text, L"True");
+        })) {
+        project.activePlatform = chosen.platform;
+    }
+}
+
 } // namespace
 
 bool EqualNoCase(std::wstring_view a, std::wstring_view b)
@@ -850,6 +906,10 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
             }
         }
     }
+
+    project.ownConfiguration = project.activeConfiguration;
+    project.ownPlatform      = project.activePlatform;
+    ActivateChosen(project, root, configurations);
 
     const std::wstring extension = TargetExtension(appType, projectType);
     project.package = extension == L".bpl";

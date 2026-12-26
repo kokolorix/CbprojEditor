@@ -99,6 +99,7 @@
     <ClCompile Include="lexilla\lexers\LexCPP.cxx" />
     <ClCompile Include="lexilla\lexers\LexHTML.cxx" />
     <ClCompile Include="lexilla\lexers\LexPascal.cxx" />
+    <ClCompile Include="lexilla\lexers\LexPowerShell.cxx" />
     <ClCompile Include="lexilla\lexers\LexProps.cxx" />
   </ItemGroup>
   <ItemGroup>

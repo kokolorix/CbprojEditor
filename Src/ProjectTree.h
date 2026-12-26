@@ -66,6 +66,9 @@ public:
     const Project* SelectedProject() const;
     /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
     const SourceFile* SelectedSource() const;
+    /// The configuration or the platform that is selected, otherwise nullptr.
+    const std::wstring* SelectedConfiguration() const;
+    const std::wstring* SelectedPlatform() const;
     /// The option set that is selected, otherwise nullptr.
     const OptionSet* SelectedOptionSet() const;
     const std::wstring& SelectedText() const;
@@ -121,6 +124,8 @@ private:
         const SourceFile* source = nullptr; ///< In content_, if the node is a file of a project.
         const OptionSet* optionSet = nullptr; ///< In content_, if the node is an option set.
         const VirtualFolder* folder = nullptr; ///< In content_, if the node is a virtual folder.
+        const std::wstring* configuration = nullptr; ///< In content_, its name if the node is one.
+        const std::wstring* platform = nullptr;      ///< Likewise.
         std::wstring directory = {};          ///< Its path, if the node groups the files of a directory.
         std::vector<Node> children;
         std::pair<size_t, size_t> match{};  ///< Start and length in the text; no length if it does not match.

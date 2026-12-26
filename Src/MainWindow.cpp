@@ -18,6 +18,7 @@
 #include "CloneDialog.h"
 #include "DocWiki.h"
 #include "EmptyHandlers.h"
+#include "EventScript.h"
 #include "FolderDialog.h"
 #include "HistoryDialog.h"
 #include "NewFileDialog.h"
@@ -27,6 +28,7 @@
 #include "PropertyDialog.h"
 #include "TextFile.h"
 #include "Theme.h"
+#include "ToolFile.h"
 #include "ToolsDialog.h"
 #include "Unit.h"
 #include "Updater.h"
@@ -256,6 +258,33 @@ bool SameUnit(const std::filesystem::path& a, const std::filesystem::path& b)
     return SamePath(std::filesystem::path(a).replace_extension(), std::filesystem::path(b).replace_extension());
 }
 
+/// The submenu that begins with a command, wherever it is in the menu.
+HMENU SubMenuWith(HMENU menu, UINT first)
+{
+    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+        if (const HMENU below = GetSubMenu(menu, i); below && GetMenuItemID(below, 0) == first) {
+            return below;
+        }
+    }
+    return nullptr;
+}
+
+/// Those for all projects, then those of the project, if there is one.
+std::vector<Tool> LoadTools(const Project* project)
+{
+    std::vector<Tool> tools = Settings::LoadTools();
+    if (project) {
+        try {
+            for (Tool& tool : ReadToolFile(EditorFile(project->path)).tools) {
+                tool.ofProject = true;
+                tools.push_back(std::move(tool));
+            }
+        } catch (const xml::Error&) { // a change would tell
+        }
+    }
+    return tools;
+}
+
 /// For a text in a menu, where a single ampersand would underline the next character.
 std::wstring MenuText(std::wstring_view text)
 {
@@ -340,6 +369,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         recentMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 0), kRecentPosition);
         moveMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), kProjectMenu), kMovePosition);
         toolsMenu_ = GetSubMenu(GetMenu(hwnd_), kToolsMenu);
+        configurationMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_CONFIGURATION_FIRST);
+        platformMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_PLATFORM_FIRST);
         ApplyDpi();
         ApplyTheme();
         file_.SetZoom(view_.zoom);
@@ -482,6 +513,18 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == NM_DBLCLK) { // as in C++Builder
+            TVHITTESTINFO hit{{GET_X_LPARAM(GetMessagePos()), GET_Y_LPARAM(GetMessagePos())}};
+            ScreenToClient(tree_.Handle(), &hit.pt);
+            const bool onNode = TreeView_HitTest(tree_.Handle(), &hit) && (hit.flags & TVHT_ONITEM);
+            const std::wstring* configuration = onNode ? tree_.SelectedConfiguration() : nullptr;
+            const std::wstring* platform = onNode ? tree_.SelectedPlatform() : nullptr;
+            if (!configuration && !platform) {
+                break;
+            }
+            Activate(*tree_.SelectedProject(), configuration, platform);
+            return TRUE; // it does not expand
+        }
         if (header->hwndFrom == properties_.ListHandle() && header->code == LVN_KEYDOWN &&
             reinterpret_cast<const NMLVKEYDOWN*>(lParam)->wVKey == VK_DELETE) {
             OnCommand(IDM_PROPERTY_REMOVE);
@@ -539,6 +582,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (reinterpret_cast<HMENU>(wParam) == toolsMenu_) {
             FillToolsMenu(toolsMenu_);
+            return 0;
+        }
+        if (reinterpret_cast<HMENU>(wParam) == configurationMenu_ || reinterpret_cast<HMENU>(wParam) == platformMenu_) {
+            FillActiveMenus();
             return 0;
         }
         UpdateEditCommands(); // for the shortcuts as well, which come through here
@@ -1035,6 +1082,17 @@ void MainWindow::OnCommand(int id)
     }
     if (id >= IDM_MOVE_FIRST && static_cast<size_t>(id - IDM_MOVE_FIRST) < moveTargets_.size()) {
         MoveToFolder(std::wstring(moveTargets_[static_cast<size_t>(id - IDM_MOVE_FIRST)]));
+        return;
+    }
+    if (id >= IDM_CONFIGURATION_FIRST && id <= IDM_PLATFORM_LAST) {
+        const Project* project = ToolProject();
+        const auto configuration = static_cast<size_t>(id - IDM_CONFIGURATION_FIRST);
+        const auto platform      = static_cast<size_t>(id - IDM_PLATFORM_FIRST);
+        if (project && id >= IDM_PLATFORM_FIRST && platform < platforms_.size()) {
+            Activate(*project, nullptr, &platforms_[platform]);
+        } else if (project && id < IDM_PLATFORM_FIRST && configuration < configurations_.size()) {
+            Activate(*project, &configurations_[configuration], nullptr);
+        }
         return;
     }
     if (id >= IDM_TOOL_FIRST && static_cast<size_t>(id - IDM_TOOL_FIRST) < tools_.size()) {
@@ -3447,6 +3505,89 @@ void MainWindow::FillMoveMenu(HMENU menu)
     append(append, tree_.SelectedProject()->folders, 0);
 }
 
+/// Those of the project that the tools are for.
+void MainWindow::FillActiveMenus()
+{
+    const Project* project = ToolProject();
+    configurations_.clear();
+    platforms_.clear();
+    if (project) {
+        const auto add = [this](const auto& self, const std::vector<BuildConfiguration>& configurations) -> void {
+            for (const BuildConfiguration& configuration : configurations) {
+                configurations_.push_back(configuration.name);
+                self(self, configuration.children);
+            }
+        };
+        add(add, project->configurations);
+        std::ranges::transform(project->platforms, std::back_inserter(platforms_), &TargetPlatform::name);
+    }
+    const auto fill = [](HMENU menu, UINT first, std::vector<std::wstring>& names, const std::wstring& active, auto textOf) {
+        while (DeleteMenu(menu, 0, MF_BYPOSITION)) {
+        }
+        names.resize(std::min<size_t>(names.size(), IDM_PLATFORM_FIRST - IDM_CONFIGURATION_FIRST - 1));
+        for (size_t i = 0; i < names.size(); ++i) {
+            AppendMenuW(menu, MF_STRING, first + i, MenuText(textOf(names[i])).c_str());
+            if (EqualNoCase(names[i], active)) {
+                CheckMenuRadioItem(menu, first, first + static_cast<UINT>(i), first + static_cast<UINT>(i), MF_BYCOMMAND);
+            }
+        }
+        if (names.empty()) {
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, first, L"(none)");
+        }
+    };
+    fill(configurationMenu_, IDM_CONFIGURATION_FIRST, configurations_, project ? project->activeConfiguration : std::wstring(),
+         [](const std::wstring& name) { return name; });
+    fill(platformMenu_, IDM_PLATFORM_FIRST, platforms_, project ? project->activePlatform : std::wstring(), PlatformDisplayName);
+}
+
+/// Changes what is active in a project for this program. The project itself stays as it is, since that is in the version
+/// control: the choice is in the file next to it.
+void MainWindow::Activate(const Project& project, const std::wstring* configuration, const std::wstring* platform)
+{
+    const std::filesystem::path path = project.path;
+    // The one that the project names needs no entry.
+    const std::wstring chosenConfiguration =
+        configuration && !EqualNoCase(*configuration, project.ownConfiguration) ? *configuration : std::wstring();
+    const std::wstring chosenPlatform = platform && !EqualNoCase(*platform, project.ownPlatform) ? *platform : std::wstring();
+    const std::wstring error = ChangeToolFile(EditorFile(path), [&](ToolFile& file) {
+        if (configuration) {
+            file.configuration = chosenConfiguration;
+        }
+        if (platform) {
+            file.platform = chosenPlatform;
+        }
+    });
+    if (!error.empty()) {
+        MessageBoxW(hwnd_, (L"Cannot change " + EditorFile(path).wstring() + L"\n\n" + error).c_str(), kTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+    Project changed;
+    try {
+        std::string text;
+        if (!ReadSource(path, text)) {
+            return;
+        }
+        changed = LoadProject(path, text, [this](const std::filesystem::path& file) { return edited_.Text(file); });
+    } catch (const xml::Error& problem) { // the text has errors
+        SetStatus(problem.Message());
+        return;
+    }
+    const std::wstring status = path.filename().wstring() + L": " + changed.activeConfiguration + L", " +
+                                PlatformDisplayName(changed.activePlatform) + L" is active for the tools and the options";
+    tree_.Update([&](ProjectGroup& group) {
+        for (Project& present : group.projects) {
+            if (SamePath(present.path, path)) {
+                present = std::move(changed);
+                break;
+            }
+        }
+    });
+    MarkModified();
+    UpdateState();
+    SetStatus(status);
+}
+
 // --- Tools ---
 
 /// Reads the list each time, since another instance may have changed it.
@@ -3454,8 +3595,12 @@ void MainWindow::FillToolsMenu(HMENU menu)
 {
     while (DeleteMenu(menu, 0, MF_BYPOSITION)) {
     }
-    tools_ = Settings::LoadTools();
+    tools_ = LoadTools(ToolProject());
+    tools_.resize(std::min(tools_.size(), Settings::kMaxTools));
     for (size_t i = 0; i < tools_.size(); ++i) {
+        if (i > 0 && tools_[i].ofProject && !tools_[i - 1].ofProject) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
         const std::wstring text = (i < 9 ? std::format(L"&{} ", i + 1) : i == 9 ? L"1&0 " : L"") + MenuText(tools_[i].name);
         AppendMenuW(menu, MF_STRING, IDM_TOOL_FIRST + i, text.c_str());
     }
@@ -3467,9 +3612,25 @@ void MainWindow::FillToolsMenu(HMENU menu)
 
 void MainWindow::ConfigureTools()
 {
-    // Above the settings page, if the command comes from there.
-    if (const auto changed = EditTools(GetLastActivePopup(hwnd_), Settings::LoadTools(), ToolValues())) {
-        Settings::SaveTools(*changed);
+    const HWND owner = GetLastActivePopup(hwnd_); // the settings page, if the command comes from there
+    const Project* project = ToolProject();
+    const std::filesystem::path path = project ? project->path : std::filesystem::path();
+    const std::vector<Tool> present = LoadTools(project);
+    const auto changed = EditTools(owner, present, path, ToolValues());
+    if (!changed || *changed == present) {
+        return;
+    }
+    std::vector<Tool> general;
+    std::vector<Tool> own;
+    for (const Tool& tool : *changed) {
+        (tool.ofProject ? own : general).push_back(tool);
+    }
+    std::wstring error = Settings::SaveTools(general);
+    if (error.empty() && !path.empty()) {
+        error = ChangeToolFile(EditorFile(path), [&own](ToolFile& file) { file.tools = own; });
+    }
+    if (!error.empty()) {
+        MessageBoxW(owner, (L"Cannot save the tools\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }
 }
 
@@ -3516,6 +3677,19 @@ const Project* MainWindow::ToolProject() const
     return group.projects.size() == 1 ? &group.projects.front() : nullptr;
 }
 
+/// None if the text has errors. The tree names the error.
+std::vector<Property> MainWindow::EvaluatedProperties(const Project& project) const
+{
+    std::string text;
+    try {
+        if (ReadSource(project.path, text)) {
+            return EvaluateProject(project, text, [this](const std::filesystem::path& path) { return edited_.Text(path); });
+        }
+    } catch (const xml::Error&) {
+    }
+    return {};
+}
+
 /// What the placeholders stand for now.
 tools::Values MainWindow::ToolValues() const
 {
@@ -3547,15 +3721,7 @@ tools::Values MainWindow::ToolValues() const
     add(L"Line", file.empty() ? std::wstring() : std::to_wstring(place ? place->first : 1));
     add(L"Column", file.empty() ? std::wstring() : std::to_wstring(place ? place->second : 1));
 
-    std::vector<Property> properties;
-    std::string text;
-    try {
-        if (project && ReadSource(project->path, text)) {
-            properties = EvaluateProject(*project, text, [this](const std::filesystem::path& path) { return edited_.Text(path); });
-        }
-    } catch (const xml::Error&) {
-        // The tree names the error; only the properties are missing.
-    }
+    std::vector<Property> properties = project ? EvaluatedProperties(*project) : std::vector<Property>();
     const auto property = [&properties](const std::wstring& name) {
         const auto found = std::ranges::find_if(properties, [&name](const Property& other) { return EqualNoCase(other.name, name); });
         return found == properties.end() ? std::optional<std::wstring>() : found->value;
@@ -4054,7 +4220,19 @@ void MainWindow::ChangeOptions()
                     MB_OK | MB_ICONERROR);
         return;
     }
-    const std::optional<options::Editor> changed = EditOptions(hwnd_, path, std::move(*editor), level);
+    Project built; // only what the evaluation needs
+    built.path                = path;
+    built.name                = project->name;
+    built.package             = project->package;
+    built.activeConfiguration = project->activeConfiguration;
+    built.activePlatform      = project->activePlatform.empty() ? L"Win32" : project->activePlatform;
+    const auto values = [&built, this](const std::wstring& configuration, const std::wstring& platform) {
+        Project chosen = built;
+        chosen.activeConfiguration = configuration.empty() ? built.activeConfiguration : configuration;
+        chosen.activePlatform      = platform.empty() ? built.activePlatform : platform;
+        return events::Values(chosen, EvaluatedProperties(chosen));
+    };
+    const std::optional<options::Editor> changed = EditOptions(hwnd_, path, std::move(*editor), level, values);
     if (!changed || !changed->Changed()) {
         return;
     }

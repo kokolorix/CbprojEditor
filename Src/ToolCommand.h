@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -12,8 +13,8 @@
 struct Tool {
     enum class Kind {
         Program,    ///< Anything that Windows can start or open.
-        PowerShell, ///< A script or commands for Windows PowerShell.
-        Cmd,        ///< A batch file or commands for cmd.exe.
+        PowerShell, ///< A file with a script, or commands for Windows PowerShell.
+        Cmd,        ///< A batch file, or commands for cmd.exe.
     };
     enum class Window {
         Normal,
@@ -23,11 +24,16 @@ struct Tool {
 
     std::wstring name;
     Kind kind = Kind::Program;
-    std::wstring command;   ///< This one and the next two can have placeholders, such as "$(File)".
+    std::wstring command;   ///< This one and the next two can have placeholders, such as "$(File)". Several lines,
+                            ///< with "\n" in between, are a script; not for a program.
     std::wstring arguments;
     std::wstring folder;    ///< Where it starts; empty for the folder of the project or else of the file.
     Window window = Window::Normal;
     bool saveFirst = true;  ///< Writes all changed files before.
+    bool ofProject = false; ///< Kept with the project and only there for it, see EditorFile().
+
+    bool operator==(const Tool&) const = default;
+    bool IsScript() const { return kind != Kind::Program && command.find(L'\n') != std::wstring::npos; }
 };
 
 /// Fills in the placeholders of a tool and starts it.
@@ -57,12 +63,24 @@ struct Call {
     std::vector<std::pair<std::wstring, std::wstring>> variables; ///< For its environment.
     bool console = false; ///< PowerShell or cmd.exe.
     bool hidden = false;
+    std::filesystem::path script; ///< Is written before the start; empty if there is none.
+    std::string scriptText;       ///< Its bytes.
 };
 
 /// Throws a std::wstring with the reason if the tool cannot be started now.
 Call Prepare(const Tool& tool, const Values& values);
 
+/// For the text of a batch file without placeholders, in a hidden console.
+Call PrepareBatch(const std::wstring& script, const std::wstring& folder);
+
+/// The command of PowerShell or cmd.exe with the values in it, to be looked at. They are as the script gets them, but
+/// Prepare() does not write them into it. Throws likewise.
+std::wstring Resolve(const Tool& tool, const Values& values);
+
 /// Returns the reason if that fails, otherwise an empty string. It does not wait for the end.
 std::wstring Start(HWND owner, const Call& call);
+
+/// Likewise for a console, with a say in how it is started. The caller closes the handles.
+std::wstring StartConsole(const Call& call, DWORD flags, STARTUPINFOW& startup, PROCESS_INFORMATION& process);
 
 } // namespace tools

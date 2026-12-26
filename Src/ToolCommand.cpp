@@ -4,11 +4,13 @@
 #include <shlwapi.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <regex>
 
 #include "Project.h"
+#include "TextFile.h"
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "shlwapi.lib")
@@ -194,9 +196,19 @@ std::wstring CmdList(const std::wstring& arguments)
     return result;
 }
 
-/// For cmd.exe. A value is within quotation marks, or has nothing that would need them. It comes from a variable
+/// Adds a value as a variable, and returns its name.
+std::wstring AddVariable(Call& call, std::wstring value)
+{
+    std::wstring name = std::format(L"{}Value{}", kPrefix, call.variables.size() + 1);
+    call.variables.emplace_back(name, std::move(value));
+    return name;
+}
+
+/// A line for cmd.exe. A value is within quotation marks, or has nothing that would need them. It comes from a variable
 /// because of percent signs, which cmd.exe does not look for in there again.
-std::wstring FillCmd(const std::wstring& source, const Values& values, Call& call)
+///
+/// @param call  Gets the variables; without it the values are in the text.
+std::wstring FillCmd(const std::wstring& source, const Values& values, Call* call)
 {
     std::wstring result;
     size_t length = 0;
@@ -225,15 +237,23 @@ std::wstring FillCmd(const std::wstring& source, const Values& values, Call& cal
                   }
               }
               length += value.size();
-              const std::wstring variable = std::format(L"{}Value{}", kPrefix, call.variables.size() + 1);
-              const std::wstring inserted = L'%' + variable + L'%';
+              const std::wstring inserted = call ? L'%' + AddVariable(*call, std::move(value)) + L'%' : value;
               result += quote ? L'"' + inserted + L'"' : inserted;
-              call.variables.emplace_back(variable, std::move(value));
           });
     if (result.size() + length > kMaxCmdLine) {
         throw std::wstring(L"The command line is too long for cmd.exe.");
     }
     return result;
+}
+
+std::wstring PowerShellString(const std::wstring& text)
+{
+    std::wstring result = L"'";
+    for (const wchar_t c : text) {
+        const bool quote = c == L'\'' || (c >= L'\x2018' && c <= L'\x201B'); // it takes them all as one
+        result.append(quote ? 2 : 1, c);
+    }
+    return result + L'\'';
 }
 
 /// The arguments as strings of PowerShell: "$('-a','b c')" gives several to a program, and the text within
@@ -242,22 +262,24 @@ std::wstring PowerShellList(const std::wstring& arguments)
 {
     std::wstring list;
     for (const std::wstring& argument : SplitArguments(arguments)) {
-        list += list.empty() ? L"'" : L",'";
-        for (const wchar_t c : argument) {
-            const bool quote = c == L'\'' || (c >= L'\x2018' && c <= L'\x201B'); // it takes them all as one
-            list.append(quote ? 2 : 1, c);
-        }
-        list += L'\'';
+        list += (list.empty() ? L"" : L",") + PowerShellString(argument);
     }
     return L"$(" + (list.empty() ? std::wstring(L"@()") : list) + L")";
 }
 
 /// For PowerShell, whose variables are values and never commands. "$(...)" is also its own notation, so
 /// what is unknown stays.
-std::wstring FillPowerShell(const std::wstring& source, const Values& values, Call& call)
+///
+/// @param call  Gets the variables; without it the values are in the text, as strings where they stand alone.
+std::wstring FillPowerShell(const std::wstring& source, const Values& values, Call* call)
 {
     std::wstring result;
-    Split(source, [&](const std::wstring& text) { result += text; },
+    Quotes quotes(false);
+    Split(source,
+          [&](const std::wstring& text) {
+              result += text;
+              quotes.Add(text);
+          },
           [&](const std::wstring& name, wchar_t) {
               bool unknown = false;
               std::wstring value = ValueOf(name, values, &unknown);
@@ -265,10 +287,10 @@ std::wstring FillPowerShell(const std::wstring& source, const Values& values, Ca
                   result += L"$(" + name + L")";
               } else if (EqualNoCase(name, kArguments)) {
                   result += PowerShellList(value);
+              } else if (call) {
+                  result += L"${env:" + AddVariable(*call, std::move(value)) + L"}";
               } else {
-                  const std::wstring variable = std::format(L"{}Value{}", kPrefix, call.variables.size() + 1);
-                  result += L"${env:" + variable + L"}";
-                  call.variables.emplace_back(variable, std::move(value));
+                  result += quotes.Open() ? value : PowerShellString(value);
               }
           });
     return result;
@@ -311,20 +333,81 @@ std::wstring SystemProgram(const wchar_t* name)
     return (std::filesystem::path(folder) / name).wstring();
 }
 
-void PrepareCmd(const Tool& tool, const Values& values, Call& call)
+/// With its arguments.
+std::wstring CmdLine(const Tool& tool, const Values& values, Call* call)
 {
     std::wstring line = Trimmed(tool.command);
     if (IsPath(line)) {
         line = L'"' + line + L'"';
     }
-    line = FillCmd(line + L" " + tool.arguments, values, call);
+    return FillCmd(line + L" " + tool.arguments, values, call);
+}
+
+/// The script for a file, by lines because quotation marks and the limit of cmd.exe end with each of them.
+std::wstring CmdScript(const Tool& tool, const Values& values, Call* call)
+{
+    std::wstring script;
+    for (size_t begin = 0; begin < tool.command.size();) {
+        const size_t end = std::min(tool.command.find(L'\n', begin), tool.command.size());
+        script += FillCmd(tool.command.substr(begin, end - begin), values, call) + L'\n';
+        begin = end + 1;
+    }
+    return script;
+}
+
+/// For the temporary files of the scripts.
+std::filesystem::path ScriptFolder()
+{
+    std::error_code error;
+    return std::filesystem::temp_directory_path(error) / L"CbprojEditor";
+}
+
+void SetScript(Call& call, const std::wstring& script, const wchar_t* extension, std::string head)
+{
+    static int count = 0;
+    call.script = ScriptFolder() / std::format(L"{}-{}{}", GetCurrentProcessId(), ++count, extension);
+    call.scriptText = std::move(head);
+    for (const char c : ToUtf8(script)) {
+        call.scriptText += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+}
+
+void SetBatch(Call& call, const std::wstring& script)
+{
+    const bool ascii = std::ranges::all_of(script, [](wchar_t c) { return c < 0x80; });
+    SetScript(call, script, L".cmd", ascii ? "@echo off\r\n" : "@echo off\r\nchcp 65001 >nul\r\n");
+}
+
+/// Nobody knows when a script is no longer needed, so those of the days before go.
+void RemoveOldScripts()
+{
+    std::error_code error;
+    const auto limit = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
+    for (std::filesystem::directory_iterator file(ScriptFolder(), error), end; !error && file != end; file.increment(error)) {
+        std::error_code ignored;
+        if (file->last_write_time(ignored) < limit && !ignored) {
+            std::filesystem::remove(file->path(), ignored);
+        }
+    }
+}
+
+void PrepareCmd(const Tool& tool, const Values& values, Call& call)
+{
+    std::wstring line;
+    if (tool.IsScript()) {
+        SetBatch(call, CmdScript(tool, values, &call));
+        line = L'"' + call.script.wstring() + L"\" " + FillCmd(tool.arguments, values, &call);
+    } else {
+        line = CmdLine(tool, values, &call);
+    }
     call.console = true;
     call.program = SystemProgram(L"cmd.exe");
     // With /s only the outer quotation marks go.
     call.parameters = (tool.window == Tool::Window::KeepOpen ? L"/s /k \"" : L"/s /c \"") + line + L'"';
 }
 
-void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
+/// With its arguments.
+std::wstring PowerShellLine(const Tool& tool, const Values& values, Call* call)
 {
     std::wstring line = Trimmed(tool.command);
     if (IsPath(line)) {
@@ -333,12 +416,23 @@ void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
     if (line.starts_with(L'"') || line.starts_with(L'\'')) {
         line = L"& " + line; // otherwise it would only show the text
     }
-    line = FillPowerShell(line + L" " + tool.arguments, values, call);
+    return FillPowerShell(line + L" " + tool.arguments, values, call);
+}
+
+void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
+{
+    std::wstring command;
+    if (tool.IsScript()) {
+        // With a byte order mark, as it would be ANSI otherwise. Nothing can be before "param(...)".
+        SetScript(call, FillPowerShell(tool.command, values, &call), L".ps1", "\xEF\xBB\xBF");
+        command = L"-File \"" + call.script.wstring() + L"\" " + FillArguments(tool.arguments, values);
+    } else {
+        command = L"-Command \"" + Escape(PowerShellLine(tool, values, &call), L"\\\"", true) + L'"';
+    }
     call.console = true;
     call.program = SystemProgram(L"WindowsPowerShell\\v1.0\\powershell.exe");
     call.parameters = std::wstring(L"-NoLogo -ExecutionPolicy Bypass ") +
-                      (tool.window == Tool::Window::KeepOpen ? L"-NoExit " : L"") + L"-Command \"" +
-                      Escape(line, L"\\\"", true) + L'"';
+                      (tool.window == Tool::Window::KeepOpen ? L"-NoExit " : L"") + command;
 }
 
 } // namespace
@@ -411,25 +505,71 @@ Call Prepare(const Tool& tool, const Values& values)
     return call;
 }
 
+Call PrepareBatch(const std::wstring& script, const std::wstring& folder)
+{
+    Call call;
+    call.console = true;
+    call.hidden  = true;
+    call.folder  = folder;
+    SetBatch(call, script);
+    call.program    = SystemProgram(L"cmd.exe");
+    call.parameters = L"/s /c \"\"" + call.script.wstring() + L"\"\"";
+    return call;
+}
+
+std::wstring Resolve(const Tool& tool, const Values& values)
+{
+    const bool cmd = tool.kind == Tool::Kind::Cmd;
+    if (tool.IsScript()) {
+        return cmd ? CmdScript(tool, values, nullptr) : FillPowerShell(tool.command, values, nullptr);
+    }
+    return cmd ? CmdLine(tool, values, nullptr) : PowerShellLine(tool, values, nullptr);
+}
+
 std::wstring Start(HWND owner, const Call& call)
+{
+    if (call.console) {
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        std::wstring error = StartConsole(call, call.hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE, startup, process);
+        if (error.empty()) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+        return error;
+    }
+    const wchar_t* folder = call.folder.empty() ? nullptr : call.folder.c_str();
+    if (folder && !PathIsDirectoryW(folder)) {
+        return L"The folder " + call.folder + L" does not exist.";
+    }
+    SHELLEXECUTEINFOW info{};
+    info.cbSize       = sizeof(info);
+    info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.hwnd         = owner;
+    info.lpFile       = call.program.c_str();
+    info.lpParameters = call.parameters.c_str();
+    info.lpDirectory  = folder;
+    info.nShow        = call.hidden ? SW_HIDE : SW_SHOWNORMAL;
+    if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED) { // the user did not allow it
+        return {};
+    }
+    return call.program + L"\n\n" + ErrorText(GetLastError());
+}
+
+std::wstring StartConsole(const Call& call, DWORD flags, STARTUPINFOW& startup, PROCESS_INFORMATION& process)
 {
     const wchar_t* folder = call.folder.empty() ? nullptr : call.folder.c_str();
     if (folder && !PathIsDirectoryW(folder)) {
         return L"The folder " + call.folder + L" does not exist.";
     }
-    if (!call.console) {
-        SHELLEXECUTEINFOW info{};
-        info.cbSize       = sizeof(info);
-        info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        info.hwnd         = owner;
-        info.lpFile       = call.program.c_str();
-        info.lpParameters = call.parameters.c_str();
-        info.lpDirectory  = folder;
-        info.nShow        = call.hidden ? SW_HIDE : SW_SHOWNORMAL;
-        if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED) { // the user did not allow it
-            return {};
+    if (!call.script.empty()) {
+        std::error_code ignored;
+        std::filesystem::create_directories(call.script.parent_path(), ignored);
+        RemoveOldScripts();
+        if (const std::wstring problem = WriteFileBytes(call.script, call.scriptText); !problem.empty()) {
+            return call.script.wstring() + L"\n\n" + problem;
         }
-        return call.program + L"\n\n" + ErrorText(GetLastError());
     }
 
     // The new process takes over the variables of this one.
@@ -440,15 +580,10 @@ std::wstring Start(HWND owner, const Call& call)
         }
     }
     if (error.empty()) {
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
         std::wstring line = L'"' + call.program + L"\" " + call.parameters;
-        if (CreateProcessW(call.program.c_str(), line.data(), nullptr, nullptr, FALSE,
-                           call.hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE, nullptr, folder, &startup, &process)) {
-            CloseHandle(process.hThread);
-            CloseHandle(process.hProcess);
-        } else {
+        // Only the console of a trial run gets handles.
+        if (!CreateProcessW(call.program.c_str(), line.data(), nullptr, nullptr, startup.hStdOutput != nullptr, flags,
+                            nullptr, folder, &startup, &process)) {
             error = call.program + L"\n\n" + ErrorText(GetLastError());
         }
     }
