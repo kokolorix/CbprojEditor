@@ -218,6 +218,10 @@ change. Without a change the file is not written at all.
   only the lines with matches are shown.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
+- **New projects:** File → New Project, also in the context menu of the group, creates a VCL, console or WinAPI
+  application, a package, a DLL or a static library in a folder of its own and adds it to
+  the group. The files of the project are written at once, the group when it is saved. Win32 and
+  Windows 64-bit (Modern) are enabled. Projects for several devices (FireMonkey) come from C++Builder.
 - **Active project:** Project → Activate Project makes the project of the selected node the
   active one. As in C++Builder that is not in the group but in the `.groupproj.local` next
   to it, which is made if it is missing. If C++Builder has the group open at

@@ -1,11 +1,13 @@
 #pragma once
 
 #include <windows.h>
+#include <commctrl.h>
 
 #include <functional>
 #include <optional>
 #include <string>
 
+#include "Icons.h"
 #include "Unit.h"
 
 struct NewFile {
@@ -24,3 +26,6 @@ struct NewFile {
 std::optional<NewFile> AskForNewFile(HWND owner, std::optional<unit::Kind> kind, const std::wstring& where,
                                      const std::function<NewFile(unit::Kind)>& suggest,
                                      const std::function<std::wstring(const NewFile&)>& check);
+
+/// Draws a line of an owner-drawn list box: an icon, the name and below it the description.
+void DrawNewItem(const DRAWITEMSTRUCT& draw, HIMAGELIST icons, Icon icon, const wchar_t* name, const wchar_t* description);

@@ -162,6 +162,12 @@
     <ClCompile Include="Src\OptionsDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\NewProject.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\NewProjectDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\References.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -431,6 +437,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\OptionsDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\NewProject.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\NewProjectDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\References.h">

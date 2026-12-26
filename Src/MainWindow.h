@@ -183,6 +183,7 @@ private:
     void AddFiles();
     bool CanAddReference() const;
     void AddReference();
+    void AddNewProject();
     void AddNew(std::optional<unit::Kind> kind);
     void AddFolder();
     void RenameFolder();

@@ -141,36 +141,6 @@ void OnInit(HWND hwnd, Dialog& dialog)
     SetFocus(name);
 }
 
-void DrawEntry(const Dialog& dialog, const DRAWITEMSTRUCT& draw)
-{
-    if (draw.itemID >= kEntries.size()) {
-        return;
-    }
-    const Entry& entry = kEntries[draw.itemID];
-    const Palette& colors = Theme::Colors();
-    const bool selected = (draw.itemState & ODS_SELECTED) != 0;
-    const int margin = Scaled(draw.hwndItem, 8);
-    const int icon = Scaled(draw.hwndItem, 24);
-    FillRect(draw.hDC, &draw.rcItem, Theme::Brush(selected ? colors.selection : colors.window));
-    ImageList_Draw(dialog.icons, static_cast<int>(entry.icon), draw.hDC, draw.rcItem.left + margin,
-                   (draw.rcItem.top + draw.rcItem.bottom - icon) / 2, ILD_NORMAL);
-    SetBkMode(draw.hDC, TRANSPARENT);
-    RECT text = draw.rcItem;
-    text.left += icon + 2 * margin;
-    text.right -= margin;
-    text.top += Scaled(draw.hwndItem, 3);
-    text.bottom -= Scaled(draw.hwndItem, 3);
-    // The light selection is the one of Windows, which needs its own text color.
-    const COLORREF marked = Theme::IsDark() ? colors.text : GetSysColor(COLOR_HIGHLIGHTTEXT);
-    SetTextColor(draw.hDC, selected ? marked : colors.text);
-    DrawTextW(draw.hDC, entry.name, -1, &text, DT_SINGLELINE | DT_TOP | DT_NOPREFIX);
-    SetTextColor(draw.hDC, selected ? marked : colors.grayText);
-    DrawTextW(draw.hDC, entry.description, -1, &text, DT_SINGLELINE | DT_BOTTOM | DT_NOPREFIX | DT_END_ELLIPSIS);
-    if ((draw.itemState & ODS_FOCUS) && !(draw.itemState & ODS_NOFOCUSRECT)) {
-        DrawFocusRect(draw.hDC, &draw.rcItem);
-    }
-}
-
 INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     auto* dialog = reinterpret_cast<Dialog*>(GetWindowLongPtrW(hwnd, DWLP_USER));
@@ -192,7 +162,11 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return Theme::ColorText(wParam);
     case WM_DRAWITEM:
         if (dialog && wParam == IDC_NEW_LIST) {
-            DrawEntry(*dialog, *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+            const auto& draw = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+            if (draw.itemID < kEntries.size()) {
+                const Entry& entry = kEntries[draw.itemID];
+                DrawNewItem(draw, dialog->icons, entry.icon, entry.name, entry.description);
+            }
             return TRUE;
         }
         break;
@@ -230,6 +204,32 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 }
 
 } // namespace
+
+void DrawNewItem(const DRAWITEMSTRUCT& draw, HIMAGELIST icons, Icon icon, const wchar_t* name, const wchar_t* description)
+{
+    const Palette& colors = Theme::Colors();
+    const bool selected = (draw.itemState & ODS_SELECTED) != 0;
+    const int margin = Scaled(draw.hwndItem, 8);
+    const int size = Scaled(draw.hwndItem, 24);
+    FillRect(draw.hDC, &draw.rcItem, Theme::Brush(selected ? colors.selection : colors.window));
+    ImageList_Draw(icons, static_cast<int>(icon), draw.hDC, draw.rcItem.left + margin,
+                   (draw.rcItem.top + draw.rcItem.bottom - size) / 2, ILD_NORMAL);
+    SetBkMode(draw.hDC, TRANSPARENT);
+    RECT text = draw.rcItem;
+    text.left += size + 2 * margin;
+    text.right -= margin;
+    text.top += Scaled(draw.hwndItem, 3);
+    text.bottom -= Scaled(draw.hwndItem, 3);
+    // The light selection is the one of Windows, which needs its own text color.
+    const COLORREF marked = Theme::IsDark() ? colors.text : GetSysColor(COLOR_HIGHLIGHTTEXT);
+    SetTextColor(draw.hDC, selected ? marked : colors.text);
+    DrawTextW(draw.hDC, name, -1, &text, DT_SINGLELINE | DT_TOP | DT_NOPREFIX);
+    SetTextColor(draw.hDC, selected ? marked : colors.grayText);
+    DrawTextW(draw.hDC, description, -1, &text, DT_SINGLELINE | DT_BOTTOM | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if ((draw.itemState & ODS_FOCUS) && !(draw.itemState & ODS_NOFOCUSRECT)) {
+        DrawFocusRect(draw.hDC, &draw.rcItem);
+    }
+}
 
 std::optional<NewFile> AskForNewFile(HWND owner, std::optional<unit::Kind> kind, const std::wstring& where,
                                      const std::function<NewFile(unit::Kind)>& suggest,
