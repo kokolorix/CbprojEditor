@@ -100,7 +100,7 @@ BEGIN
         BEGIN
             MENUITEM "(none)",            IDM_CONFIGURATION_FIRST // those of the project are added when it opens
         END
-        POPUP "Active Platfor&m"
+        POPUP "Active Platform"
         BEGIN
             MENUITEM "(none)",            IDM_PLATFORM_FIRST
         END
