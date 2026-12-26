@@ -1024,6 +1024,60 @@ std::string RemoveProject(std::string_view text, const fs::path& group, const fs
     return ApplyChecked(text, std::move(changes));
 }
 
+std::string AddDependencies(std::string_view text, const fs::path& group, const fs::path& project,
+                            const std::vector<fs::path>& others)
+{
+    const xml::Node root = ParseForEditing(text);
+    const std::vector<const xml::Node*> nodes = ProjectNodes(root);
+    const auto find = [&](const fs::path& path) -> const xml::Node* {
+        const auto it = std::ranges::find_if(nodes, [&](const xml::Node* node) {
+            return SamePath(FullPath(group.parent_path(), node->Attribute(L"Include")), path.lexically_normal());
+        });
+        return it != nodes.end() ? *it : nullptr;
+    };
+    const auto dependenciesOf = [&](const xml::Node& node) {
+        std::vector<const xml::Node*> result;
+        for (const std::wstring& path : Split(node.ChildText(L"Dependencies"))) {
+            if (const xml::Node* other = find(FullPath(group.parent_path(), path))) {
+                result.push_back(other);
+            }
+        }
+        return result;
+    };
+    const xml::Node* self = find(project);
+    if (!self) {
+        return std::string(text);
+    }
+    std::vector<std::wstring> paths = Split(self->ChildText(L"Dependencies"));
+    const std::vector<const xml::Node*> present = dependenciesOf(*self);
+    const size_t before = paths.size();
+    for (const fs::path& path : others) {
+        const xml::Node* other = find(path);
+        if (!other || std::ranges::find(present, other) != present.end()) {
+            continue;
+        }
+        std::vector<const xml::Node*> needed{other}; // with all that these need
+        for (size_t i = 0; i < needed.size(); ++i) {
+            if (needed[i] == self) {
+                throw xml::Error(path.filename().wstring() + L" depends on " + project.filename().wstring() +
+                                 L" already, so it cannot be built before it.");
+            }
+            for (const xml::Node* next : dependenciesOf(*needed[i])) {
+                if (std::ranges::find(needed, next) == needed.end()) {
+                    needed.push_back(next);
+                }
+            }
+        }
+        paths.emplace_back(other->Attribute(L"Include"));
+    }
+    if (paths.size() == before) {
+        return std::string(text);
+    }
+    const xml::Node* list = self->Child(L"Dependencies");
+    return ApplyChecked(text, {list ? xml::SetText(text, *list, Join(paths))
+                                    : xml::Append(text, *self, {L"Dependencies", {}, Join(paths)})});
+}
+
 std::string OrderProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& order)
 {
     const fs::path directory = group.parent_path();

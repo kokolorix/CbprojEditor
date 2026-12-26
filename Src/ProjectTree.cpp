@@ -161,6 +161,7 @@ void ProjectTree::AddFolders(Node& node, const std::vector<VirtualFolder>& folde
 ProjectTree::Node ProjectTree::MakeContained(const Project& project)
 {
     Node contains = MakeNode(L"Contains", Icon::Folder, {}, nullptr);
+    contains.contains = true;
     AddFolders(contains, project.folders, project.files);
 
     Node directories;
@@ -729,6 +730,44 @@ const OptionSet* ProjectTree::SelectedOptionSet() const
 {
     const Node* node = Info(TreeView_GetSelection(tree_));
     return node ? node->optionSet : nullptr;
+}
+
+ProjectTree::Kind ProjectTree::SelectedKind() const
+{
+    const HTREEITEM selected = TreeView_GetSelection(tree_);
+    const Node* node = Info(selected);
+    if (!node) {
+        return Kind::None;
+    }
+    if (node->project || node->contains || node->references || node->folder) {
+        return node->project    ? Kind::Project
+               : node->contains ? Kind::Contains
+               : node->folder   ? Kind::Folder
+                                : Kind::Requires;
+    }
+    if (!node->directory.empty()) {
+        return Kind::Directory;
+    }
+    if (node->source) {
+        return Info(TreeView_GetParent(tree_, selected))->references ? Kind::Reference : Kind::File;
+    }
+    return SelectedProject() ? Kind::Settings : Kind::Group;
+}
+
+std::optional<ProjectTree::DropPlace> ProjectTree::DropPlaceAt(POINT point) const
+{
+    TVHITTESTINFO hit{point};
+    std::optional<DropPlace> place;
+    for (HTREEITEM item = TreeView_HitTest(tree_, &hit); item; item = TreeView_GetParent(tree_, item)) {
+        const Node& node = *Info(item);
+        if (!place && (node.folder || node.contains)) {
+            place = DropPlace{item, node.folder ? node.folder->id : std::wstring()};
+        }
+        if (node.project) {
+            return node.project == SelectedProject() ? place : std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 const VirtualFolder* ProjectTree::SelectedFolder() const

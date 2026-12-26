@@ -206,6 +206,7 @@
 #define IDM_COPY_NAME         41106
 #define IDM_COPY_RELATIVE     41107
 #define IDM_COPY_FULL         41108
+#define IDM_REFERENCE_ADD     41109
 #define IDM_PROJECT_OPTIONS   41201
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072

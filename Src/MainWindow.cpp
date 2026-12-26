@@ -25,6 +25,7 @@
 #include "ProjectEdit.h"
 #include "ProjectOptions.h"
 #include "PropertyDialog.h"
+#include "References.h"
 #include "TextFile.h"
 #include "Theme.h"
 #include "ToolsDialog.h"
@@ -78,6 +79,9 @@ constexpr UINT_PTR kTreeTimer  = 3;
 constexpr UINT kTreeDelay      = 700; // ms after the last key, until the tree follows the text
 constexpr UINT_PTR kPlaceTimer = 4;
 constexpr UINT kPlaceDelay     = 800; // ms that the user has to stay at a place, so that it counts as visited
+constexpr UINT_PTR kDropTimer  = 5; // while a file of the tree is dragged
+constexpr UINT kDropInterval   = 100;  // ms; the tree scrolls by one line each time
+constexpr ULONGLONG kDropExpandDelay = 700; // ms that the mouse has to stay on a closed node, which then opens
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
 
 /// For the commands from IDM_HISTORY_LENGTH_FIRST on.
@@ -191,8 +195,8 @@ constexpr int kRecentPosition  = 2;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
 constexpr int kToolsMenu       = 4;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
-constexpr int kMovePosition    = 3;
-constexpr int kCopyPathPosition = 13;
+constexpr int kMovePosition    = 4;
+constexpr int kCopyPathPosition = 14;
 constexpr UINT kRecentLength   = 80;  // characters; longer paths lose their middle
 
 // Not LR_SHARED: its cache ignores the size, so the small icon could come back as the large one.
@@ -414,6 +418,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             ShowProgress();
             return 0;
         }
+        if (wParam == kDropTimer) {
+            ScrollTree();
+            return 0;
+        }
         if (wParam == kPlaceTimer) {
             RecordPlace();
             return 0;
@@ -471,6 +479,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             tree_.OnItemExpanding(*reinterpret_cast<NMTREEVIEWW*>(lParam));
             return FALSE; // allows it
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_BEGINDRAGW) {
+            StartDrop(*reinterpret_cast<const NMTREEVIEWW*>(lParam));
+            return 0;
+        }
         if (header->hwndFrom == tree_.Handle() && header->code == NM_CUSTOMDRAW) {
             return tree_.OnCustomDraw(*reinterpret_cast<const NMTVCUSTOMDRAW*>(lParam));
         }
@@ -479,6 +491,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 OnCommand(IDM_PROJECT_REMOVE);
             } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_F2) {
                 OnCommand(IDM_FOLDER_RENAME);
+            } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_ESCAPE && dropping_) {
+                ReleaseCapture();
             }
             return 0;
         }
@@ -585,15 +599,28 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         StartDragging({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         return 0;
     case WM_MOUSEMOVE:
+        if (dropping_) {
+            DragFile({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        }
         Drag({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         return 0;
     case WM_LBUTTONUP:
+        if (dropping_) {
+            const auto place = DropPlaceAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            ReleaseCapture();
+            if (place) {
+                MoveToFolder(place->folder);
+            }
+            return 0;
+        }
         if (dragging_ != Splitter::None) {
             ReleaseCapture();
         }
         return 0;
     case WM_CAPTURECHANGED:
         dragging_ = Splitter::None;
+        FinishDrop();
         return 0;
     case WM_QUERYENDSESSION:
         FinishEditing();
@@ -1154,6 +1181,9 @@ void MainWindow::OnCommand(int id)
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
         break;
+    case IDM_REFERENCE_ADD:
+        AddReference();
+        break;
     case IDM_NEW_FORM:
         AddNew(unit::Kind::Form);
         break;
@@ -1408,18 +1438,80 @@ void MainWindow::ShowTreeMenu(POINT point)
         AppendMenuW(menu, MF_POPUP | (state & 0xFF), reinterpret_cast<UINT_PTR>(below), text);
         return below;
     };
-    AppendCommands(menu, {IDM_PROJECT_ADD_FILES});
-    AppendCommands(appendMenu(kNewPosition), {IDM_NEW_FORM, IDM_NEW_FRAME, IDM_NEW_DATA_MODULE, 0, IDM_NEW_UNIT, 0,
-                                              IDM_NEW_OTHER, 0, IDM_NEW_FOLDER});
-    AppendCommands(menu, {IDM_PROJECT_CLONE});
-    FillMoveMenu(appendMenu(kMovePosition));
-    AppendCommands(menu, {IDM_FOLDER_RENAME, IDM_FILE_ADD, IDM_PROJECT_REMOVE, 0, IDM_PROJECT_ACTIVATE,
-                          IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_BUILD_ORDER, 0, IDM_SHOW_IN_EXPLORER});
-    AppendCommands(appendMenu(kCopyPathPosition), {IDM_COPY_NAME, IDM_COPY_RELATIVE, IDM_COPY_FULL});
-    AppendCommands(menu, {0, IDM_PROPERTY_ADD, IDM_PROJECT_OPTIONS, 0, IDM_GENERATE_PROJECT, 0});
-    const HMENU toolsMenu = CreatePopupMenu();
-    FillToolsMenu(toolsMenu);
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), L"&Tools");
+    const auto appendPossible = [&](std::initializer_list<int> ids) { // leaves out what is not possible here
+        for (const int id : ids) {
+            if (!(GetMenuState(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND) & (MF_GRAYED | MF_DISABLED))) {
+                AppendCommands(menu, {id});
+            }
+        }
+    };
+    const auto appendSeparator = [&menu] { // none at the top, nor two in a row
+        const int count = GetMenuItemCount(menu);
+        if (count > 0 && !(GetMenuState(menu, static_cast<UINT>(count - 1), MF_BYPOSITION) & MF_SEPARATOR)) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+    };
+    const auto appendFile = [&](bool tools) { // for a node that is a file
+        if (!SelectedPath().empty()) {
+            appendSeparator();
+            AppendCommands(menu, {IDM_SHOW_IN_EXPLORER});
+            AppendCommands(appendMenu(kCopyPathPosition), {IDM_COPY_NAME, IDM_COPY_RELATIVE, IDM_COPY_FULL});
+        }
+        if (tools) {
+            appendSeparator();
+            const HMENU toolsMenu = CreatePopupMenu();
+            FillToolsMenu(toolsMenu);
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), L"&Tools");
+        }
+    };
+    // Each node has only the commands for itself; the menu bar has all of them.
+    switch (tree_.SelectedKind()) {
+    case ProjectTree::Kind::Group:
+        AppendCommands(menu, {IDM_FILE_ADD});
+        appendSeparator();
+        appendPossible({IDM_BUILD_ORDER, IDM_GENERATE_SOLUTION});
+        appendFile(true);
+        break;
+    case ProjectTree::Kind::Project:
+        appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
+        appendSeparator();
+        appendPossible({IDM_PROJECT_OPTIONS, IDM_GENERATE_PROJECT});
+        appendFile(true);
+        break;
+    case ProjectTree::Kind::Settings:
+        appendPossible({IDM_PROPERTY_ADD, IDM_PROJECT_OPTIONS});
+        appendFile(false);
+        break;
+    case ProjectTree::Kind::Contains:
+    case ProjectTree::Kind::Folder:
+        AppendCommands(menu, {IDM_PROJECT_ADD_FILES});
+        AppendCommands(appendMenu(kNewPosition), {IDM_NEW_FORM, IDM_NEW_FRAME, IDM_NEW_DATA_MODULE, 0, IDM_NEW_UNIT, 0,
+                                                  IDM_NEW_OTHER, 0, IDM_NEW_FOLDER});
+        appendSeparator();
+        appendPossible({IDM_FOLDER_RENAME, IDM_PROJECT_REMOVE});
+        break;
+    case ProjectTree::Kind::File:
+        appendPossible({IDM_PROJECT_CLONE});
+        if (CanMoveSelected()) {
+            FillMoveMenu(appendMenu(kMovePosition));
+        }
+        appendPossible({IDM_PROJECT_REMOVE});
+        appendFile(true);
+        break;
+    case ProjectTree::Kind::Requires:
+        AppendCommands(menu, {IDM_REFERENCE_ADD});
+        break;
+    case ProjectTree::Kind::Reference:
+        appendPossible({IDM_PROJECT_REMOVE});
+        appendFile(false);
+        break;
+    default: // a directory, whose files are added with "Contains"
+        break;
+    }
+    if (const int count = GetMenuItemCount(menu);
+        count > 0 && GetMenuState(menu, static_cast<UINT>(count - 1), MF_BYPOSITION) & MF_SEPARATOR) {
+        DeleteMenu(menu, static_cast<UINT>(count - 1), MF_BYPOSITION);
+    }
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
 }
@@ -3011,6 +3103,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
+                                      {IDM_REFERENCE_ADD, CanAddReference()},
                                       {IDM_NEW_FORM, writable},
                                       {IDM_NEW_FRAME, writable},
                                       {IDM_NEW_DATA_MODULE, writable},
@@ -3187,8 +3280,8 @@ void MainWindow::AddFiles()
     const std::wstring title = L"Add Files to " + path.filename().wstring();
     const std::vector<std::filesystem::path> files =
         AskForFiles(hwnd_, title.c_str(),
-                    {{L"Source files (*.cpp;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib;*.bpi)",
-                      L"*.cpp;*.cc;*.cxx;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib;*.obj;*.asm;*.bpi"},
+                    {{L"Source files (*.cpp;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib)",
+                      L"*.cpp;*.cc;*.cxx;*.c;*.pas;*.h;*.hpp;*.rc;*.res;*.dfm;*.fmx;*.lib;*.obj;*.asm"},
                      {L"All files (*.*)", L"*.*"}},
                     path.parent_path());
     // The content may be another one after the dialog.
@@ -3196,12 +3289,11 @@ void MainWindow::AddFiles()
     if (files.empty() || !project || !SamePath(project->path, path)) {
         return;
     }
-    const bool package = project->package;
     const bool changed = Edit(path, project->hash, [&](const std::string& text) {
-        if (!package && std::ranges::any_of(files, [](const std::filesystem::path& file) {
+        if (std::ranges::any_of(files, [](const std::filesystem::path& file) {
                 return EqualNoCase(file.extension().native(), L".bpi");
             })) {
-            throw xml::Error(L"Only a package lists .bpi files. An application has them in LinkPackageImports.");
+            throw xml::Error(L"A .bpi file belongs to what the project requires. Use Add Reference for it.");
         }
         return ProjectEdit::AddFiles(text, path, files, folder);
     }, [&, main = MainSource(*project)] {
@@ -3234,6 +3326,84 @@ void MainWindow::AddFiles()
         SetStatus(L"Added to " + path.filename().wstring() + L": " + files.front().filename().wstring() +
                   (files.size() > 1 ? std::format(L" and {} more", files.size() - 1) : L""));
     }
+}
+
+/// A static library links nothing.
+bool MainWindow::CanAddReference() const
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    return project && project->error.empty() && !std::filesystem::path(project->name).extension().native().starts_with(L".lib");
+}
+
+/// Adds packages to what the project requires, from their .bpi files or their projects.
+void MainWindow::AddReference()
+{
+    if (!CanAddReference()) {
+        return;
+    }
+    const std::filesystem::path path = tree_.SelectedProject()->path;
+    const std::wstring title = L"Add Reference to " + path.filename().wstring();
+    const std::vector<std::filesystem::path> files =
+        AskForFiles(hwnd_, title.c_str(),
+                    {{L"Packages and their projects (*.bpi;*.cbproj)", L"*.bpi;*.cbproj"},
+                     {L"Packages (*.bpi)", L"*.bpi"},
+                     {L"C++Builder projects (*.cbproj)", L"*.cbproj"}},
+                    path.parent_path());
+    const Project* project = tree_.SelectedProject(); // the content may be another one after the dialog
+    if (files.empty() || !project || !SamePath(project->path, path)) {
+        return;
+    }
+    const auto unsaved = [this](const std::filesystem::path& file) { return edited_.Text(file); };
+    const std::filesystem::path group =
+        tree_.Content().kind == ProjectGroup::Kind::File ? tree_.Content().path : std::filesystem::path();
+    std::vector<references::Reference> added;
+    bool grouped = false;
+    bool present = false;
+    const bool changed = Edit(path, project->hash, [&](const std::string& text) {
+        for (const std::filesystem::path& file : files) {
+            std::string content;
+            if (EqualNoCase(file.extension().native(), L".cbproj") && !ReadSource(file, content)) {
+                throw xml::Error(file.wstring() + L" does not exist.");
+            }
+            added.push_back(references::Resolve(file, content, *project, unsaved));
+        }
+        std::string result = references::Add(text, *project, added, unsaved);
+        present = result == text;
+        return result;
+    }, [&] {
+        std::vector<EditedFiles::Edit> edits;
+        std::vector<std::filesystem::path> needed;
+        for (const references::Reference& reference : added) {
+            if (!reference.project.empty()) {
+                needed.push_back(reference.project);
+            }
+        }
+        if (!group.empty() && !needed.empty()) { // so that they are built first
+            std::string before = edited_.Open(group, tree_.Content().hash);
+            std::string after  = ProjectEdit::AddDependencies(before, group, path, needed);
+            if (after != before) {
+                grouped = true;
+                edits.push_back({group, std::move(before), std::move(after)});
+            }
+        }
+        return edits;
+    });
+    if (!changed) {
+        if (present) {
+            SetStatus(path.filename().wstring() + L" requires that already");
+        }
+        return;
+    }
+    if (grouped) {
+        ShowEdited(group);
+    }
+    ShowEdited(path);
+    std::wstring names;
+    for (const references::Reference& reference : added) {
+        names += (names.empty() ? L"" : L", ") + reference.name;
+    }
+    SetStatus(path.filename().wstring() + L" requires " + names + L" now" +
+              (grouped ? L", and the group builds it before" : L""));
 }
 
 /// Creates a unit or a single file and adds it to the project, in the virtual folder that is selected.
@@ -3591,6 +3761,81 @@ void MainWindow::MoveToFolder(const std::wstring& id)
     }
 }
 
+// --- Dragging a file of the tree into a virtual folder ---
+
+void MainWindow::StartDrop(const NMTREEVIEWW& drag)
+{
+    TreeView_SelectItem(tree_.Handle(), drag.itemNew.hItem);
+    FinishEditing(); // may build the tree again
+    if (CanMoveSelected()) {
+        dropping_ = true;
+        SetFocus(tree_.Handle()); // for Escape
+        SetCapture(hwnd_);
+        SetTimer(hwnd_, kDropTimer, kDropInterval, nullptr);
+    }
+}
+
+/// The folder at a point of the window, unless the selected file is in it already.
+std::optional<ProjectTree::DropPlace> MainWindow::DropPlaceAt(POINT point) const
+{
+    MapWindowPoints(hwnd_, tree_.Handle(), &point, 1);
+    RECT client{};
+    GetClientRect(tree_.Handle(), &client);
+    if (!PtInRect(&client, point) || !CanMoveSelected()) {
+        return std::nullopt;
+    }
+    auto place = tree_.DropPlaceAt(point);
+    return place && !EqualNoCase(place->folder, tree_.SelectedSource()->folder) ? place : std::nullopt;
+}
+
+void MainWindow::DragFile(POINT point)
+{
+    const auto place = DropPlaceAt(point);
+    TreeView_SelectDropTarget(tree_.Handle(), place ? place->item : nullptr);
+    SetCursor(LoadCursorW(nullptr, place ? IDC_ARROW : IDC_NO));
+}
+
+/// Near the edges the tree scrolls, and a closed node opens after a while.
+void MainWindow::ScrollTree()
+{
+    const HWND tree = tree_.Handle();
+    POINT point{};
+    GetCursorPos(&point);
+    ScreenToClient(tree, &point);
+    RECT client{};
+    GetClientRect(tree, &client);
+    const int edge = TreeView_GetItemHeight(tree);
+    if (point.x >= 0 && point.x < client.right) {
+        if (point.y < edge) {
+            SendMessageW(tree, WM_VSCROLL, SB_LINEUP, 0);
+        } else if (point.y >= client.bottom - edge) {
+            SendMessageW(tree, WM_VSCROLL, SB_LINEDOWN, 0);
+        }
+    }
+    TVHITTESTINFO hit{point};
+    const HTREEITEM item = TreeView_HitTest(tree, &hit);
+    if (item != dropHover_) {
+        dropHover_ = item;
+        dropHoverStart_ = GetTickCount64();
+    } else if (item && GetTickCount64() - dropHoverStart_ >= kDropExpandDelay &&
+               !(TreeView_GetItemState(tree, item, TVIS_EXPANDED) & TVIS_EXPANDED)) {
+        TreeView_Expand(tree, item, TVE_EXPAND);
+        dropHoverStart_ = GetTickCount64();
+    }
+    MapWindowPoints(tree, hwnd_, &point, 1);
+    DragFile(point); // another node may be there now
+}
+
+/// After the mouse is released or belongs to another window.
+void MainWindow::FinishDrop()
+{
+    if (std::exchange(dropping_, false)) {
+        KillTimer(hwnd_, kDropTimer);
+        TreeView_SelectDropTarget(tree_.Handle(), nullptr);
+        dropHover_ = nullptr;
+    }
+}
+
 /// Empty if the project has none that can be read.
 std::filesystem::path MainWindow::MainSource(const Project& project) const
 {
@@ -3754,6 +3999,9 @@ bool MainWindow::CanRemoveSelected() const
         return true;
     }
     if (const SourceFile* source = tree_.SelectedSource()) {
+        if (tree_.SelectedKind() == ProjectTree::Kind::Reference && !tree_.SelectedProject()->package) {
+            return true; // it is in the options for the linker
+        }
         return !source->items.empty() && !source->mainSource;
     }
     return tree_.ProjectNodeSelected() && tree_.Content().kind != ProjectGroup::Kind::Single;
@@ -3778,6 +4026,18 @@ void MainWindow::RemoveSelected()
         return;
     }
     if (const SourceFile* source = tree_.SelectedSource()) {
+        if (tree_.SelectedKind() == ProjectTree::Kind::Reference && source->items.empty()) {
+            const std::wstring name = source->name;
+            const Project& project = *tree_.SelectedProject();
+            if (Edit(path, project.hash, [&](const std::string& text) {
+                    return references::Remove(text, project, std::filesystem::path(name).stem().wstring(),
+                                              [this](const std::filesystem::path& file) { return edited_.Text(file); });
+                })) {
+                ShowEdited(path);
+                SetStatus(path.filename().wstring() + L" no longer requires " + name + L" (Ctrl+Z undoes it)");
+            }
+            return;
+        }
         const std::vector<size_t> items = ItemsOf(*source);
         const std::wstring name = source->name;
         const std::filesystem::path file = source->path;

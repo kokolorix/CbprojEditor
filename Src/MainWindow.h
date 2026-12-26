@@ -104,6 +104,11 @@ private:
     void OnCommand(int id);
     std::vector<std::filesystem::path> AskForProjects(const wchar_t* title);
     void ShowTreeMenu(POINT point);
+    void StartDrop(const NMTREEVIEWW& drag);
+    std::optional<ProjectTree::DropPlace> DropPlaceAt(POINT point) const;
+    void DragFile(POINT point);
+    void ScrollTree();
+    void FinishDrop();
     void AppendCommands(HMENU menu, std::initializer_list<int> ids) const;
     void Load(LoadRequest request);
     void ShowPropertyMenu(POINT point);
@@ -176,6 +181,8 @@ private:
     void UpdateSummary();
     void UpdateEditCommands();
     void AddFiles();
+    bool CanAddReference() const;
+    void AddReference();
     void AddNew(std::optional<unit::Kind> kind);
     void AddFolder();
     void RenameFolder();
@@ -245,6 +252,9 @@ private:
     enum class Splitter { None, Tree, Properties };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
+    bool dropping_ = false;         ///< The selected file is dragged to a virtual folder.
+    HTREEITEM dropHover_ = nullptr; ///< The node under the mouse meanwhile, and since when.
+    ULONGLONG dropHoverStart_ = 0;
 
     EditedFiles edited_;
     std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.

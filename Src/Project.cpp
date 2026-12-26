@@ -362,40 +362,48 @@ std::vector<SourceFile> LinkedLibraries(const fs::path& directory, const std::ve
         ValueOf(Evaluate(general, settings, items, activeConfiguration, activePlatform), L"UsePackages"), L"true");
 
     std::vector<SourceFile> files;
-    for (const std::wstring& platform : platforms) {
-        for (const std::wstring& configuration : configurations) {
-            const Values values = Evaluate(general, settings, items, configuration, platform);
-            std::vector<std::wstring> names;
-            const auto add = [&](const wchar_t* property, const wchar_t* extension) {
-                for (const std::wstring& entry : SplitList(ValueOf(values, property))) {
-                    const std::wstring name = fs::path(entry).replace_extension(extension).wstring();
-                    if (ContainsNoCase(names, name)) {
-                        continue;
-                    }
-                    names.push_back(name);
-                    SourceFile file = MakeFile(directory, name);
-                    file.sections.push_back({L"Reference", {{L"Property", property},
-                                                            {L"Set for", configuration + L", " +
-                                                                             PlatformDisplayName(platform)}}});
-                    files.push_back(std::move(file));
-                }
-            };
-            if (packages) {
-                add(L"LinkPackageImports", L".bpi");
-                if (!names.empty()) {
-                    // What Win32 links statically is a package on the other platforms.
-                    add(L"LinkPackageStatics", EqualNoCase(platform, activePlatform) ? L".lib" : L".bpi");
-                }
-            } else {
-                add(L"LinkPackageStatics", L".lib");
-                if (names.empty()) {
-                    add(L"LinkPackageImports", L".lib");
-                }
+    std::vector<std::wstring> names;
+    const auto add = [&](const Values& values, const std::wstring& configuration, const std::wstring& platform,
+                         const wchar_t* property, const wchar_t* extension) {
+        for (const std::wstring& entry : SplitList(ValueOf(values, property))) {
+            const std::wstring name = fs::path(entry).replace_extension(extension).wstring();
+            if (ContainsNoCase(names, name)) {
+                continue;
             }
-            if (!files.empty()) {
-                return files;
+            names.push_back(name);
+            SourceFile file = MakeFile(directory, name);
+            file.sections.push_back({L"Reference", {{L"Property", property},
+                                                    {L"Set for", configuration + L", " + PlatformDisplayName(platform)}}});
+            files.push_back(std::move(file));
+        }
+    };
+    const auto addFirst = [&] { // of the first configuration that has any
+        for (const std::wstring& platform : platforms) {
+            for (const std::wstring& configuration : configurations) {
+                const Values values = Evaluate(general, settings, items, configuration, platform);
+                if (packages) {
+                    add(values, configuration, platform, L"LinkPackageImports", L".bpi");
+                    if (!names.empty()) {
+                        // What Win32 links statically is a package on the other platforms.
+                        add(values, configuration, platform, L"LinkPackageStatics",
+                            EqualNoCase(platform, activePlatform) ? L".lib" : L".bpi");
+                    }
+                } else {
+                    add(values, configuration, platform, L"LinkPackageStatics", L".lib");
+                    if (names.empty()) {
+                        add(values, configuration, platform, L"LinkPackageImports", L".lib");
+                    }
+                }
+                if (!files.empty()) {
+                    return;
+                }
             }
         }
+    };
+    addFirst();
+    if (!packages) { // these are linked in any case
+        add(Evaluate(general, settings, items, activeConfiguration, activePlatform), activeConfiguration, activePlatform,
+            L"AllPackageLibs", L".lib");
     }
     return files;
 }

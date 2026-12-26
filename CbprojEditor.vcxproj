@@ -192,6 +192,7 @@
     <ClCompile Include="Src\ToolCommand.cpp" />
     <ClCompile Include="Src\OptionsDialog.cpp" />
     <ClCompile Include="Src\ProjectOptions.cpp" />
+    <ClCompile Include="Src\References.cpp" />
     <ClCompile Include="Src\ToolsDialog.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
@@ -274,6 +275,7 @@
     <ClInclude Include="Src\ToolCommand.h" />
     <ClInclude Include="Src\OptionsDialog.h" />
     <ClInclude Include="Src\ProjectOptions.h" />
+    <ClInclude Include="Src\References.h" />
     <ClInclude Include="Src\ToolsDialog.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\Theme.h" />
