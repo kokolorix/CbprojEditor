@@ -266,11 +266,20 @@ const Statement* Anchor(const Source& source)
     return initialize.size() == 1 && initialize.front()->alone ? initialize.front() : nullptr;
 }
 
+/// Whether nothing but Application->Initialize() depends on a condition, so that all the rest is behind its block.
+bool IsGuarded(const Source& source)
+{
+    const Statement& anchor = *Anchor(source);
+    const std::vector<const Statement*> run = source.Of(Kind::Run);
+    return anchor.conditional &&
+           std::ranges::none_of(run, [&anchor](const Statement* other) { return other->block == anchor.block; });
+}
+
 Value ReadValue(const std::string& text, const Source& source, Kind kind)
 {
     const std::vector<const Statement*> all = source.Of(kind);
     if (all.empty()) {
-        return {{}, Anchor(source)->conditional}; // there is no place for it
+        return {{}, IsGuarded(source)}; // there is no place for it
     }
     const Statement& statement = *all.front();
     if (const auto literal = FindLiteral(text, statement.valueBegin, statement.valueEnd)) {
@@ -361,7 +370,7 @@ struct Place {
     std::string indent;
 };
 
-/// What is behind a block in which nothing but Application->Initialize() depends on a condition.
+/// What is behind the block with a guarded Application->Initialize().
 std::optional<Place> BehindCondition(const std::string& text, const Source& source, const Statement& anchor)
 {
     int depth = 0;
@@ -384,11 +393,14 @@ std::optional<Place> BehindCondition(const std::string& text, const Source& sour
 
 /// In front of Application->Run(), as the code before it can prepare what the forms need, but not behind code that
 /// uses them.
-std::optional<Place> FirstPlace(const std::string& text, const Source& source)
+///
+/// @param names  Of the forms.
+std::optional<Place> FirstPlace(const std::string& text, const Source& source, const std::vector<std::string>& names)
 {
+    const bool guarded = IsGuarded(source);
     const Statement& anchor = *Anchor(source);
     Place first;
-    if (anchor.conditional) {
+    if (guarded) {
         const std::optional<Place> behind = BehindCondition(text, source, anchor);
         if (!behind) {
             return std::nullopt;
@@ -399,7 +411,7 @@ std::optional<Place> FirstPlace(const std::string& text, const Source& source)
         first = {before.end, IndentOf(text, before)};
     }
     const std::vector<const Statement*> all = source.Of(Kind::Run);
-    const size_t block = anchor.conditional ? anchor.blocks[anchor.blocks.size() - 2] : anchor.block;
+    const size_t block = guarded ? anchor.blocks[anchor.blocks.size() - 2] : anchor.block;
     if (all.size() != 1 || !all.front()->alone || all.front()->block != block || all.front()->begin < first.at ||
         !LineOf(text, source, *all.front()).only ||
         std::ranges::any_of(source.directives, [&](const Directive& directive) {
@@ -407,7 +419,6 @@ std::optional<Place> FirstPlace(const std::string& text, const Source& source)
         })) {
         return first;
     }
-    const std::vector<unit::UsedForm> forms = unit::UsedForms(text);
     const std::string_view code = std::string_view(source.code).substr(first.at, all.front()->begin - first.at);
     int depth = 0; // in braces and parentheses
     size_t statement = std::string_view::npos;
@@ -417,8 +428,8 @@ std::optional<Place> FirstPlace(const std::string& text, const Source& source)
             statement = first.at + token.at;
         }
         ended = false;
-        if (token.text == "RegisterFormFamily" ||
-            std::ranges::find(forms, token.text, &unit::UsedForm::name) != forms.end()) {
+        if (token.text == "RegisterFormFamily" || token.text == "MainForm" ||
+            std::ranges::find(names, token.text) != names.end()) {
             const size_t line = text.rfind('\n', statement) + 1;
             const bool only = text.find_first_not_of(" \t", line) == statement;
             return only ? Place{line, text.substr(line, statement - line)} : first;
@@ -439,7 +450,7 @@ std::wstring FormsProblem(const std::string& text, const Source& source)
     const Statement& anchor = *Anchor(source);
     const std::vector<const Statement*> all = source.Of(Kind::Create);
     if (all.empty()) {
-        return !FirstPlace(text, source) ? L"it calls Application->Initialize() only under a condition" : L"";
+        return !FirstPlace(text, source, {}) ? L"it calls Application->Initialize() only under a condition" : L"";
     }
     for (size_t i = 0; i < all.size(); ++i) {
         const Statement& statement = *all[i];
@@ -500,7 +511,7 @@ std::string WriteForms(const std::string& text, const std::vector<std::wstring>&
     if (!all.empty()) {
         end = LineOf(text, source, *all.back()).end;
     } else {
-        const Place place = FirstPlace(text, source).value(); // checked before
+        const Place place = FirstPlace(text, source, names).value(); // checked before
         end    = place.at;
         indent = place.indent;
     }
