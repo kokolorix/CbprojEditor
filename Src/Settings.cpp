@@ -4,13 +4,14 @@
 
 #include <algorithm>
 #include <cwchar>
-#include <iterator>
 #include <string>
 #include <utility>
 
 #include "FileView.h"
 #include "FormDesigner.h"
 #include "Project.h"
+#include "ToolFile.h"
+#include "Xml.h"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -85,18 +86,6 @@ void WriteRecent(const std::vector<std::filesystem::path>& files)
     }
     lines += L'\0';
     WritePrivateProfileSectionW(kRecent, lines.c_str(), Settings::File().c_str());
-}
-
-// By the values of Tool::Kind and Tool::Window.
-constexpr const wchar_t* kToolKinds[]{L"program", L"powershell", L"cmd"};
-constexpr const wchar_t* kToolWindows[]{L"normal", L"open", L"hidden"};
-
-/// The position of the name, or the first one if it is unknown.
-template <typename Value, size_t size>
-Value FromName(const wchar_t* const (&names)[size], const std::wstring& name)
-{
-    const auto found = std::ranges::find_if(names, [&name](const wchar_t* other) { return EqualNoCase(other, name); });
-    return static_cast<Value>(found == std::end(names) ? 0 : found - std::begin(names));
 }
 
 std::wstring ToolSection(size_t index)
@@ -315,8 +304,22 @@ void ClearRecent()
     WriteRecent({});
 }
 
+std::filesystem::path ToolsFile()
+{
+    return File().replace_extension(L".tools");
+}
+
 std::vector<Tool> LoadTools()
 {
+    std::error_code error;
+    if (std::filesystem::exists(ToolsFile(), error)) {
+        try {
+            return ReadToolFile(ToolsFile()).tools;
+        } catch (const xml::Error&) { // saving will tell
+            return {};
+        }
+    }
+    // Where they were before; each one had a command of one line.
     std::vector<Tool> tools;
     while (tools.size() < kMaxTools) {
         const std::wstring section = ToolSection(tools.size());
@@ -326,41 +329,45 @@ std::vector<Tool> LoadTools()
         if (tool.name.empty()) {
             break;
         }
-        tool.kind      = FromName<Tool::Kind>(kToolKinds, read(L"Kind"));
+        const std::wstring kind   = read(L"Kind");
+        const std::wstring window = read(L"Window");
+        tool.kind      = kind == L"powershell" ? Tool::Kind::PowerShell : kind == L"cmd" ? Tool::Kind::Cmd : Tool::Kind::Program;
+        tool.window    = window == L"open"     ? Tool::Window::KeepOpen
+                         : window == L"hidden" ? Tool::Window::Hidden
+                                               : Tool::Window::Normal;
         tool.command   = read(L"Command");
         tool.arguments = read(L"Arguments");
         tool.folder    = read(L"Folder");
-        tool.window    = FromName<Tool::Window>(kToolWindows, read(L"Window"));
         tool.saveFirst = ReadInt(section.c_str(), L"SaveFirst", tool.saveFirst, 0, 1) != 0;
         tools.push_back(std::move(tool));
     }
     return tools;
 }
 
-void SaveTools(const std::vector<Tool>& tools)
+std::wstring SaveTools(const std::vector<Tool>& tools)
+{
+    std::wstring error = ChangeToolFile(ToolsFile(), [&tools](ToolFile& content) { content.tools = tools; });
+    for (size_t i = 0; error.empty() && i < kMaxTools; ++i) {
+        const std::wstring section = ToolSection(i);
+        if (Read(section.c_str(), L"Name").empty()) {
+            break;
+        }
+        WritePrivateProfileStringW(section.c_str(), nullptr, nullptr, File().c_str());
+    }
+    return error;
+}
+
+SIZE LoadScriptSize()
+{
+    return {ReadInt(kWindow, L"ScriptWidth", 0, kMinWindowWidth, 100000),
+            ReadInt(kWindow, L"ScriptHeight", 0, kMinWindowHeight, 100000)};
+}
+
+void SaveScriptSize(SIZE size)
 {
     Prepare();
-    for (size_t i = 0; i < kMaxTools; ++i) {
-        const std::wstring section = ToolSection(i);
-        if (i >= tools.size()) { // left over from a longer list
-            if (Read(section.c_str(), L"Name").empty()) {
-                break;
-            }
-            WritePrivateProfileStringW(section.c_str(), nullptr, nullptr, File().c_str());
-            continue;
-        }
-        const Tool& tool = tools[i];
-        // Reading takes the outer quotation marks away, which would be those of a path otherwise.
-        for (const auto& [key, value] : {std::pair{L"Name", &tool.name},
-                                         {L"Command", &tool.command},
-                                         {L"Arguments", &tool.arguments},
-                                         {L"Folder", &tool.folder}}) {
-            Write(section.c_str(), key, L'"' + *value + L'"');
-        }
-        Write(section.c_str(), L"Kind", kToolKinds[static_cast<size_t>(tool.kind)]);
-        Write(section.c_str(), L"Window", kToolWindows[static_cast<size_t>(tool.window)]);
-        WriteInt(section.c_str(), L"SaveFirst", tool.saveFirst);
-    }
+    WriteInt(kWindow, L"ScriptWidth", size.cx);
+    WriteInt(kWindow, L"ScriptHeight", size.cy);
 }
 
 std::filesystem::path LoadBdsLib()

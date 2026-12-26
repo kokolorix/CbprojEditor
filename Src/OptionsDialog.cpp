@@ -23,8 +23,10 @@ using std::min;
 
 #include "BdsLib.h"
 #include "DialogText.h"
+#include "EventScript.h"
 #include "PairList.h"
 #include "ProjectEdit.h"
+#include "ScriptDialog.h"
 #include "TextFile.h"
 #include "Theme.h"
 #include "VclStyles.h"
@@ -46,7 +48,7 @@ struct PageControls {
     int first;
     int last;
 };
-constexpr PageControls kPages[]{{L"Build Events", IDC_OPTIONS_EVENT_LABEL, IDC_OPTIONS_WHEN},
+constexpr PageControls kPages[]{{L"Build Events", IDC_OPTIONS_EVENT_LABEL, IDC_OPTIONS_SCRIPT + 2},
                                 {L"Icons", IDC_OPTIONS_ICON_LABEL, IDC_OPTIONS_ICON_INFO + 2},
                                 {L"Version Info", IDC_OPTIONS_INCLUDE, IDC_OPTIONS_KEY_DELETE},
                                 {L"Manifest", IDC_OPTIONS_MANIFEST_LABEL, IDC_OPTIONS_ACCESS_TEXT},
@@ -219,6 +221,7 @@ struct Dialog {
     Editor editor;
     startcode::Start start; ///< In the main source.
     Editor::Level level;
+    const EventValues& values;
     std::vector<Field> fields = MakeFields();
     Page page     = Events;
     bool setting  = false; ///< The controls change without the user.
@@ -926,6 +929,15 @@ void ShowMainSource(HWND hwnd, Dialog& dialog)
 
 // --- Levels and pages ---
 
+void SetCommands(HWND hwnd, int index, const std::wstring& commands)
+{
+    std::wstring text;
+    for (const wchar_t c : commands) {
+        text += c == L'\n' ? L"\r\n" : std::wstring(1, c);
+    }
+    SetDlgItemTextW(hwnd, IDC_OPTIONS_COMMANDS + index, text.c_str());
+}
+
 /// Fills the controls with the values of the level.
 void ShowLevel(HWND hwnd, Dialog& dialog)
 {
@@ -939,11 +951,7 @@ void ShowLevel(HWND hwnd, Dialog& dialog)
         const wchar_t* event = options::kEvents[static_cast<size_t>(i)];
         const std::optional<std::wstring> own = editor.Own(dialog.level, event);
         const options::Commands commands = own ? options::SplitCommands(*own, event) : options::Commands{};
-        std::wstring text;
-        for (const wchar_t c : commands.text) {
-            text += c == L'\n' ? L"\r\n" : std::wstring(1, c);
-        }
-        SetDlgItemTextW(hwnd, IDC_OPTIONS_COMMANDS + i, text.c_str());
+        SetCommands(hwnd, i, commands.text);
         CheckDlgButton(hwnd, IDC_OPTIONS_MERGE + i, commands.inherited ? BST_CHECKED : BST_UNCHECKED);
         std::wstring inherited =
             options::SplitCommands(editor.Inherited(dialog.level, event), event).text; // without a rest of the macro
@@ -1168,6 +1176,32 @@ void ReadCommands(HWND hwnd, Dialog& dialog, int index)
     }
 }
 
+/// The commands of the level in a window of their own, where they can be tried out.
+void OpenScript(HWND hwnd, Dialog& dialog, int index)
+{
+    const auto& configurations = dialog.editor.Levels().configurations;
+    const auto it = std::ranges::find(configurations, dialog.level.configuration, &ProjectLevels::Configuration::key);
+    const bool base = it == configurations.end() || it->parent.empty(); // which cannot be built
+    const wchar_t* event = options::kEvents[static_cast<size_t>(index)];
+    std::wstring commands = TextOf(Item(hwnd, IDC_OPTIONS_COMMANDS + index));
+    std::erase(commands, L'\r');
+    const tools::Values values = dialog.values(base ? std::wstring() : it->name, dialog.level.platform);
+    const Script script{std::wstring(kEventTexts[index]) + L", tried out for " + values(L"Config").value_or(L"") + L", " +
+                            PlatformDisplayName(values(L"Platform").value_or(L"")),
+                        Language::Batch,
+                        commands,
+                        events::Macros(),
+                        values,
+                        [&values](const std::wstring& text) { return events::Resolve(text, values); },
+                        [&values, event](const std::wstring& text) { return events::Prepare(text, values, event); }};
+    if (const std::optional<std::wstring> text = EditScript(hwnd, script)) {
+        SetCommands(hwnd, index, *text);
+        ReadCommands(hwnd, dialog, index); // a field with several lines does not tell that it was set
+        ShowState(hwnd, dialog);
+    }
+    SetFocus(Item(hwnd, IDC_OPTIONS_COMMANDS + index));
+}
+
 void ReadNumbers(HWND hwnd, Dialog& dialog)
 {
     options::Version version{};
@@ -1303,6 +1337,10 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         }
         if (const auto it = std::ranges::find(kChecks, id, &CheckOption::label); it != std::end(kChecks)) {
             SendDlgItemMessageW(hwnd, it->id, BM_CLICK, 0, 0);
+            return;
+        }
+        if (id >= IDC_OPTIONS_SCRIPT && id < IDC_OPTIONS_SCRIPT + kEventCount) {
+            OpenScript(hwnd, dialog, id - IDC_OPTIONS_SCRIPT);
             return;
         }
         if (id >= IDC_OPTIONS_ICON_LOAD && id < IDC_OPTIONS_ICON_LOAD + 3) {
@@ -1518,9 +1556,9 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 std::optional<ProjectOptions> EditOptions(HWND owner, const std::filesystem::path& project,
                                           const std::filesystem::path& mainSource, ProjectOptions options,
-                                          const Editor::Level& level)
+                                          const Editor::Level& level, const EventValues& values)
 {
-    Dialog dialog{project, mainSource, std::move(options.editor), std::move(options.start), level};
+    Dialog dialog{project, mainSource, std::move(options.editor), std::move(options.start), level, values};
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_OPTIONS), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;

@@ -18,6 +18,8 @@
 ///     Width=1400
 ///     Height=900
 ///     Maximized=0
+///     ScriptWidth=700
+///     ScriptHeight=600
 ///     [View]
 ///     Theme=system
 ///     Properties=1
@@ -52,14 +54,6 @@
 ///     SearchRegex=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
-///     [Tool1]
-///     Name="Editor"
-///     Kind=program
-///     Command="notepad.exe"
-///     Arguments=""$(File)""
-///     Folder=""
-///     Window=normal
-///     SaveFirst=1
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
@@ -69,10 +63,9 @@
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
-/// of the explorer are there only if the user has chosen some. Each tool has a section, numbered from 1
-/// without a gap; Kind is program, powershell or cmd, and Window normal, open or hidden. Windows takes one
-/// pair of quotation marks from a value, so these are there twice if they belong to it. BDSLIB is only read, never written;
-/// without it the folder is looked up, see BdsLibFolder().
+/// of the explorer are there only if the user has chosen some. ScriptWidth and
+/// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
+/// one, CbprojEditor.tools, see ToolFile. BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
 /// with several instances. Missing or unusable values are replaced by the defaults.
@@ -139,9 +132,14 @@ void ClearRecent();
 
 constexpr size_t kMaxTools = 50;
 
-/// In the order of the menu.
+/// For all projects, in the order of the menu.
 std::vector<Tool> LoadTools();
-void SaveTools(const std::vector<Tool>& tools);
+/// Returns the reason if that fails, otherwise an empty string.
+std::wstring SaveTools(const std::vector<Tool>& tools);
+
+/// Of the dialog for a script, at 96 DPI; 0 if it had none yet.
+SIZE LoadScriptSize();
+void SaveScriptSize(SIZE size);
 
 /// The folder with the libraries of C++Builder, if it is set.
 std::filesystem::path LoadBdsLib();

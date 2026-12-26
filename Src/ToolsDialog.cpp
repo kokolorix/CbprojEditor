@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "DialogText.h"
+#include "ScriptDialog.h"
 #include "Settings.h"
 #include "Theme.h"
 #include "resource.h"
@@ -19,10 +20,9 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-constexpr size_t kMaxExample = 60; // characters of a value in the menu with the placeholders
-
 struct Dialog {
     std::vector<Tool> tools;
+    const std::filesystem::path& project; ///< Empty if there is none.
     const tools::Values& values;
     int shown = -1;       ///< The tool in the fields.
     bool setting = false; ///< The fields change without the user.
@@ -33,15 +33,29 @@ HWND ListOf(HWND hwnd)
     return GetDlgItem(hwnd, IDC_TOOLS_LIST);
 }
 
+/// With the line ends of an edit control.
+std::wstring FieldText(const std::wstring& text)
+{
+    std::wstring result;
+    for (const wchar_t c : text) {
+        result += c == L'\n' ? L"\r\n" : std::wstring(1, c);
+    }
+    return result;
+}
+
+std::wstring ListText(const Tool& tool)
+{
+    return tool.ofProject ? tool.name + L"  (project)" : tool.name;
+}
+
 const wchar_t* NoteOf(Tool::Kind kind)
 {
     switch (kind) {
     case Tool::Kind::PowerShell:
-        return L"A script with its path, or commands for Windows PowerShell. The button $ inserts a value, such as "
+        return L"A script: its path, or its text with one line or more. The button $ inserts a value, such as "
                L"$(File). It is one argument, also with spaces, and works within \"...\", but not within '...'.";
     case Tool::Kind::Cmd:
-        return L"A batch file with its path, or commands for cmd.exe, such as with | and >. The button $ inserts a "
-               L"value, such as $(File). It gets quotation marks if it needs them.";
+        return L"A batch file: its path, or its text with one line or more. The button $ inserts a value, such as $(File). It gets quotation marks if it needs them.";
     default:
         return L"A program or a document. The button $ inserts a value, such as $(File). It gets quotation marks if it "
                L"needs them. Properties of the project work as well, such as $(FinalOutputDir).";
@@ -52,8 +66,11 @@ void EnableControls(HWND hwnd, const Dialog& dialog)
 {
     const bool any = dialog.shown >= 0;
     const int count = static_cast<int>(dialog.tools.size());
-    for (int id = IDC_TOOLS_NAME; id <= IDC_TOOLS_INSERT_FOLDER; ++id) {
+    for (int id = IDC_TOOLS_NAME; id <= IDC_TOOLS_OWNER; ++id) {
         EnableWindow(GetDlgItem(hwnd, id), any);
+    }
+    if (!any || dialog.tools[static_cast<size_t>(dialog.shown)].kind == Tool::Kind::Program) {
+        EnableWindow(GetDlgItem(hwnd, IDC_TOOLS_SCRIPT), FALSE);
     }
     for (const auto& [id, possible] : {std::pair{IDC_TOOLS_ADD, count < static_cast<int>(Settings::kMaxTools)},
                                        {IDC_TOOLS_REMOVE, any},
@@ -97,9 +114,10 @@ void ShowTool(HWND hwnd, Dialog& dialog)
     dialog.setting = true;
     SetDlgItemTextW(hwnd, IDC_TOOLS_NAME, tool.name.c_str());
     ComboBox_SetCurSel(GetDlgItem(hwnd, IDC_TOOLS_KIND), static_cast<int>(tool.kind));
-    SetDlgItemTextW(hwnd, IDC_TOOLS_COMMAND, tool.command.c_str());
+    SetDlgItemTextW(hwnd, IDC_TOOLS_COMMAND, FieldText(tool.command).c_str());
     SetDlgItemTextW(hwnd, IDC_TOOLS_ARGUMENTS, tool.arguments.c_str());
     SetDlgItemTextW(hwnd, IDC_TOOLS_FOLDER, tool.folder.c_str());
+    ComboBox_SetCurSel(GetDlgItem(hwnd, IDC_TOOLS_OWNER), tool.ofProject ? 1 : 0);
     FillWindows(hwnd, tool);
     CheckDlgButton(hwnd, IDC_TOOLS_SAVE, tool.saveFirst ? BST_CHECKED : BST_UNCHECKED);
     SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, NoteOf(tool.kind));
@@ -114,7 +132,7 @@ void FillList(HWND hwnd, Dialog& dialog, int selected)
     SetWindowRedraw(list, FALSE);
     ListBox_ResetContent(list);
     for (const Tool& tool : dialog.tools) {
-        ListBox_AddString(list, tool.name.c_str());
+        ListBox_AddString(list, ListText(tool).c_str());
     }
     ListBox_SetCurSel(list, std::min(selected, static_cast<int>(dialog.tools.size()) - 1));
     SetWindowRedraw(list, TRUE);
@@ -130,9 +148,12 @@ void ReadFields(HWND hwnd, Dialog& dialog)
     }
     Tool& tool = dialog.tools[static_cast<size_t>(dialog.shown)];
     const std::wstring name = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_NAME));
-    const bool renamed      = name != tool.name;
+    const bool ofProject    = ComboBox_GetCurSel(GetDlgItem(hwnd, IDC_TOOLS_OWNER)) == 1;
+    const bool renamed      = name != tool.name || ofProject != tool.ofProject;
     tool.name      = name;
+    tool.ofProject = ofProject;
     tool.command   = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_COMMAND));
+    std::erase(tool.command, L'\r');
     tool.arguments = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_ARGUMENTS));
     tool.folder    = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_FOLDER));
     tool.saveFirst = IsDlgButtonChecked(hwnd, IDC_TOOLS_SAVE) == BST_CHECKED;
@@ -144,11 +165,12 @@ void ReadFields(HWND hwnd, Dialog& dialog)
         FillWindows(hwnd, tool);
         tool.window = static_cast<Tool::Window>(ComboBox_GetItemData(window, ComboBox_GetCurSel(window)));
         SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, NoteOf(kind));
+        EnableControls(hwnd, dialog);
     }
     if (renamed) {
         const HWND list = ListOf(hwnd);
         ListBox_DeleteString(list, dialog.shown);
-        ListBox_InsertString(list, dialog.shown, tool.name.c_str());
+        ListBox_InsertString(list, dialog.shown, ListText(tool).c_str());
         ListBox_SetCurSel(list, dialog.shown);
     }
 }
@@ -172,40 +194,42 @@ void InsertText(HWND hwnd, int field, const std::wstring& text)
     Edit_ReplaceSel(edit, text.c_str());
 }
 
-/// The placeholders with their present values, below the button.
-void ShowPlaceholders(HWND hwnd, const Dialog& dialog, int button, int field)
+void InsertPlaceholder(HWND hwnd, const Dialog& dialog, int button, int field)
 {
-    HMENU menu = CreatePopupMenu();
-    const std::vector<tools::Placeholder>& placeholders = tools::Placeholders();
-    for (size_t i = 0; i < placeholders.size(); ++i) {
-        const tools::Placeholder& placeholder = placeholders[i];
-        if (!placeholder.name) {
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            continue;
-        }
-        std::wstring value = dialog.values(placeholder.name).value_or(L"");
-        value.resize(std::min(value.size(), value.find_first_of(L"\r\n\t")));
-        if (value.size() > kMaxExample) { // the end says more, such as the name of a file
-            value = L"\u2026" + value.substr(value.size() - kMaxExample);
-        }
-        std::wstring text = std::wstring(L"$(") + placeholder.name + L")  " + placeholder.description;
-        if (!value.empty()) {
-            text += L'\t' + value;
-        }
-        for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) {
-            text.insert(at, 1, L'&'); // a single one would underline the next character
-        }
-        AppendMenuW(menu, MF_STRING, i + 1, text.c_str());
+    const std::wstring name = ChoosePlaceholder(hwnd, GetDlgItem(hwnd, button), tools::Placeholders(), dialog.values);
+    if (!name.empty()) {
+        InsertText(hwnd, field, name);
     }
-    RECT rect{};
-    GetWindowRect(GetDlgItem(hwnd, button), &rect);
-    TPMPARAMS around{sizeof(around), rect};
-    const int chosen = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_VERTICAL, rect.right, rect.bottom,
-                                        hwnd, &around);
-    DestroyMenu(menu);
-    if (chosen > 0) {
-        InsertText(hwnd, field, std::wstring(L"$(") + placeholders[static_cast<size_t>(chosen) - 1].name + L")");
+}
+
+/// The command in a window of its own, where it can be tried out.
+void OpenScript(HWND hwnd, Dialog& dialog)
+{
+    if (dialog.shown < 0) {
+        return;
     }
+    Tool tool = dialog.tools[static_cast<size_t>(dialog.shown)];
+    if (tool.kind == Tool::Kind::Program) {
+        return;
+    }
+    tool.window = Tool::Window::Hidden; // the dialog shows what it writes
+    const auto with = [&tool](const std::wstring& text) {
+        Tool changed = tool;
+        changed.command = text;
+        return changed;
+    };
+    const Script script{L"Script of " + (tool.name.empty() ? std::wstring(L"a tool") : tool.name),
+                        tool.kind == Tool::Kind::Cmd ? Language::Batch : Language::PowerShell,
+                        tool.command,
+                        tools::Placeholders(),
+                        dialog.values,
+                        [&](const std::wstring& text) { return tools::Resolve(with(text), dialog.values); },
+                        [&](const std::wstring& text) { return tools::Prepare(with(text), dialog.values); }};
+    if (const std::optional<std::wstring> text = EditScript(hwnd, script)) {
+        SetDlgItemTextW(hwnd, IDC_TOOLS_COMMAND, FieldText(*text).c_str());
+        ReadFields(hwnd, dialog); // a field with several lines does not tell that it was set
+    }
+    SetFocus(GetDlgItem(hwnd, IDC_TOOLS_COMMAND));
 }
 
 /// Asks for a file or a folder.
@@ -237,13 +261,16 @@ bool Check(HWND hwnd, Dialog& dialog)
 {
     for (size_t i = 0; i < dialog.tools.size(); ++i) {
         const Tool& tool = dialog.tools[i];
-        if (!tool.name.empty() && !tool.command.empty()) {
+        const bool lines = tool.kind == Tool::Kind::Program && tool.command.find(L'\n') != std::wstring::npos;
+        if (!tool.name.empty() && !tool.command.empty() && !lines) {
             continue;
         }
         const bool name = tool.name.empty();
         ListBox_SetCurSel(ListOf(hwnd), static_cast<int>(i));
         ShowTool(hwnd, dialog);
-        SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, name ? L"This tool needs a name." : L"This tool needs a command.");
+        SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, name    ? L"This tool needs a name."
+                                              : lines ? L"The command of a program has only one line."
+                                                      : L"This tool needs a command.");
         SetFocus(GetDlgItem(hwnd, name ? IDC_TOOLS_NAME : IDC_TOOLS_COMMAND));
         MessageBeep(MB_ICONWARNING);
         return false;
@@ -256,8 +283,12 @@ void OnInit(HWND hwnd, Dialog& dialog)
     for (const wchar_t* text : {L"Program", L"PowerShell", L"Cmd"}) { // by the values of Tool::Kind
         ComboBox_AddString(GetDlgItem(hwnd, IDC_TOOLS_KIND), text);
     }
+    ComboBox_AddString(GetDlgItem(hwnd, IDC_TOOLS_OWNER), L"All projects");
+    if (!dialog.project.empty()) {
+        ComboBox_AddString(GetDlgItem(hwnd, IDC_TOOLS_OWNER), (L"Only " + dialog.project.filename().wstring()).c_str());
+    }
     for (const int id : {IDC_TOOLS_COMMAND, IDC_TOOLS_ARGUMENTS, IDC_TOOLS_FOLDER}) {
-        Edit_LimitText(GetDlgItem(hwnd, id), 8000);
+        Edit_LimitText(GetDlgItem(hwnd, id), id == IDC_TOOLS_COMMAND ? 0 : 8000);
     }
     ListBox_SetItemHeight(ListOf(hwnd), 0, MulDiv(18, static_cast<int>(GetDpiForWindow(hwnd)), USER_DEFAULT_SCREEN_DPI));
     FillList(hwnd, dialog, 0);
@@ -299,6 +330,7 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         break;
     case IDC_TOOLS_KIND:
     case IDC_TOOLS_WINDOW:
+    case IDC_TOOLS_OWNER:
         if (code == CBN_SELCHANGE) {
             ReadFields(hwnd, dialog);
         }
@@ -311,6 +343,9 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
             SendDlgItemMessageW(hwnd, IDC_TOOLS_SAVE, BM_CLICK, 0, 0);
         }
         break;
+    case IDC_TOOLS_SCRIPT:
+        OpenScript(hwnd, dialog);
+        break;
     case IDC_TOOLS_BROWSE_COMMAND:
         Browse(hwnd, IDC_TOOLS_COMMAND, false);
         break;
@@ -318,13 +353,13 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         Browse(hwnd, IDC_TOOLS_FOLDER, true);
         break;
     case IDC_TOOLS_INSERT_COMMAND:
-        ShowPlaceholders(hwnd, dialog, id, IDC_TOOLS_COMMAND);
+        InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_COMMAND);
         break;
     case IDC_TOOLS_INSERT_ARGUMENTS:
-        ShowPlaceholders(hwnd, dialog, id, IDC_TOOLS_ARGUMENTS);
+        InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_ARGUMENTS);
         break;
     case IDC_TOOLS_INSERT_FOLDER:
-        ShowPlaceholders(hwnd, dialog, id, IDC_TOOLS_FOLDER);
+        InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_FOLDER);
         break;
     case IDOK:
         if (Check(hwnd, dialog)) {
@@ -369,9 +404,10 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 } // namespace
 
-std::optional<std::vector<Tool>> EditTools(HWND owner, const std::vector<Tool>& present, const tools::Values& values)
+std::optional<std::vector<Tool>> EditTools(HWND owner, const std::vector<Tool>& present,
+                                           const std::filesystem::path& project, const tools::Values& values)
 {
-    Dialog dialog{present, values};
+    Dialog dialog{present, project, values};
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_TOOLS), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;
