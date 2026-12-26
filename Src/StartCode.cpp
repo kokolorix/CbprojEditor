@@ -18,7 +18,7 @@ using cpp::Part;
 using cpp::Token;
 
 /// In the order in which C++Builder writes them.
-enum class Kind { Initialize, TaskBar, Style, Title, HelpFile, Create };
+enum class Kind { Initialize, TaskBar, Style, Title, HelpFile, Create, Run };
 
 struct Statement {
     Kind kind{};
@@ -122,6 +122,8 @@ Source Parse(const std::string& text)
         if (is(i, "Application") && is(i + 1, "->")) {
             if (is(i + 2, "Initialize") && is(i + 3, "(")) {
                 kind = Kind::Initialize;
+            } else if (is(i + 2, "Run") && is(i + 3, "(")) {
+                kind = Kind::Run;
             } else if (is(i + 2, "CreateForm") && is(i + 3, "(")) {
                 kind = Kind::Create;
             } else if (is(i + 2, "MainFormOnTaskBar") && is(i + 3, "=") && !is(i + 4, "=")) {
@@ -353,12 +355,91 @@ std::string WriteValue(const std::string& text, Kind kind, const std::wstring& v
 
 // --- Forms ---
 
+/// Where the first form gets created.
+struct Place {
+    size_t at = 0;
+    std::string indent;
+};
+
+/// What is behind a block in which nothing but Application->Initialize() depends on a condition.
+std::optional<Place> BehindCondition(const std::string& text, const Source& source, const Statement& anchor)
+{
+    int depth = 0;
+    for (const Token& token : cpp::Tokens(std::string_view(source.code).substr(anchor.end))) {
+        depth += token.text == "{" ? 1 : token.text == "}" ? -1 : 0;
+        if (depth < 0) {
+            Statement brace;
+            brace.begin = anchor.end + token.at;
+            brace.end   = brace.begin + 1;
+            const Line line = LineOf(text, source, brace);
+            const std::vector<Token> next = cpp::Tokens(std::string_view(source.code).substr(line.end));
+            if (!line.only || next.empty() || next.front().text == "else") {
+                return std::nullopt;
+            }
+            return Place{line.end, IndentOf(text, line)};
+        }
+    }
+    return std::nullopt;
+}
+
+/// In front of Application->Run(), as the code before it can prepare what the forms need, but not behind code that
+/// uses them.
+std::optional<Place> FirstPlace(const std::string& text, const Source& source)
+{
+    const Statement& anchor = *Anchor(source);
+    Place first;
+    if (anchor.conditional) {
+        const std::optional<Place> behind = BehindCondition(text, source, anchor);
+        if (!behind) {
+            return std::nullopt;
+        }
+        first = *behind;
+    } else {
+        const Line before = LineBefore(text, source, Kind::Create);
+        first = {before.end, IndentOf(text, before)};
+    }
+    const std::vector<const Statement*> all = source.Of(Kind::Run);
+    const size_t block = anchor.conditional ? anchor.blocks[anchor.blocks.size() - 2] : anchor.block;
+    if (all.size() != 1 || !all.front()->alone || all.front()->block != block || all.front()->begin < first.at ||
+        !LineOf(text, source, *all.front()).only ||
+        std::ranges::any_of(source.directives, [&](const Directive& directive) {
+            return directive.begin >= first.at && directive.begin < all.front()->begin;
+        })) {
+        return first;
+    }
+    const std::vector<unit::UsedForm> forms = unit::UsedForms(text);
+    const std::string_view code = std::string_view(source.code).substr(first.at, all.front()->begin - first.at);
+    int depth = 0; // in braces and parentheses
+    size_t statement = std::string_view::npos;
+    bool ended = true;
+    for (const Token& token : cpp::Tokens(code)) {
+        if (ended && token.text != "else" && token.text != "catch") {
+            statement = first.at + token.at;
+        }
+        ended = false;
+        if (token.text == "RegisterFormFamily" ||
+            std::ranges::find(forms, token.text, &unit::UsedForm::name) != forms.end()) {
+            const size_t line = text.rfind('\n', statement) + 1;
+            const bool only = text.find_first_not_of(" \t", line) == statement;
+            return only ? Place{line, text.substr(line, statement - line)} : first;
+        }
+        if (token.text == "{" || token.text == "(") {
+            ++depth;
+        } else if (token.text == "}" || token.text == ")") {
+            --depth;
+        }
+        ended = depth == 0 && (token.text == ";" || token.text == "}");
+    }
+    const Line run = LineOf(text, source, *all.front());
+    return Place{run.begin, IndentOf(text, run)};
+}
+
 std::wstring FormsProblem(const std::string& text, const Source& source)
 {
     const Statement& anchor = *Anchor(source);
     const std::vector<const Statement*> all = source.Of(Kind::Create);
     if (all.empty()) {
-        return anchor.conditional ? L"it calls Application->Initialize() only under a condition" : L"";
+        return !FirstPlace(text, source) ? L"it calls Application->Initialize() only under a condition" : L"";
     }
     for (size_t i = 0; i < all.size(); ++i) {
         const Statement& statement = *all[i];
@@ -401,7 +482,9 @@ std::string WriteForms(const std::string& text, const std::vector<std::wstring>&
     std::vector<Line> kept; // the places of those that stay, which are filled in the wanted order
     std::vector<std::pair<Line, std::string>> edits;
     std::string indent;
-    std::string prefix;
+    // A service has another Application, whose namespace is named everywhere.
+    const Statement& anchor = *Anchor(source);
+    std::string prefix = text.substr(anchor.begin, text.find("Application", anchor.begin) - anchor.begin);
     for (const Statement* statement : all) {
         const Line line = LineOf(text, source, *statement);
         lines[statement->name] = text.substr(line.begin, line.end - line.begin);
@@ -417,10 +500,9 @@ std::string WriteForms(const std::string& text, const std::vector<std::wstring>&
     if (!all.empty()) {
         end = LineOf(text, source, *all.back()).end;
     } else {
-        // Not before Application->Run(), as code in front of that can use the forms.
-        const Line before = LineBefore(text, source, Kind::Create);
-        end    = before.end;
-        indent = IndentOf(text, before);
+        const Place place = FirstPlace(text, source).value(); // checked before
+        end    = place.at;
+        indent = place.indent;
     }
     std::string added;
     for (size_t i = 0; i < names.size(); ++i) {

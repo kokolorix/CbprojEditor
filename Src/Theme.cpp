@@ -682,7 +682,8 @@ void ApplyToCheckBoxes(HWND list)
 {
     int width  = 0;
     int height = 0;
-    const HTHEME theme = dark_ ? OpenThemeData(list, L"DarkMode_Explorer::Button") : nullptr;
+    // The list has a dark style already, so that this is the dark one.
+    const HTHEME theme = dark_ ? OpenThemeData(list, L"Button") : nullptr;
     const HIMAGELIST present = ListView_GetImageList(list, LVSIL_STATE);
     if (!theme || !present || !ImageList_GetIconSize(present, &width, &height)) {
         if (theme) {
