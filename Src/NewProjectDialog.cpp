@@ -61,7 +61,7 @@ std::wstring Problem(const NewProject& project, const std::wstring& name, const 
     if (std::ranges::any_of(name, [](wchar_t c) { return c > L'~'; })) { // ld.lld does not find the object files
         return L"C++Builder cannot build a project for Win64x if its name has letters outside ASCII.";
     }
-    if (project.kind == newproject::Kind::Package && name.contains(L' ')) { // ilink32 takes them for two files
+    if (project.kind == newproject::Kind::Package && name.find(L' ') != std::wstring::npos) { // ilink32 takes them for two files
         return L"C++Builder cannot build a package for Win32 if its name has a space.";
     }
     if (!folder.is_absolute()) {
