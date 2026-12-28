@@ -1645,7 +1645,7 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Settings:
-        if (!ProjectsToActivate().empty()) {
+        if (!ProjectsToActivate().empty() || ProjectsWithoutSelectedLevel() > 0) {
             AppendMenuW(menu, MF_STRING, IDM_LEVEL_ACTIVATE, L"&Set as Active");
             appendSeparator();
         }
@@ -4093,10 +4093,29 @@ std::vector<const Project*> MainWindow::ProjectsToActivate() const
     return projects;
 }
 
+/// The number of projects that do not have the configuration or the platform that is selected for the group; 0 if it is
+/// that of a project.
+size_t MainWindow::ProjectsWithoutSelectedLevel() const
+{
+    const std::wstring* configuration = tree_.SelectedConfiguration();
+    const std::wstring* platform = tree_.SelectedPlatform();
+    if (view_.filesystem || tree_.SelectedProject() || (!configuration && !platform)) {
+        return 0;
+    }
+    return static_cast<size_t>(std::ranges::count_if(tree_.Content().projects, [&](const Project& project) {
+        return project.error.empty() && !(configuration ? FindName(ConfigurationNames(project), *configuration)
+                                                        : FindName(PlatformNames(project), *platform));
+    }));
+}
+
+/// For a group it is possible as long as not all projects use the same, even if there is none left to switch.
 void MainWindow::ActivateSelectedLevel()
 {
-    if (const std::vector<const Project*> projects = ProjectsToActivate(); !projects.empty()) {
+    const std::vector<const Project*> projects = ProjectsToActivate();
+    if (!projects.empty()) {
         Activate(projects, tree_.SelectedConfiguration(), tree_.SelectedPlatform());
+    } else if (const size_t without = ProjectsWithoutSelectedLevel(); without > 0) {
+        SetStatus(std::format(L"{} is active already in all projects that have it; missing in {}", tree_.SelectedText(), without));
     }
 }
 
@@ -4165,6 +4184,9 @@ void MainWindow::Activate(const std::vector<const Project*>& projects, const std
         if (status.empty() && whole) {
             status = std::format(L"Switched {} projects to {}", changes.size(),
                                  configuration ? *configuration : PlatformDisplayName(*platform));
+            if (const size_t without = ProjectsWithoutSelectedLevel(); without > 0) {
+                status += std::format(L"; missing in {}", without);
+            }
         } else if (status.empty()) {
             const Project& changed = changes.front().project;
             status = changed.path.filename().wstring() + L": " + changed.activeConfiguration + L", " +

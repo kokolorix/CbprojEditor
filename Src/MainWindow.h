@@ -196,6 +196,7 @@ private:
     bool CanMoveSelected() const;
     void FillActiveMenus();
     std::vector<const Project*> ProjectsToActivate() const;
+    size_t ProjectsWithoutSelectedLevel() const;
     void ActivateSelectedLevel();
     void Activate(const std::vector<const Project*>& projects, const std::wstring* configuration,
                   const std::wstring* platform);
