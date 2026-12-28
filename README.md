@@ -299,8 +299,8 @@ folder. It runs without a debugger, and nothing is built before, see *Build* for
 project without such a program or for another system than Windows.
 
 ## Build
-Project → Build with the name of the group (Ctrl+Shift+F9), also in the context menu of the group, and with that of the
-project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
+Project → Build all Projects from the group (Ctrl+Shift+F9), also in the context menu of the group, and Build with the name
+of the project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
 project of the selected node, otherwise the active one.
 
 *Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one

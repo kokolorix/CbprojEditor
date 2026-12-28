@@ -96,9 +96,10 @@ BEGIN
         MENUITEM "Generate &Visual Studio Solution", IDM_GENERATE_SOLUTION
         MENUITEM "&Generate Visual Studio Project",  IDM_GENERATE_PROJECT
         MENUITEM SEPARATOR
-        MENUITEM "Build Group\tCtrl+Shift+F9", IDM_BUILD_GROUP // these name the file and what is active
-        MENUITEM "Rebuild Group",             IDM_REBUILD_GROUP
-        MENUITEM "Clean Group",               IDM_CLEAN_GROUP
+        MENUITEM "Build all Projects\tCtrl+Shift+F9", IDM_BUILD_GROUP // these name the file and what is active
+        MENUITEM "Rebuild all Projects",      IDM_REBUILD_GROUP
+        MENUITEM "Clean all Projects",        IDM_CLEAN_GROUP
+        MENUITEM SEPARATOR
         MENUITEM "Build Project\tCtrl+F9",    IDM_BUILD_PROJECT
         MENUITEM "Rebuild Project\tShift+F9", IDM_REBUILD_PROJECT
         MENUITEM "Clean Project",             IDM_CLEAN_PROJECT
