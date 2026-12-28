@@ -588,7 +588,7 @@ xml::Node* FindProject(xml::Node& parent, std::wstring_view path)
     return nullptr;
 }
 
-/// Gives each project its GUID. Without that devenv.com adds it itself while it builds, and that build fails for Release.
+/// Gives each project its GUID. Without that Visual Studio adds it itself, and a build with devenv.com fails for Release then.
 void AddIds(xml::Node& parent, const fs::path& folder, const std::map<std::wstring, std::wstring, msbuild::LessNoCase>& known,
             msbuild::Files& files)
 {
@@ -1090,14 +1090,16 @@ Report Run::Execute()
 
 } // namespace
 
-fs::path FindDevenv()
+fs::path FindMsBuild()
 {
     std::vector<fs::path> folders = VisualStudioFolders();
     std::ranges::stable_partition(folders, HasToolset);
     for (const fs::path& folder : folders) {
-        std::error_code error; // the Build Tools have none
-        if (fs::path devenv = folder / LR"(Common7\IDE\devenv.com)"; fs::exists(devenv, error)) {
-            return devenv;
+        for (const wchar_t* program : {LR"(MSBuild\Current\Bin\amd64\MSBuild.exe)", LR"(MSBuild\Current\Bin\MSBuild.exe)"}) {
+            std::error_code error;
+            if (fs::path path = folder / program; fs::exists(path, error)) {
+                return path;
+            }
         }
     }
     return {};

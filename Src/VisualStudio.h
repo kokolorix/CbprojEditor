@@ -46,9 +46,9 @@ struct Report {
     bool canceled = false;
 };
 
-/// The devenv.com of the installed Visual Studio, the newest one that has the platform toolset CppBuilder, otherwise the
+/// The MSBuild.exe of the installed Visual Studio, the newest one that has the platform toolset CppBuilder, otherwise the
 /// newest one. Empty if there is none.
-std::filesystem::path FindDevenv();
+std::filesystem::path FindMsBuild();
 
 /// Never throws. The projects are read and written on several threads. A file whose content is the same is
 /// not touched, so that it keeps its time and Visual Studio does not load it again.

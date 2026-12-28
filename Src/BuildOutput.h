@@ -26,11 +26,7 @@ public:
     void Append(const std::wstring& text);
 
     /// What the line with the caret is about.
-    struct Place {
-        BuildMessage message;
-        std::wstring project; ///< Its name; empty if the output does not tell.
-    };
-    std::optional<Place> PlaceAtCaret() const;
+    std::optional<BuildMessage> MessageAtCaret() const;
 
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);

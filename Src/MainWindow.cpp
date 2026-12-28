@@ -3519,7 +3519,7 @@ void MainWindow::StartBuild(bool group)
     StartGenerating(std::move(request));
 }
 
-/// Calls devenv.com for the files that the generator has made.
+/// Calls MSBuild for the files that the generator has made.
 void MainWindow::RunBuild(const Build& build, const vs::Report& report)
 {
     const std::wstring name = build.file.filename().wstring();
@@ -3527,29 +3527,30 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
     const auto target = std::ranges::find_if(report.targets, [&build](const vs::Target& possible) {
         return EqualNoCase(possible.configuration, build.configuration) && EqualNoCase(possible.bdsPlatform, build.platform);
     });
-    const std::filesystem::path devenv = vs::FindDevenv();
+    const std::filesystem::path msbuild = vs::FindMsBuild();
     if (target == report.targets.end()) {
         error = std::format(L"{}, {} is active, but the project for Visual Studio only has:\n", build.configuration,
                             PlatformDisplayName(build.platform));
         for (const vs::Target& possible : report.targets) {
             error += L"\n" + possible.configuration + L", " + PlatformDisplayName(possible.bdsPlatform);
         }
-    } else if (devenv.empty()) {
-        error = L"There is no Visual Studio with devenv.com on this computer.";
+    } else if (msbuild.empty()) {
+        error = L"There is no Visual Studio with MSBuild on this computer.";
     } else {
         tools::Call call;
         buildTarget_    = target->configuration + L'|' + target->platform;
-        call.program    = devenv.wstring();
-        call.parameters = L'"' + build.file.wstring() + L"\" /Build \"" + buildTarget_ + L'"';
-        if (EqualNoCase(build.file.extension().native(), L".vcxproj")) { // devenv opens the solution of the group for it
-            call.parameters += L" /Project \"" + build.file.wstring() + L'"'; // its name can be another one
-        }
+        call.program    = msbuild.wstring();
+        // Not devenv.com: it also loads the extensions of Visual Studio, of which one can end it. No process stays for the
+        // next build, as it would keep files open.
+        call.parameters = std::format(L"\"{}\" -t:Build -p:Configuration={} -p:Platform={} -m -nr:false -nologo "
+                                      L"-v:minimal -clp:Summary",
+                                      build.file.wstring(), target->configuration, target->platform);
         call.folder     = build.file.parent_path().wstring();
         call.console    = true;
         call.hidden     = true;
         output_.Clear();
         buildText_.Clear();
-        output_.Append(L"devenv.com " + call.parameters + L"\n" + build.note);
+        output_.Append(L"MSBuild.exe " + call.parameters + L"\n" + build.note);
         for (const std::vector<std::wstring>* lines : {&report.makefiles, &report.notes}) {
             for (const std::wstring& line : *lines) {
                 output_.Append(L"Note: " + line + L"\n");
@@ -3611,21 +3612,23 @@ void MainWindow::ShowOutput(bool show)
 /// To the place that the line with the caret in the output names.
 void MainWindow::GoToMessage()
 {
-    const std::optional<BuildOutput::Place> found = output_.PlaceAtCaret();
+    const std::optional<BuildMessage> found = output_.MessageAtCaret();
     if (!found) {
         return;
     }
-    // A path begins at the folder of its project. If that is not known, the first project with such a file counts.
+    // A path begins at the folder of its project, which mostly stands at the end of the line. Without that the first
+    // project with such a file counts.
     std::vector<const Project*> projects;
     for (const Project& project : tree_.Content().projects) {
         projects.push_back(&project);
     }
     std::ranges::stable_partition(projects, [&found](const Project* project) {
-        return EqualNoCase(project->path.stem().native(), found->project);
+        return EqualNoCase(std::filesystem::path(project->path).replace_extension().native(),
+                           std::filesystem::path(found->project).replace_extension().native());
     });
     for (const Project* project : projects) {
         Place place;
-        place.file = (project->path.parent_path() / found->message.file).lexically_normal();
+        place.file = (project->path.parent_path() / found->file).lexically_normal();
         if (std::error_code error; std::filesystem::is_regular_file(place.file, error)) {
             const bool own = std::ranges::any_of(project->files, [&place](const SourceFile& file) {
                 const auto same = [&place](const SourceFile& other) { return EqualNoCase(other.path, place.file.native()); };
@@ -3634,13 +3637,13 @@ void MainWindow::GoToMessage()
             if (own) {
                 place.project = project->path;
             }
-            place.position = TextPosition{found->message.line - 1, found->message.column - 1, 0};
+            place.position = TextPosition{found->line - 1, found->column - 1, 0};
             place.designer = false;
             GoTo(place);
             return;
         }
     }
-    SetStatus(L"Cannot find " + found->message.file);
+    SetStatus(L"Cannot find " + found->file);
 }
 
 void MainWindow::AddFiles()

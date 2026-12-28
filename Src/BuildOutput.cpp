@@ -122,21 +122,7 @@ void BuildOutput::MarkErrors(sptr_t first)
     }
 }
 
-std::optional<BuildOutput::Place> BuildOutput::PlaceAtCaret() const
+std::optional<BuildMessage> BuildOutput::MessageAtCaret() const
 {
-    const sptr_t at = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(sci_(SCI_GETCURRENTPOS)));
-    const std::wstring text = Line(at);
-    std::optional<BuildMessage> message = ParseBuildMessage(text);
-    if (!message) {
-        return std::nullopt;
-    }
-    Place place{std::move(*message), {}};
-    const std::wstring_view number = BuildNumber(text); // the projects are built at the same time, so their lines mix
-    for (sptr_t line = at - 1; line >= 0 && place.project.empty(); --line) {
-        const std::wstring above = Line(line);
-        if (BuildNumber(above) == number) {
-            place.project = StartedProject(above);
-        }
-    }
-    return place;
+    return ParseBuildMessage(Line(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(sci_(SCI_GETCURRENTPOS)))));
 }
