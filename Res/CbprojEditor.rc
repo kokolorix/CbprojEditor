@@ -96,8 +96,12 @@ BEGIN
         MENUITEM "Generate &Visual Studio Solution", IDM_GENERATE_SOLUTION
         MENUITEM "&Generate Visual Studio Project",  IDM_GENERATE_PROJECT
         MENUITEM SEPARATOR
-        MENUITEM "Build Group\tCtrl+Shift+F9", IDM_BUILD_GROUP // these two name the file and what is active
+        MENUITEM "Build Group\tCtrl+Shift+F9", IDM_BUILD_GROUP // these name the file and what is active
+        MENUITEM "Rebuild Group",             IDM_REBUILD_GROUP
+        MENUITEM "Clean Group",               IDM_CLEAN_GROUP
         MENUITEM "Build Project\tCtrl+F9",    IDM_BUILD_PROJECT
+        MENUITEM "Rebuild Project\tShift+F9", IDM_REBUILD_PROJECT
+        MENUITEM "Clean Project",             IDM_CLEAN_PROJECT
         MENUITEM "Stop Build\tCtrl+Break",    IDM_BUILD_STOP
         MENUITEM "R&un\tF9",                  IDM_PROJECT_RUN // the text names the program
         POPUP "Act&ive Configuration"
@@ -205,6 +209,7 @@ BEGIN
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F9, IDM_PROJECT_RUN,    VIRTKEY
     VK_F9, IDM_BUILD_PROJECT,  VIRTKEY, CONTROL
+    VK_F9, IDM_REBUILD_PROJECT, VIRTKEY, SHIFT
     VK_F9, IDM_BUILD_GROUP,    VIRTKEY, CONTROL, SHIFT
     VK_CANCEL, IDM_BUILD_STOP, VIRTKEY, CONTROL
     VK_F11, IDM_PROJECT_OPTIONS, VIRTKEY, CONTROL, SHIFT

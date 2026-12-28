@@ -39,11 +39,18 @@ bool IsFile(std::wstring_view text)
            text.find(L':', 2) == std::wstring_view::npos && (text.size() < 2 || text[1] != L':' || text.size() > 3);
 }
 
+/// That in "... [C:\Folder\Name.vcxproj]" at the end of a line.
+std::wstring_view ProjectAtEnd(std::wstring_view line)
+{
+    const size_t start = line.ends_with(L"proj]") ? line.rfind(L'[') : std::wstring_view::npos;
+    return start == std::wstring_view::npos ? std::wstring_view() : line.substr(start + 1, line.size() - start - 2);
+}
+
 } // namespace
 
 std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line)
 {
-    line = Trimmed(WithoutNumber(line));
+    line = Trimmed(WithoutNumber(Trimmed(line)));
     if (line.starts_with(L'[')) { // the name of the tool
         const size_t end = line.find(L"] ");
         if (end == std::wstring_view::npos) {
@@ -75,7 +82,8 @@ std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line)
         }
         const std::wstring_view file = Trimmed(line.substr(0, at));
         if (end < line.size() && line[end] == L':' && IsFile(file)) {
-            message.file = file;
+            message.file    = file;
+            message.project = ProjectAtEnd(line);
             return message;
         }
     }
@@ -84,7 +92,7 @@ std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line)
 
 bool IsBuildError(std::wstring_view line)
 {
-    line = Trimmed(WithoutNumber(line));
+    line = Trimmed(WithoutNumber(Trimmed(line)));
     if (line.starts_with(L'[')) { // "[bcc64x Error]", "[ilink32 Fatal Error]"
         return line.substr(0, line.find(L']')).ends_with(L" Error");
     }
@@ -104,16 +112,4 @@ std::wstring_view BuildNumber(std::wstring_view line)
 {
     const size_t end = std::min(line.find_first_not_of(L"0123456789"), line.size());
     return end > 0 && end < line.size() && line[end] == L'>' ? line.substr(0, end) : std::wstring_view();
-}
-
-std::wstring_view StartedProject(std::wstring_view line)
-{
-    constexpr std::wstring_view kDashes = L"------ ";
-    line = WithoutNumber(line);
-    if (!line.starts_with(kDashes)) {
-        return {};
-    }
-    line = line.substr(0, line.find(L", "));
-    const size_t name = line.rfind(L": ");
-    return name == std::wstring_view::npos ? std::wstring_view() : Trimmed(line.substr(name + 2));
 }

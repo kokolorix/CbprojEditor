@@ -1103,6 +1103,44 @@ fs::path FindDevenv()
     return {};
 }
 
+namespace {
+
+void WriteTemporary(const xml::Node& solution, const fs::path& file)
+{
+    if (IsForeign(file)) {
+        throw xml::Error(file.wstring() + L" does not come from CbprojEditor. The build needs this name for a temporary file.");
+    }
+    if (const std::wstring error = WriteFileBytes(file, std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution));
+        !error.empty()) {
+        throw xml::Error(L"Cannot write " + file.wstring() + L"\n" + error);
+    }
+}
+
+} // namespace
+
+void WriteBuildSolution(const fs::path& solution, const fs::path& file)
+{
+    xml::Node root = xml::Load(solution);
+    std::erase_if(root.children, [](const xml::Node& node) {
+        return node.name == L"Properties" && EqualNoCase(node.Attribute(L"Name"), L"VisualSVN");
+    });
+    WriteTemporary(root, file);
+}
+
+void WriteBuildSolution(const fs::path& project, const std::vector<Target>& targets, const fs::path& file)
+{
+    std::vector<Configuration> configurations;
+    for (const Target& target : targets) {
+        configurations.push_back({target.configuration, target.platform, target.bdsPlatform});
+    }
+    const fs::path folder = file.parent_path();
+    xml::Node root = SolutionBase({}, configurations, folder);
+    root.children.push_back({L"Project", {}, {{L"Path", SolutionPath(folder, project)}}, {}, {}});
+    msbuild::Files files;
+    AddIds(root, folder, {}, files);
+    WriteTemporary(root, file);
+}
+
 Report Generate(const Request& request, LoadProgress& progress, const std::stop_token& stop)
 {
     if (request.projects.empty()) {

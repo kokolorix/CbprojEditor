@@ -303,6 +303,9 @@ Project → Build with the name of the group (Ctrl+Shift+F9), also in the contex
 project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
 project of the selected node, otherwise the active one.
 
+*Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
+only deletes what a build has made. They work in the same way.
+
 All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
 *Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
 `devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
@@ -313,8 +316,11 @@ since the last build is compiled.
 - Visual Studio has only Debug and Release, and as platforms those that the projects were generated for.
 - The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. The Build Tools alone
   have no `devenv.com`.
-- Once the solution of the group exists, Visual Studio also builds the projects that the selected one depends on, in the right
-  order. Without it the project is built alone.
+- A project is built alone; those that it depends on have to be there already. The group builds all of them in the right
+  order.
+- `devenv.com` gets a temporary solution, such as `Main.com.slnx` for `Main.slnx`, in the folder of the group. It lacks the
+  settings of the extension VisualSVN, with which `devenv.com` ends with an error. For a project it has only that one. It is
+  deleted after the build.
 
 The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
