@@ -577,6 +577,11 @@ bool IsDark()
     return dark_;
 }
 
+bool IsHighContrast()
+{
+    return HighContrast();
+}
+
 const Palette& Colors()
 {
     return palette_;

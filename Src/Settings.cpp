@@ -361,6 +361,25 @@ std::wstring SaveTools(const std::vector<Tool>& tools)
     return error;
 }
 
+std::filesystem::path OutputColorsFile()
+{
+    return File().replace_extension(L".colors");
+}
+
+OutputColors LoadOutputColors()
+{
+    try {
+        return ReadOutputColors(OutputColorsFile());
+    } catch (const xml::Error&) {
+        return DefaultOutputColors();
+    }
+}
+
+std::wstring SaveOutputColors(const OutputColors& colors)
+{
+    return WriteOutputColors(OutputColorsFile(), colors);
+}
+
 SIZE LoadScriptSize()
 {
     return {ReadInt(kWindow, L"ScriptWidth", 0, kMinWindowWidth, 100000),

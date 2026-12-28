@@ -7,6 +7,7 @@
 
 #include "CodeStyles.h"
 #include "NavigationHistory.h"
+#include "OutputColors.h"
 #include "Theme.h"
 #include "ToolCommand.h"
 
@@ -67,7 +68,8 @@
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
-/// one, CbprojEditor.tools, see ToolFile. BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
+/// one, CbprojEditor.tools, see ToolFile, and the colors of the build output in CbprojEditor.colors, see OutputColors.
+/// BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
 /// with several instances. Missing or unusable values are replaced by the defaults.
@@ -140,6 +142,11 @@ constexpr size_t kMaxTools = 50;
 std::vector<Tool> LoadTools();
 /// Returns the reason if that fails, otherwise an empty string.
 std::wstring SaveTools(const std::vector<Tool>& tools);
+
+/// Of the output of a build. The defaults if the file cannot be read; saving will tell.
+OutputColors LoadOutputColors();
+/// Returns the reason if that fails, otherwise an empty string.
+std::wstring SaveOutputColors(const OutputColors& colors);
 
 /// Of the dialog for a script, at 96 DPI; 0 if it had none yet.
 SIZE LoadScriptSize();
