@@ -307,12 +307,12 @@ project of the selected node, otherwise the active one.
 only deletes what a build has made. They work in the same way.
 
 All changed files are saved first. Then the files for Visual Studio are generated, but only if they are out of date: a
-`.vcxproj` if it is missing or older than its `.cbproj`, the `.slnx` if it is missing or older than the `.groupproj`, or if
-one of its projects was generated. If nothing changes in an outdated file, it only gets the current time. Another change, such as one in an option set or in `CbprojEditor.VisualStudio.json`, needs
-*Generate Visual Studio Solution* or *Generate Visual Studio Project*, which always look at everything, see *Visual
-Studio*. Finally
-`devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
-since the last build is compiled.
+`.vcxproj` if it is missing or older than its `.cbproj`, the `.slnx` if it is missing or older than the `.groupproj`, or
+if one of its projects was generated. If nothing changes in an outdated file, it only gets the current time. Another
+change, such as one in an option set or in `CbprojEditor.VisualStudio.json`, needs *Generate Visual Studio Solution* or
+*Generate Visual Studio Project*, which always look at everything, see *Visual Studio*. Finally `devenv.com` builds this
+file, for the active configuration and platform, which the menu names. Only what has changed since the last build is
+compiled.
 
 - A group is built for what is active in its active project, otherwise in the first one. If another project has
   something else active, the output says so. The same nodes at the top of the group switch all projects.
