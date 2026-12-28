@@ -193,9 +193,10 @@ private:
     void FillMoveMenu(HMENU menu);
     bool CanMoveSelected() const;
     void FillActiveMenus();
-    bool CanActivateSelectedLevel() const;
+    std::vector<const Project*> ProjectsToActivate() const;
     void ActivateSelectedLevel();
-    void Activate(const Project& project, const std::wstring* configuration, const std::wstring* platform);
+    void Activate(const std::vector<const Project*>& projects, const std::wstring* configuration,
+                  const std::wstring* platform);
     void FillToolsMenu(HMENU menu);
     void ConfigureTools();
     void RunTool(const Tool& tool);

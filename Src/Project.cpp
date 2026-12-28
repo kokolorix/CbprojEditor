@@ -708,6 +708,33 @@ const VirtualFolder* FindFolder(const std::vector<VirtualFolder>& folders, std::
     return nullptr;
 }
 
+std::vector<const std::wstring*> ConfigurationNames(const Project& project)
+{
+    std::vector<const std::wstring*> names;
+    const auto add = [&names](const auto& self, const std::vector<BuildConfiguration>& configurations) -> void {
+        for (const BuildConfiguration& configuration : configurations) {
+            names.push_back(&configuration.name);
+            self(self, configuration.children);
+        }
+    };
+    add(add, project.configurations);
+    return names;
+}
+
+std::vector<const std::wstring*> PlatformNames(const Project& project)
+{
+    std::vector<const std::wstring*> names;
+    std::ranges::transform(project.platforms, std::back_inserter(names),
+                           [](const TargetPlatform& platform) { return &platform.name; });
+    return names;
+}
+
+const std::wstring* FindName(const std::vector<const std::wstring*>& names, std::wstring_view name)
+{
+    const auto it = std::ranges::find_if(names, [name](const std::wstring* other) { return EqualNoCase(*other, name); });
+    return it != names.end() ? *it : nullptr;
+}
+
 std::wstring PlatformDisplayName(const std::wstring& platform)
 {
     static const std::map<std::wstring_view, const wchar_t*> names{

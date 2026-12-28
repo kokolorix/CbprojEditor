@@ -80,7 +80,8 @@ public:
     const Project* SelectedProject() const;
     /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
     const SourceFile* SelectedSource() const;
-    /// The configuration or the platform that is selected, otherwise nullptr.
+    /// The configuration or the platform that is selected, otherwise nullptr. Without a selected project it is one
+    /// for all projects of the group.
     const std::wstring* SelectedConfiguration() const;
     const std::wstring* SelectedPlatform() const;
     /// The option set that is selected, otherwise nullptr.
@@ -168,6 +169,7 @@ private:
     static std::vector<Node> MakeConfigurations(const std::vector<BuildConfiguration>& configurations,
                                                 const std::wstring& active);
     static std::vector<Node> MakeContent(const Project& project);
+    static std::vector<Node> MakeLevels(const ProjectGroup& group);
 
     HTREEITEM Insert(HTREEITEM parent, Node node);
     void Build();

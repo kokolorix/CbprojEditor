@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <numeric>
@@ -264,6 +265,59 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
     return nodes;
 }
 
+/// The configurations and platforms of all projects in the group, each one once. One is bold if it is active in every
+/// project, as far as these could be read.
+std::vector<ProjectTree::Node> ProjectTree::MakeLevels(const ProjectGroup& group)
+{
+    const auto make = [&group](const wchar_t* text, Icon icon, const wchar_t* identity, Icon childIcon, auto namesOf,
+                               std::wstring Project::*active, const std::wstring* Node::*name, auto textOf) {
+        struct Level {
+            const std::wstring* name;
+            size_t present = 0;
+            size_t active  = 0;
+        };
+        std::vector<Level> levels;
+        size_t projects = 0;
+        for (const Project& project : group.projects) {
+            projects += project.error.empty();
+            for (const std::wstring* own : namesOf(project)) {
+                auto level = std::ranges::find_if(levels, [own](const Level& other) { return EqualNoCase(*other.name, *own); });
+                if (level == levels.end()) {
+                    level = levels.insert(levels.end(), Level{own});
+                }
+                ++level->present;
+                level->active += EqualNoCase(*own, project.*active);
+            }
+        }
+        std::wstring common; // active everywhere
+        std::vector<Node> children;
+        for (const Level& level : levels) {
+            std::wstring tip = std::format(L"Active in {} of {} projects", level.active, projects);
+            if (level.present < projects) {
+                tip += std::format(L"\r\nMissing in {}", projects - level.present);
+            }
+            Node& child = children.emplace_back(MakeNode(textOf(*level.name), childIcon, std::move(tip), nullptr));
+            child.*name = level.name;
+            child.bold  = level.active == projects;
+            if (child.bold) {
+                common = child.text;
+            }
+        }
+        Node node     = MakeNode(WithActive(text, common), icon, {}, nullptr);
+        node.identity = identity;
+        node.children = std::move(children);
+        return node;
+    };
+    std::vector<Node> nodes;
+    nodes.push_back(make(L"Build Configurations", Icon::Configurations, L"Configurations", Icon::Configuration,
+                         ConfigurationNames, &Project::activeConfiguration, &Node::configuration,
+                         [](const std::wstring& name) { return name; }));
+    nodes.push_back(make(L"Target Platforms", Icon::Platforms, L"Platforms", Icon::Platform, PlatformNames,
+                         &Project::activePlatform, &Node::platform, PlatformDisplayName));
+    std::erase_if(nodes, [](const Node& node) { return node.children.empty(); });
+    return nodes;
+}
+
 // --- The nodes in the tree ---
 
 HTREEITEM ProjectTree::Insert(HTREEITEM parent, Node node)
@@ -349,6 +403,11 @@ void ProjectTree::Build()
         Node group = MakeNode(content_.modified ? content_.name + kModified : content_.name, Icon::Group, content_.path.wstring(), &content_.sections);
         group.file = &content_.path.native(); // empty for a temporary group
         root = Insert(TVI_ROOT, std::move(group));
+        if (!Filtered()) { // which does not look at those of a project either
+            for (Node& node : MakeLevels(content_)) {
+                Insert(root, std::move(node));
+            }
+        }
     }
     InsertProjects(root);
     if (Filtered()) {
@@ -654,21 +713,16 @@ size_t ProjectTree::Add(ProjectGroup more)
         return added;
     }
 
-    // The nodes that are there stay, and with them what is expanded and selected.
-    HTREEITEM last = nullptr;
-    if (Filtered() || byName_) {
-        std::ranges::move(more.projects, std::back_inserter(content_.projects));
-        Rebuild();
-    } else {
-        const RedrawLock lock(tree_);
-        for (Project& project : more.projects) {
-            content_.projects.push_back(std::move(project));
-            last = Insert(TreeView_GetRoot(tree_), MakeProject(content_.projects.back(), false));
-        }
-    }
+    // The nodes for the whole group depend on all projects. What is expanded and selected stays.
+    std::ranges::move(more.projects, std::back_inserter(content_.projects));
     content_.loadTime += more.loadTime;
     DescribeGroup(content_);
-    if (last) {
+    Rebuild();
+    if (added > 0 && !Filtered() && !byName_) {
+        HTREEITEM last = TreeView_GetChild(tree_, TreeView_GetRoot(tree_));
+        while (const HTREEITEM next = last ? TreeView_GetNextSibling(tree_, last) : nullptr) {
+            last = next;
+        }
         TreeView_EnsureVisible(tree_, last);
     }
     return added;
@@ -766,7 +820,7 @@ ProjectTree::Kind ProjectTree::SelectedKind() const
     if (node->source) {
         return Info(TreeView_GetParent(tree_, selected))->references ? Kind::Reference : Kind::File;
     }
-    return SelectedProject() ? Kind::Settings : Kind::Group;
+    return SelectedProject() || TreeView_GetParent(tree_, selected) ? Kind::Settings : Kind::Group;
 }
 
 std::optional<ProjectTree::DropPlace> ProjectTree::DropPlaceAt(POINT point) const
@@ -902,6 +956,9 @@ bool ProjectTree::Select(const std::filesystem::path& project, const std::filesy
     HTREEITEM best = nullptr;
     int rank = 0;
     for (HTREEITEM item = group ? TreeView_GetChild(tree_, root) : root; item; item = TreeView_GetNextSibling(tree_, item)) {
+        if (!Info(item)->project) { // the configurations and platforms of the group
+            continue;
+        }
         const Project& present = *Info(item)->project;
         const bool wanted = !project.empty() && EqualNoCase(present.path.native(), project.native());
         if (file.empty() ? !wanted : !Contains(present, file.native())) {

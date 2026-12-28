@@ -230,6 +230,9 @@ change. Without a change the file is not written at all.
   double click or *Set as Active* in the context menu on one in the tree. The tools get them, the options of the project start with
   them, and *Requires* goes by them. The `.cbproj` stays as it is: the choice is in a file
   next to it, see *Files next to a project*, so C++Builder keeps its own.
+  The same nodes at the top of a group stand for all of its projects: one is bold if it is active in every
+  project, and a double click or *Set as Active* there makes it active in all projects that have it. The
+  others stay as they are; the tooltip tells in how many it is active or missing.
 - **Build order:** Project → Build Sooner and Build Later move the selected project, Build Order
   shows all of them in a list, to be moved with buttons or the mouse. The `.groupproj` then has
   its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.

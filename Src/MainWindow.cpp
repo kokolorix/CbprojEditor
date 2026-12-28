@@ -25,6 +25,7 @@
 #include "NewFileDialog.h"
 #include "NewProjectDialog.h"
 #include "OptionsDialog.h"
+#include "Parallel.h"
 #include "ProjectEdit.h"
 #include "ProjectOptions.h"
 #include "PropertyDialog.h"
@@ -1121,9 +1122,9 @@ void MainWindow::OnCommand(int id)
         const auto configuration = static_cast<size_t>(id - IDM_CONFIGURATION_FIRST);
         const auto platform      = static_cast<size_t>(id - IDM_PLATFORM_FIRST);
         if (project && id >= IDM_PLATFORM_FIRST && platform < platforms_.size()) {
-            Activate(*project, nullptr, &platforms_[platform]);
+            Activate({project}, nullptr, &platforms_[platform]);
         } else if (project && id < IDM_PLATFORM_FIRST && configuration < configurations_.size()) {
-            Activate(*project, &configurations_[configuration], nullptr);
+            Activate({project}, &configurations_[configuration], nullptr);
         }
         return;
     }
@@ -1560,7 +1561,7 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Settings:
-        if (CanActivateSelectedLevel()) {
+        if (!ProjectsToActivate().empty()) {
             AppendMenuW(menu, MF_STRING, IDM_LEVEL_ACTIVATE, L"&Set as Active");
             appendSeparator();
         }
@@ -3765,14 +3766,9 @@ void MainWindow::FillActiveMenus()
     configurations_.clear();
     platforms_.clear();
     if (project) {
-        const auto add = [this](const auto& self, const std::vector<BuildConfiguration>& configurations) -> void {
-            for (const BuildConfiguration& configuration : configurations) {
-                configurations_.push_back(configuration.name);
-                self(self, configuration.children);
-            }
-        };
-        add(add, project->configurations);
-        std::ranges::transform(project->platforms, std::back_inserter(platforms_), &TargetPlatform::name);
+        const auto name = [](const std::wstring* own) { return *own; };
+        std::ranges::transform(ConfigurationNames(*project), std::back_inserter(configurations_), name);
+        std::ranges::transform(PlatformNames(*project), std::back_inserter(platforms_), name);
     }
     const auto fill = [](HMENU menu, UINT first, std::vector<std::wstring>& names, const std::wstring& active, auto textOf) {
         while (DeleteMenu(menu, 0, MF_BYPOSITION)) {
@@ -3793,69 +3789,127 @@ void MainWindow::FillActiveMenus()
     fill(platformMenu_, IDM_PLATFORM_FIRST, platforms_, project ? project->activePlatform : std::wstring(), PlatformDisplayName);
 }
 
-/// For a configuration or a platform that is not active yet.
-bool MainWindow::CanActivateSelectedLevel() const
+/// Those in which the selected configuration or platform is not active yet: the one it belongs to, or of a group all
+/// that have it.
+std::vector<const Project*> MainWindow::ProjectsToActivate() const
 {
-    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    std::vector<const Project*> projects;
+    if (view_.filesystem) {
+        return projects;
+    }
+    const Project* selected = tree_.SelectedProject();
     const std::wstring* configuration = tree_.SelectedConfiguration();
     const std::wstring* platform = tree_.SelectedPlatform();
-    return project && ((configuration && !EqualNoCase(*configuration, project->activeConfiguration)) ||
-                       (platform && !EqualNoCase(*platform, project->activePlatform)));
+    for (const Project& project : tree_.Content().projects) {
+        if ((!selected || selected == &project) &&
+            ((configuration && !EqualNoCase(*configuration, project.activeConfiguration) &&
+              FindName(ConfigurationNames(project), *configuration)) ||
+             (platform && !EqualNoCase(*platform, project.activePlatform) && FindName(PlatformNames(project), *platform)))) {
+            projects.push_back(&project);
+        }
+    }
+    return projects;
 }
 
 void MainWindow::ActivateSelectedLevel()
 {
-    if (CanActivateSelectedLevel()) {
-        Activate(*tree_.SelectedProject(), tree_.SelectedConfiguration(), tree_.SelectedPlatform());
+    if (const std::vector<const Project*> projects = ProjectsToActivate(); !projects.empty()) {
+        Activate(projects, tree_.SelectedConfiguration(), tree_.SelectedPlatform());
     }
 }
 
-/// Changes what is active in a project for this program. The project itself stays as it is, since that is in the version
-/// control: the choice is in the file next to it.
-void MainWindow::Activate(const Project& project, const std::wstring* configuration, const std::wstring* platform)
+/// Changes what is active in projects for this program. The projects themselves stay as they are, since they are in the
+/// version control: the choice is in the file next to each.
+void MainWindow::Activate(const std::vector<const Project*>& projects, const std::wstring* configuration,
+                          const std::wstring* platform)
 {
-    const std::filesystem::path path = project.path;
-    // The one that the project names needs no entry.
-    const std::wstring chosenConfiguration =
-        configuration && !EqualNoCase(*configuration, project.ownConfiguration) ? *configuration : std::wstring();
-    const std::wstring chosenPlatform = platform && !EqualNoCase(*platform, project.ownPlatform) ? *platform : std::wstring();
-    const std::wstring error = ChangeToolFile(EditorFile(path), [&](ToolFile& file) {
-        if (configuration) {
-            file.configuration = chosenConfiguration;
-        }
-        if (platform) {
-            file.platform = chosenPlatform;
-        }
-    });
-    if (!error.empty()) {
-        MessageBoxW(hwnd_, (L"Cannot change " + EditorFile(path).wstring() + L"\n\n" + error).c_str(), kTitle,
-                    MB_OK | MB_ICONERROR);
-        return;
-    }
-    Project changed;
-    try {
+    struct Change {
+        std::filesystem::path path;
         std::string text;
-        if (!ReadSource(path, text)) {
-            return;
+        Project project;
+        std::wstring error; ///< Of the text.
+    };
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const bool whole = !tree_.SelectedProject() && projects.size() > 1;
+    std::vector<Change> changes;
+    std::wstring unwritten;
+    size_t failed = 0;
+    for (const Project* project : projects) {
+        // As the project writes it; the one that it names needs no entry.
+        const auto chosen = [](const std::vector<const std::wstring*>& names, const std::wstring* name, const std::wstring& own) {
+            const std::wstring* present = name ? FindName(names, *name) : nullptr;
+            return present && !EqualNoCase(*present, own) ? *present : std::wstring();
+        };
+        const std::filesystem::path file = EditorFile(project->path);
+        const std::wstring error = ChangeToolFile(file, [&](ToolFile& content) {
+            if (configuration) {
+                content.configuration = chosen(ConfigurationNames(*project), configuration, project->ownConfiguration);
+            }
+            if (platform) {
+                content.platform = chosen(PlatformNames(*project), platform, project->ownPlatform);
+            }
+        });
+        if (!error.empty()) {
+            if (failed++ == 0) {
+                unwritten = L"Cannot change " + file.wstring() + L"\n\n" + error;
+            }
+            continue;
         }
-        changed = LoadProject(path, text, [this](const std::filesystem::path& file) { return edited_.Text(file); });
-    } catch (const xml::Error& problem) { // the text has errors
-        SetStatus(problem.Message());
-        return;
+        Change change{project->path};
+        try {
+            if (ReadSource(change.path, change.text)) {
+                changes.push_back(std::move(change));
+            }
+        } catch (const xml::Error& problem) {
+            change.error = problem.Message();
+            changes.push_back(std::move(change));
+        }
     }
-    const std::wstring status = path.filename().wstring() + L": " + changed.activeConfiguration + L", " +
-                                PlatformDisplayName(changed.activePlatform) + L" is active for the tools and the options";
-    tree_.Update([&](ProjectGroup& group) {
-        for (Project& present : group.projects) {
-            if (SamePath(present.path, path)) {
-                present = std::move(changed);
-                break;
+    ParallelFor(changes.size(), {}, [&](size_t i) {
+        Change& change = changes[i];
+        if (change.error.empty()) {
+            try {
+                change.project = LoadProject(change.path, change.text,
+                                             [this](const std::filesystem::path& file) { return edited_.Text(file); });
+            } catch (const xml::Error& problem) { // the text has errors
+                change.error = problem.Message();
             }
         }
     });
-    MarkModified();
-    UpdateState();
-    SetStatus(status);
+    const auto broken = std::ranges::find_if(changes, [](const Change& change) { return !change.error.empty(); });
+    std::wstring status = broken != changes.end() ? broken->path.filename().wstring() + L": " + broken->error : std::wstring();
+    std::erase_if(changes, [](const Change& change) { return !change.error.empty(); });
+    if (!changes.empty()) {
+        if (status.empty() && whole) {
+            status = std::format(L"Switched {} projects to {}", changes.size(),
+                                 configuration ? *configuration : PlatformDisplayName(*platform));
+        } else if (status.empty()) {
+            const Project& changed = changes.front().project;
+            status = changed.path.filename().wstring() + L": " + changed.activeConfiguration + L", " +
+                     PlatformDisplayName(changed.activePlatform) + L" is active for the tools and the options";
+        }
+        tree_.Update([&](ProjectGroup& group) {
+            for (Project& present : group.projects) {
+                const auto change = std::ranges::find_if(
+                    changes, [&present](const Change& other) { return SamePath(other.path, present.path); });
+                if (change != changes.end()) {
+                    present = std::move(change->project);
+                }
+            }
+        });
+        MarkModified();
+        UpdateState();
+    }
+    SetCursor(previous);
+    if (!status.empty()) {
+        SetStatus(status);
+    }
+    if (failed > 0) {
+        if (failed > 1) {
+            unwritten += std::format(L"\n\nThe same goes for {} more.", failed - 1);
+        }
+        MessageBoxW(hwnd_, unwritten.c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
 }
 
 // --- Tools ---

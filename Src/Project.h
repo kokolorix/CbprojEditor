@@ -195,6 +195,13 @@ size_t FailedProjects(const ProjectGroup& group);
 /// The folder with the ID, also below others, or nullptr.
 const VirtualFolder* FindFolder(const std::vector<VirtualFolder>& folders, std::wstring_view id);
 
+/// The configurations of a project, those that derive from others included, and its enabled platforms. They point into
+/// the project; there are none if it could not be read.
+std::vector<const std::wstring*> ConfigurationNames(const Project& project);
+std::vector<const std::wstring*> PlatformNames(const Project& project);
+/// The one of these names as the project writes it, or nullptr.
+const std::wstring* FindName(const std::vector<const std::wstring*>& names, std::wstring_view name);
+
 /// The name C++Builder shows for a platform: "Win64x" is "Windows 64-bit (Modern)".
 std::wstring PlatformDisplayName(const std::wstring& platform);
 
