@@ -282,6 +282,18 @@ The title, the help file, the default style and the forms are not in the project
 main source, for all configurations and platforms. Only the lines concerned change there. A
 title that is an expression instead of a plain text is only shown.
 
+## Run
+Project → Run (F9), also in the toolbar and in the context menu of a project, starts the program of the selected
+project, otherwise of the active one, for its active configuration and platform. The menu names the program:
+
+- the **host application** of the debugger options if there is one, so that a DLL or a package can be run as well,
+- otherwise the `.exe` that the project builds.
+
+It gets the parameters, the working directory and the environment variables of the debugger options, also those that
+are not saved yet. Relative paths begin at the folder of the project; without a working directory the program starts in its own
+folder. It runs without a debugger, and nothing is built before. The command is not available for a
+project without such a program or for another system than Windows.
+
 ## Form designer
 A form file (`.dfm`) opens in the designer. The tabs below the middle switch between
 *Design* and *Text*, as does View → Form Designer (Alt+F12); the selected

@@ -850,6 +850,28 @@ fs::path TargetPath(const Project& project, const std::vector<Property>& evaluat
     return (directory / folder / name).lexically_normal();
 }
 
+fs::path ProgramPath(const Project& project, const std::vector<Property>& evaluated)
+{
+    const auto value = [&evaluated](const wchar_t* name) {
+        const auto found = std::ranges::find_if(evaluated, [name](const Property& other) { return EqualNoCase(other.name, name); });
+        return found == evaluated.end() ? std::wstring() : found->value;
+    };
+    if (!EqualNoCase(value(L"Platform").substr(0, 3), L"Win")) {
+        return {};
+    }
+    std::wstring host = value(L"Debugger_HostApplication");
+    std::erase(host, L'"'); // no path has any
+    if (const size_t first = host.find_first_not_of(L" \t"); first != std::wstring::npos) {
+        host = host.substr(first, host.find_last_not_of(L" \t") - first + 1);
+        const fs::path path = (project.path.parent_path() / host).lexically_normal();
+        std::error_code error;
+        // Without a folder it can also be a program that Windows finds, such as "rundll32.exe".
+        return fs::path(host).has_parent_path() || fs::exists(path, error) ? path : fs::path(host);
+    }
+    const fs::path target = TargetPath(project, evaluated);
+    return EqualNoCase(target.extension().native(), L".exe") ? target : fs::path();
+}
+
 Project LoadProject(const fs::path& file, std::string_view text, const UnsavedText& unsaved)
 {
     const xml::Node root = ParseMsBuildFile(text);
@@ -942,6 +964,12 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
             project.includeFolders.push_back((directory / folder / L"").lexically_normal().parent_path().wstring());
         }
     }
+    std::vector<Property> evaluated;
+    for (const auto& [name, value] :
+         Evaluate(general.properties, settings, configurations, project.activeConfiguration, activePlatform)) {
+        evaluated.push_back({name, value});
+    }
+    project.program = ProgramPath(project, evaluated);
     // A package names what it requires as items, the others as an option. A static library links nothing.
     if (extension != L".bpl" && extension != L".lib") {
         std::ranges::move(LinkedLibraries(directory, general.properties, settings, configurations,
