@@ -202,6 +202,7 @@ private:
                   const std::wstring* platform);
     void FillToolsMenu(HMENU menu);
     void ConfigureTools();
+    void ConfigureOutputColors();
     void RunTool(const Tool& tool);
     void RunProject();
     void UpdateRunCommands();

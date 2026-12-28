@@ -63,6 +63,8 @@ bool SetMode(ThemeMode mode);
 /// same as SetMode().
 bool Update();
 bool IsDark();
+/// With a high contrast theme of Windows, where only the system colors may be used.
+bool IsHighContrast();
 const Palette& Colors();
 /// Belongs to the theme; never delete it.
 HBRUSH Brush(COLORREF color);

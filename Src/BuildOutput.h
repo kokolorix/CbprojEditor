@@ -7,8 +7,9 @@
 
 #include "BuildMessage.h"
 #include "CodeStyles.h"
+#include "OutputColors.h"
 
-/// The pane with what a build writes. Lines with errors are red.
+/// The pane with what a build writes. OutputColors tells the colors of its lines.
 ///
 /// The parent gets its notifications of Scintilla in WM_NOTIFY. Escape is for the parent, and Enter posts the command kGo.
 class BuildOutput {
@@ -19,6 +20,9 @@ public:
     HWND Handle() const { return hwnd_; }
     void SetFont(HFONT font, UINT dpi);
     void ApplyTheme();
+    /// Also for the lines that are there already.
+    void SetColors(OutputColors colors);
+    const OutputColors& Colors() const { return colors_; }
     void Move(const RECT& area);
 
     void Clear();
@@ -31,9 +35,12 @@ public:
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);
     std::wstring Line(sptr_t line) const;
-    void MarkErrors(sptr_t first);
+    void ApplyColors();
+    void ColorLines(sptr_t first);
 
     HWND hwnd_ = nullptr;
     Sci sci_;
     int pointSize_ = 9;
+    OutputColors colors_;
+    OutputMatcher matcher_;
 };

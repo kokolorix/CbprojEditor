@@ -17,8 +17,5 @@ struct BuildMessage {
 /// the "3>" that Visual Studio puts before each line of a project. Nothing if the line names no place.
 std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line);
 
-/// Whether the line tells about an error. Only a warning is none.
-bool IsBuildError(std::wstring_view line);
-
 /// Which project of the solution the line is about, as in "3>..."; empty if it does not say so.
 std::wstring_view BuildNumber(std::wstring_view line);
