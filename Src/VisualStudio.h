@@ -25,7 +25,8 @@ struct Request {
     std::filesystem::path solution; ///< The .slnx.
     bool replace = false;           ///< Also files that something else has made, see Report::foreign.
     /// Only a project that is missing or older than its .cbproj, and the solution only if it is missing, older than the
-    /// group, or if one of its projects is generated.
+    /// group, or if one of its projects is generated. A file that turns out to be right gets the current time, so that it is
+    /// not looked at again.
     bool outdatedOnly = false;
 };
 
@@ -64,7 +65,7 @@ void WriteBuildSolution(const std::filesystem::path& project, const std::vector<
                         const std::filesystem::path& file);
 
 /// Never throws. The projects are read and written on several threads. A file whose content is the same is
-/// not touched, so that it keeps its time and Visual Studio does not load it again.
+/// not touched, so that it keeps its time and Visual Studio does not load it again, see also Request::outdatedOnly.
 Report Generate(const Request& request, LoadProgress& progress, const std::stop_token& stop);
 
 /// Generates on a thread of its own, so that the window stays responsive.

@@ -476,7 +476,9 @@ bool IsForeign(const fs::path& file)
 ///
 /// @param owner  Not empty: the generated file that has the comment. The file is only written if that is
 ///               not a foreign one.
-void WriteIfChanged(const fs::path& file, const std::string& text, const fs::path& owner, Report& report, std::mutex& mutex)
+/// @param from   Not empty: a file with the same content gets the current time if it is older than this one.
+void WriteIfChanged(const fs::path& file, const std::string& text, const fs::path& owner, Report& report,
+                    std::mutex& mutex, const fs::path& from = {})
 {
     std::string present;
     bool same = false;
@@ -496,6 +498,10 @@ void WriteIfChanged(const fs::path& file, const std::string& text, const fs::pat
         return;
     }
     const std::wstring error = same ? std::wstring() : WriteFileBytes(file, text);
+    if (same && !from.empty() && IsOutdated(file, from)) {
+        std::error_code ignored; // it is only looked at once more the next time
+        fs::last_write_time(file, fs::file_time_type::clock::now(), ignored);
+    }
     const std::lock_guard lock(mutex);
     if (!error.empty()) {
         report.errors.push_back(L"Cannot write " + file.wstring() + L": " + error);
@@ -1034,7 +1040,7 @@ void Run::WriteProjects()
             const fs::path owner = request_.replace ? fs::path() : file;
             // The filters first, as the project gets the comment.
             WriteIfChanged(fs::path(file) += L".filters", files.filters, owner, report_, mutex_);
-            WriteIfChanged(file, files.project, owner, report_, mutex_);
+            WriteIfChanged(file, files.project, owner, report_, mutex_, request_.outdatedOnly ? source.path : fs::path());
             // Visual Studio keeps the settings of the user in this one, so it is only made once.
             std::error_code ignored;
             if (const fs::path user = fs::path(file) += L".user"; !files.user.empty() && !fs::exists(user, ignored)) {
@@ -1085,8 +1091,10 @@ Report Run::Execute()
         AddProjects(request_.projects, true);
         const auto toWrite = [](const Entry& entry) { return entry.wanted && !entry.upToDate; };
         const bool projects = std::ranges::any_of(entries_, toWrite);
-        const bool solution = request_.only.empty() && (projects || !request_.outdatedOnly || request_.group.empty() ||
-                                                        IsOutdated(request_.solution, request_.group));
+        // To replace files is the second run, in which the projects of the first one are up to date already.
+        const bool solution = request_.only.empty() &&
+                              (projects || !request_.outdatedOnly || request_.replace || request_.group.empty() ||
+                               IsOutdated(request_.solution, request_.group));
         const bool anything = projects || solution; // otherwise only the targets are of interest
         if (!anything && !request_.only.empty()) {
             entries_.clear();
@@ -1123,7 +1131,8 @@ Report Run::Execute()
             WriteIfChanged(request_.solution,
                            MakeSolution(entries_, group_, GroupDependencies(), settings_, SolutionConfigurations(),
                                         request_.solution, files_),
-                           request_.replace ? fs::path() : request_.solution, report_, mutex_);
+                           request_.replace ? fs::path() : request_.solution, report_, mutex_,
+                           request_.outdatedOnly ? request_.group : fs::path());
         }
     } catch (const xml::Error& error) {
         report_.errors.push_back(error.Message());
