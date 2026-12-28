@@ -525,7 +525,10 @@ group go into the solution. If projects depend on each other in a circle, one li
 message names it.
 
 What is special about a source tree stands in the file `CbprojEditor.VisualStudio.json`, next
-to the group or in a folder above it. Its paths begin at its folder, `{name}` stands for the
+to the group or in a folder above it. Its paths begin at its folder.
+If the files they name are not there, they begin at the folder below it that leads to the group and has all of
+them, so that one settings file can serve several source trees next to each other.
+`{name}` stands for the
 name of the project, and each entry is optional:
 
 | Entry | Meaning |
