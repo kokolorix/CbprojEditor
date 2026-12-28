@@ -195,6 +195,8 @@
     <ClCompile Include="Src\ToolFile.cpp" />
     <ClCompile Include="Src\BuildMessage.cpp" />
     <ClCompile Include="Src\BuildOutput.cpp" />
+    <ClCompile Include="Src\OutputColors.cpp" />
+    <ClCompile Include="Src\OutputColorsDialog.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
     <ClCompile Include="Src\SavedSearches.cpp" />
     <ClCompile Include="Src\ScriptDialog.cpp" />
@@ -291,6 +293,8 @@
     <ClInclude Include="Src\ToolFile.h" />
     <ClInclude Include="Src\BuildMessage.h" />
     <ClInclude Include="Src\BuildOutput.h" />
+    <ClInclude Include="Src\OutputColors.h" />
+    <ClInclude Include="Src\OutputColorsDialog.h" />
     <ClInclude Include="Src\ScriptRun.h" />
     <ClInclude Include="Src\SavedSearches.h" />
     <ClInclude Include="Src\ScriptDialog.h" />

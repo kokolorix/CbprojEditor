@@ -94,6 +94,8 @@ const std::vector<Card>& Cards()
          {IDM_RECENT_CLEAR}},
         {L"Tools", Kind::Action, L'\xE756', L"External tools", L"Programs, PowerShell and cmd commands in the menu Tools",
          {IDM_TOOLS_CONFIGURE}},
+        {nullptr, Kind::Action, L'\xE771', L"Output colors",
+         L"Rules and colors for the lines that a build writes, for light and dark", {IDM_OUTPUT_COLORS}},
         {L"About", Kind::Action, L'\xE72C', L"Check for updates", L"Asks GitHub for the latest release",
          {IDM_HELP_UPDATES}},
         {nullptr, Kind::Toggle, L'\xE895', L"Check for updates automatically",

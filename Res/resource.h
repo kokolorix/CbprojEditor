@@ -239,6 +239,22 @@
 #define IDC_OPTIONS_SYSVARS        1484
 #define IDC_OPTIONS_SYSVARS_TEXT   1485
 
+#define IDD_OUTPUT_COLORS          131
+#define IDC_COLORS_LIST            1501
+#define IDC_COLORS_ADD             1502
+#define IDC_COLORS_REMOVE          1503
+#define IDC_COLORS_UP              1504
+#define IDC_COLORS_DOWN            1505
+#define IDC_COLORS_PATTERN         1506
+#define IDC_COLORS_KIND            1507
+#define IDC_COLORS_CASE            1508
+#define IDC_COLORS_CASE_TEXT       1509
+#define IDC_COLORS_NOTE            1510
+#define IDC_COLORS_DEFAULTS        1511
+// One for each kind, in the order of OutputKind
+#define IDC_COLORS_LIGHT           1520
+#define IDC_COLORS_DARK            1530
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -297,6 +313,7 @@
 #define IDM_REBUILD_PROJECT   41208
 #define IDM_CLEAN_GROUP       41209
 #define IDM_CLEAN_PROJECT     41210
+#define IDM_OUTPUT_COLORS     41211
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

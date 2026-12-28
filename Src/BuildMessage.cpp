@@ -90,24 +90,6 @@ std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line)
     return std::nullopt;
 }
 
-bool IsBuildError(std::wstring_view line)
-{
-    line = Trimmed(WithoutNumber(Trimmed(line)));
-    if (line.starts_with(L'[')) { // "[bcc64x Error]", "[ilink32 Fatal Error]"
-        return line.substr(0, line.find(L']')).ends_with(L" Error");
-    }
-    // The word stands behind the place or the name of the tool, and a number or a colon behind the word.
-    for (const std::wstring_view word : {L": error", L": fatal error"}) {
-        for (size_t at = line.find(word); at != std::wstring_view::npos; at = line.find(word, at + 1)) {
-            const size_t end = at + word.size();
-            if (end == line.size() || line[end] == L' ' || line[end] == L':') {
-                return true;
-            }
-        }
-    }
-    return line.starts_with(L"error:") || line.starts_with(L"fatal error:");
-}
-
 std::wstring_view BuildNumber(std::wstring_view line)
 {
     const size_t end = std::min(line.find_first_not_of(L"0123456789"), line.size());

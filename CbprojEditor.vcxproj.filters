@@ -168,6 +168,12 @@
     <ClCompile Include="Src\BuildOutput.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\OutputColors.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\OutputColorsDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ScriptRun.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -476,6 +482,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\BuildOutput.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\OutputColors.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\OutputColorsDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ScriptRun.h">

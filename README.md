@@ -316,10 +316,13 @@ project of the selected node, otherwise the active one.
 *Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
 only deletes what a build has made. They work in the same way.
 
-All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
-*Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
-`devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
-since the last build is compiled.
+All changed files are saved first. Then the files for Visual Studio are generated, but only if they are out of date: a
+`.vcxproj` if it is missing or older than its `.cbproj`, the `.slnx` if it is missing or older than the `.groupproj`, or
+if one of its projects was generated. If nothing changes in an outdated file, it only gets the current time. Another
+change, such as one in an option set or in `CbprojEditor.VisualStudio.json`, needs *Generate Visual Studio Solution* or
+*Generate Visual Studio Project*, which always look at everything, see *Visual Studio*. Finally `devenv.com` builds this
+file, for the active configuration and platform, which the menu names. Only what has changed since the last build is
+compiled.
 
 - A group is built for what is active in its active project, otherwise in the first one. If another project has
   something else active, the output says so. The same nodes at the top of the group switch all projects.
@@ -332,8 +335,22 @@ since the last build is compiled.
   settings of the extension VisualSVN, with which `devenv.com` ends with an error. For a project it has only that one. It is
   deleted after the build.
 
-The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
+The pane below the file shows the output. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
+
+### Output colors
+The lines of the output have colors, as with the extension VSColorOutput for Visual Studio. View → Configure Output
+Colors, also on the settings page, changes them:
+
+- **Rules:** each one has a regular expression and a kind, such as *Error* or *Custom 1*. The first rule with a match
+  gives the whole line its color, so the order counts. Lines without a match are *Text*.
+- **Colors:** each kind has one color for the light theme and one for the dark theme.
+
+*OK* also colors the output that is there already. *Defaults* brings back the rules and the colors of CbprojEditor. The
+regular expressions are those of ICU, which is part of Windows; patterns of VSColorOutput mostly work as they are. With a
+high contrast theme of Windows only errors have a color of their own.
+
+What differs from the defaults is in `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.colors`, an XML file.
 
 ## Form designer
 A form file (`.dfm`) opens in the designer. The tabs below the middle switch between
@@ -653,10 +670,11 @@ and the options of the file view, the recent files, the tools and whether to loo
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
-default. `Src/Settings.h` lists the keys. In the same folder, `History.txt` has the
-visited places and `LastPlaces.txt` the last one in each project or group, see
-`Src/NavigationHistory.h`, and `CbprojEditor.searches` has the saved searches as XML, with
-the folders nested as in the tab.
+default. `Src/Settings.h` lists the keys. In the same folder, `CbprojEditor.colors` has
+the colors of the build output, see *Output colors*, `CbprojEditor.searches` the saved
+searches as XML with the folders nested as in the tab, `History.txt` the visited places
+and `LastPlaces.txt` the last one in each project or group, see
+`Src/NavigationHistory.h`.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in

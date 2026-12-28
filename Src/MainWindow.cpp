@@ -25,6 +25,7 @@
 #include "NewFileDialog.h"
 #include "NewProjectDialog.h"
 #include "OptionsDialog.h"
+#include "OutputColorsDialog.h"
 #include "Parallel.h"
 #include "ProjectEdit.h"
 #include "ProjectOptions.h"
@@ -765,6 +766,7 @@ bool MainWindow::CreateControls()
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId)) {
         return false;
     }
+    output_.SetColors(Settings::LoadOutputColors());
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
@@ -1271,6 +1273,9 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_OUTPUT:
         ShowOutput(!view_.output);
         SaveView();
+        break;
+    case IDM_OUTPUT_COLORS:
+        ConfigureOutputColors();
         break;
     case IDM_VIEW_BACK:
     case IDM_VIEW_FORWARD:
@@ -3639,6 +3644,7 @@ void MainWindow::StartBuild(BuildAction action, bool group)
     build.temporary = (content.kind == ProjectGroup::Kind::File ? content.path : build.file).parent_path() / build.file.stem();
     build.temporary += L".com.slnx";
     build_ = std::move(build);
+    request.outdatedOnly = true;
     StartGenerating(std::move(request));
 }
 
@@ -4414,6 +4420,19 @@ void MainWindow::ConfigureTools()
     }
     if (!error.empty()) {
         MessageBoxW(owner, (L"Cannot save the tools\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+}
+
+void MainWindow::ConfigureOutputColors()
+{
+    const HWND owner = GetLastActivePopup(hwnd_); // the settings page, if the command comes from there
+    const auto changed = EditOutputColors(owner, output_.Colors());
+    if (!changed || *changed == output_.Colors()) {
+        return;
+    }
+    output_.SetColors(*changed);
+    if (const std::wstring error = Settings::SaveOutputColors(*changed); !error.empty()) {
+        MessageBoxW(owner, (L"Cannot save the colors\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }
 }
 
