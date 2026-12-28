@@ -3529,6 +3529,7 @@ void MainWindow::StartBuild(BuildAction action, bool group)
     build.temporary = (content.kind == ProjectGroup::Kind::File ? content.path : build.file).parent_path() / build.file.stem();
     build.temporary += L".com.slnx";
     build_ = std::move(build);
+    request.outdatedOnly = true;
     StartGenerating(std::move(request));
 }
 

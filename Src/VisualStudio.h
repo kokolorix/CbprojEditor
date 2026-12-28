@@ -24,6 +24,9 @@ struct Request {
     std::filesystem::path only;     ///< Only this project is generated, and no solution; empty for all.
     std::filesystem::path solution; ///< The .slnx.
     bool replace = false;           ///< Also files that something else has made, see Report::foreign.
+    /// Only a project that is missing or older than its .cbproj, and the solution only if it is missing, older than the
+    /// group, or if one of its projects is generated.
+    bool outdatedOnly = false;
 };
 
 /// What Visual Studio can build, and the platform of C++Builder that this is.

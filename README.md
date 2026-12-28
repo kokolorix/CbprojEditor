@@ -306,8 +306,11 @@ project of the selected node, otherwise the active one.
 *Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
 only deletes what a build has made. They work in the same way.
 
-All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
-*Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
+All changed files are saved first. Then the files for Visual Studio are generated, but only if they are out of date: a
+`.vcxproj` if it is missing or older than its `.cbproj`, the `.slnx` if it is missing or older than the `.groupproj`, or if
+one of its projects was generated. Another change, such as one in an option set or in `CbprojEditor.VisualStudio.json`, needs
+*Generate Visual Studio Solution* or *Generate Visual Studio Project*, which always look at everything, see *Visual
+Studio*. Finally
 `devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
 since the last build is compiled.
 

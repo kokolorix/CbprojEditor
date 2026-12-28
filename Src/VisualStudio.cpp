@@ -252,7 +252,20 @@ struct Entry {
     std::vector<fs::path> scanned; ///< Its sources and headers.
     std::wstring error;
     bool wanted = false;           ///< It is to be generated.
+    bool upToDate = false;         ///< Its .vcxproj stays as it is, although it is wanted.
 };
+
+/// Whether the file is missing or older than the one that it is made from.
+bool IsOutdated(const fs::path& file, const fs::path& from)
+{
+    std::error_code error;
+    const fs::file_time_type made = fs::last_write_time(file, error);
+    if (error) {
+        return true;
+    }
+    const fs::file_time_type changed = fs::last_write_time(from, error);
+    return !error && changed > made;
+}
 
 using Indices = std::map<std::wstring, size_t, msbuild::LessNoCase>;
 
@@ -747,6 +760,21 @@ std::vector<Configuration> ConfigurationsOf(const Source& source, const Settings
     return result;
 }
 
+/// Those that the existing .vcxproj has too, as the generator may have left some out. All of them if it names none.
+std::vector<Configuration> ExistingOf(std::vector<Configuration> configurations, const xml::Node* project)
+{
+    std::vector<std::wstring> keys;
+    if (project) {
+        ForEach(*project, L"ProjectConfiguration",
+                [&keys](const xml::Node& node) { keys.emplace_back(node.Attribute(L"Include")); });
+    }
+    const auto missing = [&keys](const Configuration& configuration) { return !Contains(keys, configuration.Key()); };
+    if (!std::ranges::all_of(configurations, missing)) {
+        std::erase_if(configurations, missing);
+    }
+    return configurations;
+}
+
 class Run {
 public:
     Run(const Request& request, LoadProgress& progress, const std::stop_token& stop)
@@ -792,6 +820,7 @@ void Run::AddProjects(const std::vector<fs::path>& paths, bool ofGroup)
         if (known == entries_.end()) {
             known = entries_.emplace(entries_.end());
             known->source.path = path;
+            known->upToDate = request_.outdatedOnly && ofGroup && !IsOutdated(known->source.AsReference().path, path);
         }
         const size_t index = static_cast<size_t>(known - entries_.begin());
         if (ofGroup && std::ranges::find(group_, index) == group_.end()) {
@@ -936,6 +965,11 @@ void Run::FindConfigurations()
     for (Entry& entry : entries_) {
         if (entry.wanted && entry.source.root) {
             entry.source.configurations = ConfigurationsOf(entry.source, settings_, enabled);
+            if (entry.upToDate) {
+                entry.source.configurations = ExistingOf(std::move(entry.source.configurations),
+                                                         files_.Get(entry.source.AsReference().path).get());
+                ++report_.unchanged;
+            }
         }
     }
 }
@@ -960,6 +994,15 @@ std::vector<Configuration> Run::SolutionConfigurations() const
 
 void Run::WriteProjects()
 {
+    std::vector<size_t> wanted;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        if (entries_[i].wanted && !entries_[i].upToDate && entries_[i].error.empty()) {
+            wanted.push_back(i);
+        }
+    }
+    if (wanted.empty()) {
+        return;
+    }
     const fs::path root = BdsLibFolder().parent_path();
     bcb::SwitchReader switches(files_, root);
     std::vector<std::wstring> tools;
@@ -972,12 +1015,6 @@ void Run::WriteProjects()
             first = ReadSource(files_, settings_.buildFirst).AsReference();
         } catch (const xml::Error& error) {
             throw xml::Error(L"Cannot read " + settings_.buildFirst.wstring() + L"\n" + error.Message());
-        }
-    }
-    std::vector<size_t> wanted;
-    for (size_t i = 0; i < entries_.size(); ++i) {
-        if (entries_[i].wanted && entries_[i].error.empty()) {
-            wanted.push_back(i);
         }
     }
     ParallelFor(wanted.size(), stop_, [&](size_t i) {
@@ -1046,29 +1083,43 @@ Report Run::Execute()
         const fs::path& start = request_.group.empty() ? request_.projects.front() : request_.group;
         settings_ = LoadSettings(start.parent_path());
         AddProjects(request_.projects, true);
-        if (!settings_.allProjects.empty()) {
+        const auto toWrite = [](const Entry& entry) { return entry.wanted && !entry.upToDate; };
+        const bool projects = std::ranges::any_of(entries_, toWrite);
+        const bool solution = request_.only.empty() && (projects || !request_.outdatedOnly || request_.group.empty() ||
+                                                        IsOutdated(request_.solution, request_.group));
+        const bool anything = projects || solution; // otherwise only the targets are of interest
+        if (!anything && !request_.only.empty()) {
+            entries_.clear();
+            group_.clear();
+            AddProjects({request_.only}, true);
+        }
+        if (anything && !settings_.allProjects.empty()) {
             std::string text;
             if (const std::wstring error = ReadFileBytes(settings_.allProjects, text); !error.empty()) {
                 throw xml::Error(L"Cannot read " + settings_.allProjects.wstring() + L"\n" + error);
             }
             AddProjects(ProjectPaths(settings_.allProjects, text), false);
         }
-        progress_.total = 2 * entries_.size() +
-                          static_cast<size_t>(std::ranges::count_if(entries_, [](const Entry& e) { return e.wanted; }));
+        progress_.total = (anything ? 2 : 1) * entries_.size() +
+                          static_cast<size_t>(std::ranges::count_if(entries_, toWrite));
 
         ReadProjects();
         if (Canceled()) {
             return std::move(report_);
         }
-        FindDependencies();
+        if (anything) {
+            FindDependencies();
+        }
         if (Canceled()) {
             return std::move(report_);
         }
         FindConfigurations();
-        WriteProjects();
+        if (anything) {
+            WriteProjects();
+        }
         AddTargets();
         // A solution without one of its projects would be worse than the old one.
-        if (!Canceled() && request_.only.empty() && report_.errors.empty()) {
+        if (!Canceled() && solution && report_.errors.empty()) {
             WriteIfChanged(request_.solution,
                            MakeSolution(entries_, group_, GroupDependencies(), settings_, SolutionConfigurations(),
                                         request_.solution, files_),
