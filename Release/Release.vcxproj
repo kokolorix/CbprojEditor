@@ -69,14 +69,21 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 
   <!-- In Release whatever is selected in the solution: built from Visual Studio,
-       CurrentSolutionConfigurationContents would hold that selection (e.g. Debug). -->
-  <Target Name="PublishRelease" AfterTargets="Build">
+       CurrentSolutionConfigurationContents would hold that selection (e.g. Debug).
+       BuildingInsideVisualStudio=false: otherwise a build from Visual Studio leaves the
+       referenced projects (Scintilla, Lexilla) to the solution, which does not build them
+       for this one, and the linker takes whatever old library is there, or none.
+       msbuild Release\Release.vcxproj -t:BuildPlatforms -p:Platform=x64 builds without publishing. -->
+  <Target Name="BuildPlatforms">
     <MSBuild Projects="$(CbprojEditorRoot)CbprojEditor.vcxproj" Targets="Build"
-             Properties="Configuration=Release;Platform=x64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false"
+             Properties="Configuration=Release;Platform=x64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false;BuildingInsideVisualStudio=false"
              RemoveProperties="CurrentSolutionConfigurationContents;SolutionPath;SolutionFileName;SolutionName;SolutionExt;ReleaseDraft" />
     <MSBuild Projects="$(CbprojEditorRoot)CbprojEditor.vcxproj" Targets="Build"
-             Properties="Configuration=Release;Platform=ARM64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false"
+             Properties="Configuration=Release;Platform=ARM64;SolutionDir=$(CbprojEditorRoot);ShouldUnsetParentConfigurationAndPlatform=false;BuildingInsideVisualStudio=false"
              RemoveProperties="CurrentSolutionConfigurationContents;SolutionPath;SolutionFileName;SolutionName;SolutionExt;ReleaseDraft" />
+  </Target>
+
+  <Target Name="PublishRelease" AfterTargets="Build" DependsOnTargets="BuildPlatforms">
     <PropertyGroup>
       <CbprojEditorX64Exe>$(CbprojEditorRoot)Bin\x64\Release\CbprojEditor.exe</CbprojEditorX64Exe>
       <CbprojEditorArm64Exe>$(CbprojEditorRoot)Bin\ARM64\Release\CbprojEditor.exe</CbprojEditorArm64Exe>
