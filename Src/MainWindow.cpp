@@ -3515,9 +3515,29 @@ void MainWindow::StartBuild(bool group)
     }
     vs::Request request = GenerateRequest(group ? std::filesystem::path() : project->path);
     build.file = group ? request.solution : std::filesystem::path(project->path).replace_extension(L".vcxproj");
+    if (const ProjectGroup& content = tree_.Content(); !group && content.kind == ProjectGroup::Kind::File) {
+        build.solution = std::filesystem::path(content.path).replace_extension(L".slnx");
+    }
     build_ = std::move(build);
     StartGenerating(std::move(request));
 }
+
+namespace {
+
+/// An argument for MSBuild that sets a property.
+std::wstring PropertyArgument(const wchar_t* name, const std::wstring& value)
+{
+    std::wstring text;
+    for (const wchar_t c : value) {
+        text += c == L'%' ? L"%25" : c == L';' ? L"%3B" : std::wstring(1, c);
+    }
+    if (text.ends_with(L'\\')) {
+        text += L'\\'; // a single one would belong to the quotation mark
+    }
+    return std::format(L" \"-p:{}={}\"", name, text);
+}
+
+} // namespace
 
 /// Calls MSBuild for the files that the generator has made.
 void MainWindow::RunBuild(const Build& build, const vs::Report& report)
@@ -3545,6 +3565,16 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
         call.parameters = std::format(L"\"{}\" -t:Build -p:Configuration={} -p:Platform={} -m -nr:false -nologo "
                                       L"-v:minimal -clp:Summary",
                                       build.file.wstring(), target->configuration, target->platform);
+        if (EqualNoCase(build.file.extension().native(), L".vcxproj")) {
+            // Only this one: the project that a solution builds first is a reference of all others.
+            call.parameters += L" -p:BuildProjectReferences=false";
+            if (!build.solution.empty()) { // scripts and templates count on what a solution sets
+                call.parameters += PropertyArgument(L"SolutionDir", (build.solution.parent_path() / L"").wstring()) +
+                                   PropertyArgument(L"SolutionPath", build.solution.wstring()) +
+                                   PropertyArgument(L"SolutionFileName", build.solution.filename().wstring()) +
+                                   PropertyArgument(L"SolutionName", build.solution.stem().wstring());
+            }
+        }
         call.folder     = build.file.parent_path().wstring();
         call.console    = true;
         call.hidden     = true;

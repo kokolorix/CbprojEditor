@@ -313,7 +313,8 @@ since the last build is compiled.
 - Visual Studio has only Debug and Release, and as platforms those that the projects were generated for.
 - The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. Its extensions are not
   loaded, and the Build Tools are enough.
-- The projects that the selected one depends on are built before it, as far as their `.vcxproj` files are there.
+- A project is built alone; those that it depends on have to be there already. The group builds all of them in the right
+  order. `$(SolutionDir)` and the like have the same values in both cases.
 
 The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.

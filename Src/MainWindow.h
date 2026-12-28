@@ -228,6 +228,7 @@ private:
     /// What waits for the generator.
     struct Build {
         std::filesystem::path file; ///< The .slnx or the .vcxproj.
+        std::filesystem::path solution; ///< For a project: that of its group, also if it is not there. Empty without one.
         std::wstring configuration;
         std::wstring platform;      ///< Of C++Builder.
         std::wstring note;          ///< For the output; empty if there is none.
