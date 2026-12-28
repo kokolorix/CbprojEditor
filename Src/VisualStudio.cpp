@@ -76,6 +76,44 @@ std::wstring InstalledToolset()
     return {};
 }
 
+/// Where the paths in the settings begin: at the folder of their file, or at the first one below it, on the way to
+/// the group, that has all the files they name. So one file can serve several source trees next to each other.
+///
+/// @param file    Of the settings, in the folder of the group or above it.
+/// @param folder  Of the group.
+fs::path BaseOfSettings(const json::Value& root, const fs::path& file, const fs::path& folder)
+{
+    std::vector<std::pair<std::wstring, std::wstring>> named; // entry and path
+    for (const wchar_t* entry : {L"allProjects", L"solutionTemplate", L"makefileTemplate", L"userTemplate",
+                                 L"buildFirst", L"buildLast"}) {
+        named.emplace_back(entry, root.Text(entry));
+    }
+    for (const std::wstring& import : Texts(root.Find(L"imports"))) {
+        named.emplace_back(L"imports", import);
+    }
+    std::erase_if(named, [](const auto& entry) { // a macro is only known to MSBuild
+        return entry.second.empty() || entry.second.find(L"$(") != std::wstring::npos;
+    });
+    const auto missingIn = [&named](const fs::path& base) {
+        return std::ranges::find_if(named, [&base](const auto& entry) {
+            std::error_code error;
+            return !fs::exists(base / entry.second, error);
+        });
+    };
+    std::vector<fs::path> bases{folder};
+    while (bases.back() != file.parent_path()) {
+        bases.push_back(bases.back().parent_path());
+    }
+    for (auto base = bases.rbegin(); base != bases.rend(); ++base) {
+        if (missingIn(*base) == named.end()) {
+            return *base;
+        }
+    }
+    const auto& [entry, path] = *missingIn(file.parent_path());
+    throw xml::Error(std::format(L"{}\nThe entry {} names a file that does not exist: {}", file.wstring(), entry,
+                                 (file.parent_path() / path).lexically_normal().wstring()));
+}
+
 /// The settings from the folder or the nearest one above it that has some.
 Settings LoadSettings(const fs::path& folder)
 {
@@ -100,11 +138,12 @@ Settings LoadSettings(const fs::path& folder)
     if (!root || root->type != json::Value::Type::Object) {
         throw xml::Error(file.wstring() + L" is not valid JSON.");
     }
+    const fs::path base = BaseOfSettings(*root, file, folder);
     const auto path = [&](const wchar_t* name) {
         const std::wstring value = root->Text(name);
-        return value.empty() ? fs::path() : (at / value).lexically_normal();
+        return value.empty() ? fs::path() : (base / value).lexically_normal();
     };
-    settings.folder             = at;
+    settings.folder             = base;
     settings.toolset            = root->Find(L"toolset") ? root->Text(L"toolset") : InstalledToolset();
     settings.platforms          = Texts(root->Find(L"platforms"));
     settings.allProjects        = path(L"allProjects");
