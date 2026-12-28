@@ -429,11 +429,21 @@ void Normalize(xml::Node& node)
     std::ranges::sort(node.children, {}, xml::Write);
 }
 
-bool SameFile(const std::string& a, const std::string& b)
+size_t CountIds(const xml::Node& solution)
 {
-    xml::Node x = xml::Parse(a);
-    xml::Node y = xml::Parse(b);
+    size_t count = 0;
+    ForEach(solution, L"Project", [&count](const xml::Node& node) { count += node.Attribute(L"Id").empty() ? 0 : 1; });
+    return count;
+}
+
+bool SameFile(const std::string& present, const std::string& wanted)
+{
+    xml::Node x = xml::Parse(present);
+    xml::Node y = xml::Parse(wanted);
     if (x.name == L"Solution" && y.name == L"Solution") {
+        if (CountIds(x) < CountIds(y)) { // see AddIds()
+            return false;
+        }
         Normalize(x);
         Normalize(y);
     }
@@ -578,11 +588,35 @@ xml::Node* FindProject(xml::Node& parent, std::wstring_view path)
     return nullptr;
 }
 
+/// Gives each project its GUID. Without that devenv.com adds it itself while it builds, and that build fails for Release.
+void AddIds(xml::Node& parent, const fs::path& folder, const std::map<std::wstring, std::wstring, msbuild::LessNoCase>& known,
+            msbuild::Files& files)
+{
+    for (xml::Node& node : parent.children) {
+        if (node.name == L"Project" && node.Attribute(L"Id").empty()) {
+            const std::wstring path(node.Attribute(L"Path"));
+            const auto generated = known.find(path);
+            std::wstring guid;
+            try {
+                guid = generated != known.end() ? generated->second
+                                                : ReadSource(files, (folder / path).lexically_normal()).guid;
+            } catch (const xml::Error&) { // a project of another kind in the template
+            }
+            std::erase_if(guid, [](wchar_t c) { return c == L'{' || c == L'}'; });
+            std::ranges::transform(guid, guid.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            if (!guid.empty()) {
+                node.attributes.emplace_back(L"Id", std::move(guid));
+            }
+        }
+        AddIds(node, folder, known, files);
+    }
+}
+
 /// @param projects  Those of the solution.
 /// @param own       What the group itself says about their dependencies, by project.
 std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> projects,
                          const std::map<size_t, std::vector<size_t>>& own, const Settings& settings,
-                         const std::vector<Configuration>& configurations, const fs::path& file)
+                         const std::vector<Configuration>& configurations, const fs::path& file, msbuild::Files& files)
 {
     const fs::path folder = file.parent_path();
     const auto pathOf = [&](size_t index) { return SolutionPath(folder, entries[index].source.AsReference().path); };
@@ -652,6 +686,11 @@ std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> 
                          xml::Node{L"Project", {}, {{L"Path", path}}, {}, {}});
         }
     }
+    std::map<std::wstring, std::wstring, msbuild::LessNoCase> guids; // by path
+    for (const size_t index : projects) {
+        guids.emplace(pathOf(index), entries[index].source.guid);
+    }
+    AddIds(solution, folder, guids, files);
     return std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution);
 }
 
@@ -1032,7 +1071,7 @@ Report Run::Execute()
         if (!Canceled() && request_.only.empty() && report_.errors.empty()) {
             WriteIfChanged(request_.solution,
                            MakeSolution(entries_, group_, GroupDependencies(), settings_, SolutionConfigurations(),
-                                        request_.solution),
+                                        request_.solution, files_),
                            request_.replace ? fs::path() : request_.solution, report_, mutex_);
         }
     } catch (const xml::Error& error) {
