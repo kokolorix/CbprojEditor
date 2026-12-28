@@ -4366,9 +4366,10 @@ void MainWindow::UpdateRunCommands()
     const std::filesystem::path& own = project ? project->path : group;
     const auto update = [&](int id, const wchar_t* action, bool ofGroup, const wchar_t* keys) {
         const Project* target = BuildProject(ofGroup);
-        std::wstring text = action + std::wstring(ofGroup ? L" Group" : L" Project");
+        std::wstring text = action + std::wstring(ofGroup ? L" all Projects" : L" Project");
         if (target) {
-            text = std::format(L"{} \"{}\" ({}, {})", action, MenuText((ofGroup ? group : own).filename().wstring()),
+            const std::wstring name = MenuText((ofGroup ? group : own).filename().wstring());
+            text = std::format(L"{} ({}, {})", ofGroup ? text + L" from '" + name + L"'" : action + (L" \"" + name + L"\""),
                                MenuText(target->activeConfiguration), PlatformDisplayName(target->activePlatform));
         }
         SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (text + keys).c_str());
