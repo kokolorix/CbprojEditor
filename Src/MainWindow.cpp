@@ -11,7 +11,6 @@
 #include <iterator>
 #include <set>
 #include <string>
-#include <tuple>
 #include <utility>
 
 #include "AboutDialog.h"
@@ -712,7 +711,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CLOSE:
         FinishEditing();
         if (!building_.empty() &&
-            MessageBoxW(hwnd_, (building_ + L" is being built. Stop that?").c_str(), kTitle,
+            MessageBoxW(hwnd_, (L"A build of " + building_ + L" is running. Stop it?").c_str(), kTitle,
                         MB_YESNO | MB_ICONQUESTION) != IDYES) {
             return 0;
         }
@@ -1241,7 +1240,15 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_BUILD_GROUP:
     case IDM_BUILD_PROJECT:
-        StartBuild(id == IDM_BUILD_GROUP);
+        StartBuild(BuildAction::Build, id == IDM_BUILD_GROUP);
+        break;
+    case IDM_REBUILD_GROUP:
+    case IDM_REBUILD_PROJECT:
+        StartBuild(BuildAction::Rebuild, id == IDM_REBUILD_GROUP);
+        break;
+    case IDM_CLEAN_GROUP:
+    case IDM_CLEAN_PROJECT:
+        StartBuild(BuildAction::Clean, id == IDM_CLEAN_GROUP);
         break;
     case IDM_BUILD_STOP:
         StopBuild();
@@ -1632,13 +1639,13 @@ void MainWindow::ShowTreeMenu(POINT point)
     case ProjectTree::Kind::Group:
         AppendCommands(menu, {IDM_FILE_ADD, IDM_FILE_NEW_PROJECT});
         appendSeparator();
-        appendPossible({IDM_BUILD_GROUP, IDM_BUILD_STOP});
+        appendPossible({IDM_BUILD_GROUP, IDM_REBUILD_GROUP, IDM_CLEAN_GROUP, IDM_BUILD_STOP});
         appendSeparator();
         appendPossible({IDM_BUILD_ORDER, IDM_GENERATE_SOLUTION});
         appendFile(true);
         break;
     case ProjectTree::Kind::Project:
-        appendPossible({IDM_BUILD_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN});
+        appendPossible({IDM_BUILD_PROJECT, IDM_REBUILD_PROJECT, IDM_CLEAN_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN});
         appendSeparator();
         appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
         appendSeparator();
@@ -3486,7 +3493,7 @@ const Project* MainWindow::BuildProject(bool group) const
 }
 
 /// Brings the files for Visual Studio up to date first; OnGenerated() goes on.
-void MainWindow::StartBuild(bool group)
+void MainWindow::StartBuild(BuildAction action, bool group)
 {
     if (generator_.Running() || loader_.Running() || build_ || !building_.empty() || !BuildProject(group)) {
         return;
@@ -3499,6 +3506,7 @@ void MainWindow::StartBuild(bool group)
         return;
     }
     Build build;
+    build.action        = action;
     build.configuration = project->activeConfiguration;
     build.platform      = project->activePlatform;
     if (group) {
@@ -3545,7 +3553,9 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
         tools::Call call;
         buildTarget_    = target->configuration + L'|' + target->platform;
         call.program    = devenv.wstring();
-        call.parameters = L'"' + build.temporary.wstring() + L"\" /Build \"" + buildTarget_ + L'"';
+        call.parameters = L'"' + build.temporary.wstring() + (build.action == BuildAction::Build     ? L"\" /Build \""
+                                                                 : build.action == BuildAction::Rebuild ? L"\" /Rebuild \""
+                                                                                                        : L"\" /Clean \"") + buildTarget_ + L'"';
         call.folder     = build.temporary.parent_path().wstring();
         call.console    = true;
         call.hidden     = true;
@@ -3575,10 +3585,14 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
         return;
     }
     building_     = name;
+    buildAction_  = build.action;
     buildStopped_ = false;
     buildStart_   = GetTickCount64();
     ShowOutput(true);
-    SetStatus(L"Building " + name + L" for " + buildTarget_ + L" (Ctrl+Break stops)");
+    const std::wstring doing = build.action == BuildAction::Build     ? L"Building "
+                               : build.action == BuildAction::Rebuild ? L"Rebuilding "
+                                                                      : L"Cleaning ";
+    SetStatus(doing + name + L" for " + buildTarget_ + L" (Ctrl+Break stops)");
 }
 
 void MainWindow::OnBuildNews()
@@ -3593,8 +3607,11 @@ void MainWindow::OnBuildNews()
     if (news.exitCode) {
         RemoveBuildSolution();
         const wchar_t* result = buildStopped_ ? L"stopped" : *news.exitCode == 0 ? L"succeeded" : L"failed";
+        const wchar_t* action = buildAction_ == BuildAction::Build     ? L"Build"
+                                : buildAction_ == BuildAction::Rebuild ? L"Rebuild"
+                                                                       : L"Clean";
         const std::wstring text =
-            std::format(L"Build of {} for {} {} after {:.1f} s", std::exchange(building_, {}), buildTarget_, result,
+            std::format(L"{} of {} for {} {} after {:.1f} s", action, std::exchange(building_, {}), buildTarget_, result,
                         static_cast<double>(GetTickCount64() - buildStart_) / 1000);
         output_.Append(L"\n" + text + L"\n");
         SetStatus(text);
@@ -4342,18 +4359,23 @@ void MainWindow::UpdateRunCommands()
 
     const bool busy = generator_.Running() || build_ || !building_.empty();
     const std::filesystem::path& group = tree_.Content().path;
-    for (const auto& [id, target, file, text, keys] :
-         {std::tuple{IDM_BUILD_GROUP, BuildProject(true), &group, L"Build Group", L"\tCtrl+Shift+F9"},
-          std::tuple{IDM_BUILD_PROJECT, BuildProject(false), project ? &project->path : &group, L"Build Project",
-                     L"\tCtrl+F9"}}) {
-        std::wstring label = text;
+    const std::filesystem::path& own = project ? project->path : group;
+    const auto update = [&](int id, const wchar_t* action, bool ofGroup, const wchar_t* keys) {
+        const Project* target = BuildProject(ofGroup);
+        std::wstring text = action + std::wstring(ofGroup ? L" Group" : L" Project");
         if (target) {
-            label = L"Build \"" + MenuText(file->filename().wstring()) + L"\" (" + MenuText(target->activeConfiguration) +
-                    L", " + PlatformDisplayName(target->activePlatform) + L")";
+            text = std::format(L"{} \"{}\" ({}, {})", action, MenuText((ofGroup ? group : own).filename().wstring()),
+                               MenuText(target->activeConfiguration), PlatformDisplayName(target->activePlatform));
         }
-        SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (label + keys).c_str());
+        SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (text + keys).c_str());
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (target && !busy ? MF_ENABLED : MF_GRAYED));
-    }
+    };
+    update(IDM_BUILD_GROUP, L"Build", true, L"\tCtrl+Shift+F9");
+    update(IDM_REBUILD_GROUP, L"Rebuild", true, L"");
+    update(IDM_CLEAN_GROUP, L"Clean", true, L"");
+    update(IDM_BUILD_PROJECT, L"Build", false, L"\tCtrl+F9");
+    update(IDM_REBUILD_PROJECT, L"Rebuild", false, L"\tShift+F9");
+    update(IDM_CLEAN_PROJECT, L"Clean", false, L"");
     EnableMenuItem(GetMenu(hwnd_), IDM_BUILD_STOP, MF_BYCOMMAND | (building_.empty() ? MF_GRAYED : MF_ENABLED));
 }
 

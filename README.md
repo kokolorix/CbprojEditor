@@ -303,6 +303,9 @@ Project → Build with the name of the group (Ctrl+Shift+F9), also in the contex
 project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
 project of the selected node, otherwise the active one.
 
+*Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
+only deletes what a build has made. They work in the same way.
+
 All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
 *Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
 `devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed

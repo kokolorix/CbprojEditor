@@ -225,8 +225,10 @@ private:
     vs::Request GenerateRequest(const std::filesystem::path& only) const;
 
     // Building with Visual Studio
+    enum class BuildAction { Build, Rebuild, Clean };
     /// What waits for the generator.
     struct Build {
+        BuildAction action = BuildAction::Build;
         std::filesystem::path file; ///< The .slnx or the .vcxproj.
         std::filesystem::path temporary; ///< The solution for devenv.com, see vs::WriteBuildSolution().
         std::wstring configuration;
@@ -234,7 +236,7 @@ private:
         std::wstring note;          ///< For the output; empty if there is none.
     };
     const Project* BuildProject(bool group) const;
-    void StartBuild(bool group);
+    void StartBuild(BuildAction action, bool group);
     void RunBuild(const Build& build, const vs::Report& report);
     void OnBuildNews();
     void StopBuild();
@@ -308,6 +310,7 @@ private:
     std::optional<Build> build_;    ///< Is to start when the generator is done.
     std::wstring building_;         ///< The name of what is being built; empty if nothing is.
     std::filesystem::path buildSolution_; ///< The temporary one, until the build has ended.
+    BuildAction buildAction_ = BuildAction::Build;
     std::wstring buildTarget_;      ///< Such as "Debug|x64".
     bool buildStopped_ = false;     ///< By the user.
     ULONGLONG buildStart_ = 0;
