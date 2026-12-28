@@ -183,6 +183,30 @@ bool Contains(const SearchEntry& folder, const SearchParameters& search)
     });
 }
 
+/// Folders are the same by their name, searches by name and parameters, or else by one that has only other parameters.
+void TakeIds(SearchEntry& folder, const SearchEntry& before)
+{
+    folder.id = before.id;
+    std::vector<const SearchEntry*> old;
+    std::ranges::transform(before.children, std::back_inserter(old), [](const SearchEntry& entry) { return &entry; });
+    std::vector<SearchEntry*> open;
+    std::ranges::transform(folder.children, std::back_inserter(open), [](SearchEntry& entry) { return &entry; });
+    for (const bool exact : {true, false}) {
+        std::erase_if(open, [&old, exact](SearchEntry* entry) {
+            const auto found = std::ranges::find_if(old, [entry, exact](const SearchEntry* other) {
+                return other->folder == entry->folder && other->name == entry->name &&
+                       (!exact || other->search == entry->search);
+            });
+            if (found == old.end()) {
+                return false;
+            }
+            TakeIds(*entry, **found);
+            old.erase(found); // each one only once
+            return true;
+        });
+    }
+}
+
 std::optional<std::chrono::sys_days> DayOf(std::wstring_view time)
 {
     int year       = 0;
@@ -303,6 +327,17 @@ std::wstring SavedSearches::Write(const std::filesystem::path& file) const
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
     return WriteFileBytes(file, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" + xml::Write(root));
+}
+
+void SavedSearches::KeepIds(const SavedSearches& before)
+{
+    TakeIds(root_, before.root_);
+    for (RecentSearch& recent : recent_) { // there each search is only once
+        const auto found = std::ranges::find(before.recent_, recent.search, &RecentSearch::search);
+        if (found != before.recent_.end()) {
+            recent.id = found->id;
+        }
+    }
 }
 
 const SearchEntry* SavedSearches::Find(unsigned id) const

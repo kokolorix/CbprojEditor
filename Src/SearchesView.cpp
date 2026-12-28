@@ -16,6 +16,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"CbprojEditorSearchesView";
 constexpr wchar_t kTitle[]     = L"Saved Searches";
 constexpr UINT kRenameMessage  = WM_APP; // the tree must not be built again while it tells about the new name
+constexpr UINT kRunMessage     = WM_APP + 1; // after a double click the tree takes the focus once more
 constexpr UINT_PTR kDragTimer  = 1;
 constexpr UINT kDragInterval   = 100; // ms; the tree scrolls by one line each time
 constexpr int kDetailLines     = 5;
@@ -90,6 +91,9 @@ LRESULT SearchesView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (const unsigned id = std::exchange(renamed_, 0)) {
             Change([this, id] { return searches_.Rename(id, newName_); }, id);
         }
+        return 0;
+    case kRunMessage:
+        RunSelected();
         return 0;
     case WM_NOTIFY:
         return OnNotify(*reinterpret_cast<NMHDR*>(lParam));
@@ -277,7 +281,9 @@ void SearchesView::Reload()
     }
     fileTime_ = time;
     try {
-        searches_ = SavedSearches::Read(file_);
+        SavedSearches searches = SavedSearches::Read(file_);
+        searches.KeepIds(searches_); // what the user is working on may be known by its ID only
+        searches_ = std::move(searches);
         problem_.clear();
     } catch (const xml::Error& problem) {
         searches_ = {};
@@ -313,6 +319,9 @@ bool SearchesView::Change(const std::function<bool()>& change, unsigned select)
     const bool changed = change();
     const bool saved   = changed && Save();
     Rebuild(select);
+    if (!changed) {
+        Ask(L"This is no longer there, since another window has changed the saved searches.", MB_OK | MB_ICONINFORMATION);
+    }
     return saved;
 }
 
@@ -765,7 +774,7 @@ LRESULT SearchesView::OnNotify(NMHDR& header)
         if (!SearchOf(NodeOf(TreeView_HitTest(tree_, &hit)))) {
             return 0; // a folder opens or closes
         }
-        RunSelected();
+        PostMessageW(hwnd_, kRunMessage, 0, 0);
         return TRUE;
     }
     case NM_RETURN:

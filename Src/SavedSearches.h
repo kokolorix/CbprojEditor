@@ -59,6 +59,9 @@ public:
     /// Returns the reason if that fails, otherwise an empty string.
     std::wstring Write(const std::filesystem::path& file) const;
 
+    /// Gives the entries that were there before the IDs they had, after the file was read again.
+    void KeepIds(const SavedSearches& before);
+
     /// The folder that holds everything the user has saved. It has no name.
     const SearchEntry& Root() const { return root_; }
     /// The latest first.
