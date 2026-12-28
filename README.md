@@ -312,7 +312,8 @@ since the last build is compiled.
 - Visual Studio has only Debug and Release, and as platforms those that the projects were generated for.
 - The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. The Build Tools alone
   have no `devenv.com`.
-- A project is built without the others that it depends on; the group builds them in the right order.
+- Once the solution of the group exists, Visual Studio also builds the projects that the selected one depends on, in the right
+  order. Without it the project is built alone.
 
 The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
