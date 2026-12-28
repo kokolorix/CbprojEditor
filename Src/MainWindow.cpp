@@ -11,6 +11,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "AboutDialog.h"
@@ -61,6 +62,7 @@ constexpr int kTabsId          = 108;
 constexpr int kFileTabsId      = 109;
 constexpr int kDesignerId      = 110;
 constexpr int kFormPanelId     = 111;
+constexpr int kOutputId        = 112;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -70,6 +72,8 @@ constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
 constexpr int kMinFileWidth    = 200; // at 96 DPI
 constexpr int kMinPropertiesWidth = 200; // at 96 DPI
+constexpr int kMinFileHeight   = 100; // at 96 DPI
+constexpr int kMinOutputHeight = 60;  // at 96 DPI
 constexpr int kProgressWidth   = 240; // at 96 DPI
 constexpr int kZoomWidth       = 80;  // at 96 DPI
 constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, so that it seldom moves
@@ -78,6 +82,7 @@ constexpr UINT kTextMessage    = WM_APP + 3; // the text in the editor differs f
 constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
 constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
 constexpr UINT kGeneratedMessage = WM_APP + 6;
+constexpr UINT kBuildMessage   = WM_APP + 7; // see OnBuildNews()
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -390,6 +395,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
         ShowProperties(view_.properties);
+        ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
         ShowPage(view_.filesystem);
         UpdateState();
@@ -423,6 +429,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case kGeneratedMessage:
         OnGenerated(wParam);
+        return 0;
+    case kBuildMessage:
+        OnBuildNews();
         return 0;
     case kTextMessage:
         MarkModified();
@@ -485,6 +494,12 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (LOWORD(wParam) == kValueId) { // a notification of the edit control, not a command
             return 0;
         }
+        if (LOWORD(wParam) == kOutputId) {
+            if (HIWORD(wParam) == BuildOutput::kGo) {
+                GoToMessage();
+            }
+            return 0;
+        }
         if (LOWORD(wParam) == kFileId && HIWORD(wParam) > FileView::kFindToggled) {
             OnFileCommand(HIWORD(wParam));
             return 0;
@@ -500,6 +515,12 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
+        if (header->hwndFrom == output_.Handle()) {
+            if (header->code == SCN_DOUBLECLICK) { // once Scintilla is done with the click
+                PostMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(kOutputId, BuildOutput::kGo), 0);
+            }
+            return 0;
+        }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_GETINFOTIPW) {
             if (dropping_) { // the tree still asks when it scrolls
                 reinterpret_cast<NMTVGETINFOTIPW*>(lParam)->pszText[0] = L'\0';
@@ -627,7 +648,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect()}) {
+        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect(), OutputSplitterRect()}) {
             FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
         }
         EndPaint(hwnd_, &ps);
@@ -641,6 +662,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         const RECT propertiesSplitter = PropertiesSplitterRect();
         if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&propertiesSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+            return TRUE;
+        }
+        const RECT outputSplitter = OutputSplitterRect();
+        if (LOWORD(lParam) == HTCLIENT && PtInRect(&outputSplitter, point)) {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
             return TRUE;
         }
         break;
@@ -685,6 +711,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_CLOSE:
         FinishEditing();
+        if (!building_.empty() &&
+            MessageBoxW(hwnd_, (building_ + L" is being built. Stop that?").c_str(), kTitle,
+                        MB_YESNO | MB_ICONQUESTION) != IDYES) {
+            return 0;
+        }
         if (!ConfirmDiscard()) {
             return 0;
         }
@@ -699,6 +730,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_DESTROY:
         loader_.Cancel();
         generator_.Cancel();
+        buildRun_.Stop();
         Updater::Stop();
         PostQuitMessage(0);
         return 0;
@@ -719,7 +751,7 @@ bool MainWindow::CreateControls()
         !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem"}) || !file_.Create(hwnd_, kFileId) ||
         !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
         !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
-        !properties_.Create(hwnd_, kPropertiesId, kValueId)) {
+        !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId)) {
         return false;
     }
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
@@ -758,7 +790,7 @@ bool MainWindow::CreateControls()
         button(Icon::Back, IDM_VIEW_BACK, 0, L"Back (Alt+Left)"),
         button(Icon::Forward, IDM_VIEW_FORWARD, 0, L"Forward (Alt+Right)"),
         separator,
-        button(Icon::Run, IDM_PROJECT_RUN, 0, L"Run (F9)"), // see UpdateRunCommand()
+        button(Icon::Run, IDM_PROJECT_RUN, 0, L"Run (F9)"), // see UpdateRunCommands()
         separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
@@ -795,6 +827,7 @@ void MainWindow::ApplyDpi()
     fileTabs_.SetFont(font, dpi_);
     designer_.SetFont(font, dpi_);
     properties_.SetFont(font, dpi_);
+    output_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (font_) {
@@ -851,6 +884,7 @@ void MainWindow::ApplyTheme()
     fileTabs_.ApplyTheme();
     designer_.ApplyTheme();
     properties_.ApplyTheme();
+    output_.ApplyTheme();
     UpdateIcons();
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
@@ -1005,8 +1039,31 @@ RECT MainWindow::PropertiesSplitterRect() const
     return {left, tree.top, left + width, tree.bottom};
 }
 
+/// Between the file and the output of a build; empty while that is hidden.
+RECT MainWindow::OutputSplitterRect() const
+{
+    if (!view_.output) {
+        return {};
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const RECT tree  = TreeSplitterRect();
+    const int width  = Scale(kSplitterWidth);
+    const int right  = view_.properties ? PropertiesSplitterRect().left : client.right;
+    // In a low window the output gives way to the file, but not completely.
+    const int highest = std::max<int>(tree.bottom - tree.top - width - Scale(kMinFileHeight), Scale(kMinOutputHeight));
+    const int top     = std::max<int>(tree.bottom - std::min(Scale(view_.outputHeight), highest) - width, tree.top);
+    return {tree.right, top, right, top + width};
+}
+
 void MainWindow::StartDragging(POINT point)
 {
+    if (const RECT outputSplitter = OutputSplitterRect(); PtInRect(&outputSplitter, point)) {
+        SetCapture(hwnd_);
+        dragging_   = Splitter::Output;
+        dragOffset_ = point.y - outputSplitter.top;
+        return;
+    }
     const RECT treeSplitter = TreeSplitterRect();
     const RECT propertiesSplitter = PropertiesSplitterRect();
     if (PtInRect(&treeSplitter, point)) {
@@ -1039,6 +1096,12 @@ void MainWindow::Drag(POINT point)
         const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
         view_.propertiesWidth = std::max(kMinPropertiesWidth, std::min(width, limit));
         Layout();
+    } else if (dragging_ == Splitter::Output) {
+        const RECT tree  = TreeSplitterRect();
+        const int limit  = unscale(tree.bottom - tree.top) - kSplitterWidth - kMinFileHeight;
+        const int height = unscale(tree.bottom - (point.y - dragOffset_)) - kSplitterWidth;
+        view_.outputHeight = std::max(kMinOutputHeight, std::min(height, limit));
+        Layout();
     }
 }
 
@@ -1060,6 +1123,11 @@ void MainWindow::Layout()
     GetClientRect(hwnd_, &client);
     const RECT right = PropertiesSplitterRect();
     RECT middle{splitter.right, splitter.top, view_.properties ? right.left : client.right, splitter.bottom};
+    if (view_.output) {
+        const RECT output = OutputSplitterRect();
+        output_.Move({output.left, output.bottom, output.right, splitter.bottom});
+        middle.bottom = output.top;
+    }
     if (FormShown()) { // with tabs like those on the left
         const int top = std::max<int>(middle.top, middle.bottom - fileTabs_.Height());
         MoveWindow(fileTabs_.Handle(), middle.left, top, std::max(0L, middle.right - middle.left), middle.bottom - top, TRUE);
@@ -1169,6 +1237,17 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PROJECT_RUN:
         RunProject();
+        break;
+    case IDM_BUILD_GROUP:
+    case IDM_BUILD_PROJECT:
+        StartBuild(id == IDM_BUILD_GROUP);
+        break;
+    case IDM_BUILD_STOP:
+        StopBuild();
+        break;
+    case IDM_VIEW_OUTPUT:
+        ShowOutput(!view_.output);
+        SaveView();
         break;
     case IDM_VIEW_BACK:
     case IDM_VIEW_FORWARD:
@@ -1332,6 +1411,9 @@ void MainWindow::OnCommand(int id)
             CancelLoading();
         } else if (generator_.Running()) {
             generator_.Stop();
+        } else if (GetFocus() == output_.Handle()) {
+            ShowOutput(false);
+            SaveView();
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
@@ -1549,11 +1631,13 @@ void MainWindow::ShowTreeMenu(POINT point)
     case ProjectTree::Kind::Group:
         AppendCommands(menu, {IDM_FILE_ADD, IDM_FILE_NEW_PROJECT});
         appendSeparator();
+        appendPossible({IDM_BUILD_GROUP, IDM_BUILD_STOP});
+        appendSeparator();
         appendPossible({IDM_BUILD_ORDER, IDM_GENERATE_SOLUTION});
         appendFile(true);
         break;
     case ProjectTree::Kind::Project:
-        appendPossible({IDM_PROJECT_RUN});
+        appendPossible({IDM_BUILD_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN});
         appendSeparator();
         appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
         appendSeparator();
@@ -2093,7 +2177,7 @@ void MainWindow::ShowSelection()
     ShowDesigner();
     ShowFileStatus();
     UpdateFindCommands();
-    UpdateRunCommand();
+    UpdateRunCommands();
 }
 
 void MainWindow::ShowProjectSelection()
@@ -3220,7 +3304,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
-    UpdateRunCommand();
+    UpdateRunCommands();
     const bool designing = Designing();
     for (int id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_HIDE; ++id) {
         const bool enabled = designing && designer_.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
@@ -3237,7 +3321,7 @@ void MainWindow::UpdateEditCommands()
 /// The solution for what is open, or the selected project.
 bool MainWindow::CanGenerate(bool solution) const
 {
-    if (generator_.Running()) {
+    if (generator_.Running() || build_ || !building_.empty()) { // a build reads the files
         return false;
     }
     if (solution) { // a temporary group has no place for one
@@ -3253,19 +3337,27 @@ void MainWindow::GenerateVisualStudio(bool solution)
     if (!CanGenerate(solution)) {
         return;
     }
+    vs::Request request = GenerateRequest(solution ? std::filesystem::path() : tree_.SelectedProject()->path);
+    if (ConfirmDiscard()) { // the generator reads the files on the disk
+        StartGenerating(std::move(request));
+    }
+}
+
+/// For what is open.
+///
+/// @param only  The project that is to be generated; empty for all and the solution.
+vs::Request MainWindow::GenerateRequest(const std::filesystem::path& only) const
+{
     vs::Request request;
     const ProjectGroup& group = tree_.Content();
     request.group = group.path;
     std::ranges::transform(group.projects, std::back_inserter(request.projects), &Project::path);
-    if (solution) {
+    request.only = only;
+    if (only.empty()) {
         request.solution = group.path.empty() ? request.projects.front() : group.path;
         request.solution.replace_extension(L".slnx");
-    } else {
-        request.only = tree_.SelectedProject()->path;
     }
-    if (ConfirmDiscard()) { // the generator reads the files on the disk
-        StartGenerating(std::move(request));
-    }
+    return request;
 }
 
 void MainWindow::StartGenerating(vs::Request request)
@@ -3283,8 +3375,13 @@ void MainWindow::OnGenerated(WPARAM run)
         return;
     }
     HideProgress();
+    const std::optional<Build> build = std::exchange(build_, std::nullopt);
+    if (const bool ready = ShowGenerated(*report, build.has_value()); build && ready) {
+        RunBuild(*build, *report);
+    } else if (build && generator_.Running()) { // once more, as files are to be replaced
+        build_ = build;
+    }
     UpdateEditCommands();
-    ShowGenerated(*report);
 }
 
 namespace {
@@ -3303,7 +3400,10 @@ std::wstring Lines(const std::vector<std::wstring>& entries)
 } // namespace
 
 /// The numbers go to the status bar. A window opens for what the user has to know or to decide only.
-void MainWindow::ShowGenerated(const vs::Report& report)
+///
+/// @param building  A build is to follow. Its output has the notes then.
+/// @return Whether the files are there for it.
+bool MainWindow::ShowGenerated(const vs::Report& report, bool building)
 {
     const auto count = [](size_t number, const wchar_t* one, const wchar_t* more) {
         return std::format(L"{} {}", number, number == 1 ? one : more);
@@ -3324,7 +3424,7 @@ void MainWindow::ShowGenerated(const vs::Report& report)
         SetStatus(text);
     }
     if (report.canceled || !IsWindowEnabled(hwnd_)) { // no second window above another one
-        return;
+        return !report.canceled && report.errors.empty() && report.foreign.empty();
     }
     if (!report.errors.empty()) {
         MessageBoxW(hwnd_,
@@ -3338,13 +3438,19 @@ void MainWindow::ShowGenerated(const vs::Report& report)
                                [](const std::filesystem::path& file) { return file.wstring(); });
         const std::wstring question =
             L"These files do not come from CbprojEditor and were left as they are:\n" + Lines(names) +
-            L"\n\nReplace them?";
-        if (MessageBoxW(hwnd_, question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES &&
-            !generator_.Running()) {
+            (building ? L"\n\nReplace them? With No they are built as they are." : L"\n\nReplace them?");
+        const int answer = MessageBoxW(hwnd_, question.c_str(), kTitle,
+                                       (building ? MB_YESNOCANCEL : MB_YESNO) | MB_ICONWARNING | MB_DEFBUTTON2);
+        if (building && answer == IDNO) {
+            return true;
+        }
+        if (answer == IDYES && !generator_.Running()) {
             vs::Request request = generated_;
             request.replace = true;
             StartGenerating(std::move(request));
         }
+    } else if (building) {
+        return true;
     } else {
         std::wstring details;
         if (!report.makefiles.empty()) {
@@ -3359,6 +3465,179 @@ void MainWindow::ShowGenerated(const vs::Report& report)
             MessageBoxW(hwnd_, (text + L"\n\n" + details).c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
         }
     }
+    return false;
+}
+
+// --- Building with Visual Studio ---
+
+/// The project whose configuration and platform count: for the group its active one or else the first, otherwise the
+/// selected one. nullptr if that cannot be built.
+const Project* MainWindow::BuildProject(bool group) const
+{
+    const ProjectGroup& content = tree_.Content();
+    const Project* project = nullptr;
+    if (!group) {
+        project = ToolProject();
+    } else if (content.kind == ProjectGroup::Kind::File && !content.projects.empty()) { // others have no solution
+        project = &content.projects[content.active < content.projects.size() ? content.active : 0];
+    }
+    return project && project->error.empty() ? project : nullptr;
+}
+
+/// Brings the files for Visual Studio up to date first; OnGenerated() goes on.
+void MainWindow::StartBuild(bool group)
+{
+    if (generator_.Running() || loader_.Running() || build_ || !building_.empty() || !BuildProject(group)) {
+        return;
+    }
+    if ((file_.Changed() || !edited_.Modified().empty()) && !Save()) {
+        return;
+    }
+    const Project* project = BuildProject(group); // saving may have read it again
+    if (!project) {
+        return;
+    }
+    Build build;
+    build.configuration = project->activeConfiguration;
+    build.platform      = project->activePlatform;
+    if (group) {
+        const std::deque<Project>& projects = tree_.Content().projects;
+        const auto others = std::ranges::count_if(projects, [project](const Project& other) {
+            return other.error.empty() && (!EqualNoCase(other.activeConfiguration, project->activeConfiguration) ||
+                                           !EqualNoCase(other.activePlatform, project->activePlatform));
+        });
+        if (others > 0) {
+            build.note = std::format(L"{} of {} projects have another configuration or platform active. The solution is "
+                                     L"built for that of {}: {}, {}.\n",
+                                     others, projects.size(), project->path.stem().wstring(), build.configuration,
+                                     PlatformDisplayName(build.platform));
+        }
+    }
+    vs::Request request = GenerateRequest(group ? std::filesystem::path() : project->path);
+    build.file = group ? request.solution : std::filesystem::path(project->path).replace_extension(L".vcxproj");
+    build_ = std::move(build);
+    StartGenerating(std::move(request));
+}
+
+/// Calls devenv.com for the files that the generator has made.
+void MainWindow::RunBuild(const Build& build, const vs::Report& report)
+{
+    const std::wstring name = build.file.filename().wstring();
+    std::wstring error;
+    const auto target = std::ranges::find_if(report.targets, [&build](const vs::Target& possible) {
+        return EqualNoCase(possible.configuration, build.configuration) && EqualNoCase(possible.bdsPlatform, build.platform);
+    });
+    const std::filesystem::path devenv = vs::FindDevenv();
+    if (target == report.targets.end()) {
+        error = std::format(L"{}, {} is active, but the project for Visual Studio only has:\n", build.configuration,
+                            PlatformDisplayName(build.platform));
+        for (const vs::Target& possible : report.targets) {
+            error += L"\n" + possible.configuration + L", " + PlatformDisplayName(possible.bdsPlatform);
+        }
+    } else if (devenv.empty()) {
+        error = L"There is no Visual Studio with devenv.com on this computer.";
+    } else {
+        tools::Call call;
+        buildTarget_    = target->configuration + L'|' + target->platform;
+        call.program    = devenv.wstring();
+        call.parameters = L'"' + build.file.wstring() + L"\" /Build \"" + buildTarget_ + L'"';
+        call.folder     = build.file.parent_path().wstring();
+        call.console    = true;
+        call.hidden     = true;
+        output_.Clear();
+        buildText_.Clear();
+        output_.Append(L"devenv.com " + call.parameters + L"\n" + build.note);
+        for (const std::vector<std::wstring>* lines : {&report.makefiles, &report.notes}) {
+            for (const std::wstring& line : *lines) {
+                output_.Append(L"Note: " + line + L"\n");
+            }
+        }
+        error = buildRun_.Start(call, hwnd_, kBuildMessage);
+    }
+    if (!error.empty()) {
+        MessageBoxW(hwnd_, (L"Cannot build " + name + L"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
+        return;
+    }
+    building_     = name;
+    buildStopped_ = false;
+    buildStart_   = GetTickCount64();
+    ShowOutput(true);
+    SetStatus(L"Building " + name + L" for " + buildTarget_ + L" (Ctrl+Break stops)");
+}
+
+void MainWindow::OnBuildNews()
+{
+    const ScriptRun::News news = buildRun_.Take();
+    if (building_.empty()) {
+        return;
+    }
+    if (const std::wstring text = buildText_.Add(news.output, news.exitCode.has_value()); !text.empty()) {
+        output_.Append(text);
+    }
+    if (news.exitCode) {
+        const wchar_t* result = buildStopped_ ? L"stopped" : *news.exitCode == 0 ? L"succeeded" : L"failed";
+        const std::wstring text =
+            std::format(L"Build of {} for {} {} after {:.1f} s", std::exchange(building_, {}), buildTarget_, result,
+                        static_cast<double>(GetTickCount64() - buildStart_) / 1000);
+        output_.Append(L"\n" + text + L"\n");
+        SetStatus(text);
+        UpdateEditCommands();
+    }
+}
+
+/// OnBuildNews() tells the end.
+void MainWindow::StopBuild()
+{
+    if (!building_.empty()) {
+        buildStopped_ = true;
+        buildRun_.Stop();
+    }
+}
+
+void MainWindow::ShowOutput(bool show)
+{
+    view_.output = show;
+    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_OUTPUT, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
+    if (!show && GetFocus() == output_.Handle()) {
+        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    }
+    ShowWindow(output_.Handle(), show ? SW_SHOWNA : SW_HIDE);
+    Layout();
+}
+
+/// To the place that the line with the caret in the output names.
+void MainWindow::GoToMessage()
+{
+    const std::optional<BuildOutput::Place> found = output_.PlaceAtCaret();
+    if (!found) {
+        return;
+    }
+    // A path begins at the folder of its project. If that is not known, the first project with such a file counts.
+    std::vector<const Project*> projects;
+    for (const Project& project : tree_.Content().projects) {
+        projects.push_back(&project);
+    }
+    std::ranges::stable_partition(projects, [&found](const Project* project) {
+        return EqualNoCase(project->path.stem().native(), found->project);
+    });
+    for (const Project* project : projects) {
+        Place place;
+        place.file = (project->path.parent_path() / found->message.file).lexically_normal();
+        if (std::error_code error; std::filesystem::is_regular_file(place.file, error)) {
+            const bool own = std::ranges::any_of(project->files, [&place](const SourceFile& file) {
+                const auto same = [&place](const SourceFile& other) { return EqualNoCase(other.path, place.file.native()); };
+                return same(file) || std::ranges::any_of(file.members, same);
+            });
+            if (own) {
+                place.project = project->path;
+            }
+            place.position = TextPosition{found->message.line - 1, found->message.column - 1, 0};
+            place.designer = false;
+            GoTo(place);
+            return;
+        }
+    }
+    SetStatus(L"Cannot find " + found->message.file);
 }
 
 void MainWindow::AddFiles()
@@ -4001,8 +4280,9 @@ void MainWindow::RunProject()
     }
 }
 
-/// Its text names the program, as that can be one of the active project instead of the selected one.
-void MainWindow::UpdateRunCommand()
+/// Run and the commands for building. Their texts name the file, as that can be one of the active project instead of the
+/// selected one.
+void MainWindow::UpdateRunCommands()
 {
     const Project* project = ToolProject();
     const bool possible = project && !project->program.empty();
@@ -4010,6 +4290,22 @@ void MainWindow::UpdateRunCommand()
     SetMenuText(GetMenu(hwnd_), IDM_PROJECT_RUN, (L"R&un" + name + L"\tF9").c_str());
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
+
+    const bool busy = generator_.Running() || build_ || !building_.empty();
+    const std::filesystem::path& group = tree_.Content().path;
+    for (const auto& [id, target, file, text, keys] :
+         {std::tuple{IDM_BUILD_GROUP, BuildProject(true), &group, L"Build Group", L"\tCtrl+Shift+F9"},
+          std::tuple{IDM_BUILD_PROJECT, BuildProject(false), project ? &project->path : &group, L"Build Project",
+                     L"\tCtrl+F9"}}) {
+        std::wstring label = text;
+        if (target) {
+            label = L"Build \"" + MenuText(file->filename().wstring()) + L"\" (" + MenuText(target->activeConfiguration) +
+                    L", " + PlatformDisplayName(target->activePlatform) + L")";
+        }
+        SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (label + keys).c_str());
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (target && !busy ? MF_ENABLED : MF_GRAYED));
+    }
+    EnableMenuItem(GetMenu(hwnd_), IDM_BUILD_STOP, MF_BYCOMMAND | (building_.empty() ? MF_GRAYED : MF_ENABLED));
 }
 
 /// The one of the selected node, in the explorer that of the file shown. Otherwise the active one.

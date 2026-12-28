@@ -25,6 +25,8 @@
 ///     Properties=1
 ///     TreeWidth=320
 ///     PropertiesWidth=400
+///     Output=0
+///     OutputHeight=200
 ///     Zoom=0
 ///     MiniMap=1
 ///     MiniMapWidth=60
@@ -57,7 +59,7 @@
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
-/// Theme is system, light or dark. The widths are at 96 DPI, and Zoom is in points, added to the
+/// Theme is system, light or dark. The widths and OutputHeight are at 96 DPI, and Zoom is in points, added to the
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
@@ -81,6 +83,8 @@ struct View {
     bool properties = true;
     int treeWidth = 320;
     int propertiesWidth = 400;
+    bool output = false;         ///< The pane with the output of the last build.
+    int outputHeight = 200;
     int zoom = 0;
     bool miniMap = true;
     int miniMapWidth = 60;

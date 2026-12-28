@@ -96,6 +96,9 @@ BEGIN
         MENUITEM "Generate &Visual Studio Solution", IDM_GENERATE_SOLUTION
         MENUITEM "&Generate Visual Studio Project",  IDM_GENERATE_PROJECT
         MENUITEM SEPARATOR
+        MENUITEM "Build Group\tCtrl+Shift+F9", IDM_BUILD_GROUP // these two name the file and what is active
+        MENUITEM "Build Project\tCtrl+F9",    IDM_BUILD_PROJECT
+        MENUITEM "Stop Build\tCtrl+Break",    IDM_BUILD_STOP
         MENUITEM "R&un\tF9",                  IDM_PROJECT_RUN // the text names the program
         POPUP "Act&ive Configuration"
         BEGIN
@@ -133,6 +136,7 @@ BEGIN
         MENUITEM "&Collapse All",    IDM_VIEW_COLLAPSE_ALL
         MENUITEM SEPARATOR
         MENUITEM "&Properties\tF4",  IDM_VIEW_PROPERTIES
+        MENUITEM "O&utput",          IDM_VIEW_OUTPUT
         MENUITEM SEPARATOR
         MENUITEM "Form &Designer\tAlt+F12", IDM_VIEW_DESIGNER
         MENUITEM "Form &Grid",       IDM_VIEW_FORM_GRID
@@ -200,6 +204,9 @@ BEGIN
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F9, IDM_PROJECT_RUN,    VIRTKEY
+    VK_F9, IDM_BUILD_PROJECT,  VIRTKEY, CONTROL
+    VK_F9, IDM_BUILD_GROUP,    VIRTKEY, CONTROL, SHIFT
+    VK_CANCEL, IDM_BUILD_STOP, VIRTKEY, CONTROL
     VK_F11, IDM_PROJECT_OPTIONS, VIRTKEY, CONTROL, SHIFT
     VK_F12, IDM_VIEW_DESIGNER, VIRTKEY, ALT
     VK_LEFT, IDM_VIEW_BACK,    VIRTKEY, ALT

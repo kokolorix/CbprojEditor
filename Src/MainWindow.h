@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "BuildOutput.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
 #include "EditedFiles.h"
@@ -22,6 +23,7 @@
 #include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
+#include "ScriptRun.h"
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "TabStrip.h"
@@ -201,7 +203,7 @@ private:
     void ConfigureTools();
     void RunTool(const Tool& tool);
     void RunProject();
-    void UpdateRunCommand();
+    void UpdateRunCommands();
     const Project* ToolProject() const;
     std::vector<Property> EvaluatedProperties(const Project& project) const;
     tools::Values ToolValues() const;
@@ -218,7 +220,24 @@ private:
     void GenerateVisualStudio(bool solution);
     void StartGenerating(vs::Request request);
     void OnGenerated(WPARAM run);
-    void ShowGenerated(const vs::Report& report);
+    bool ShowGenerated(const vs::Report& report, bool building);
+    vs::Request GenerateRequest(const std::filesystem::path& only) const;
+
+    // Building with Visual Studio
+    /// What waits for the generator.
+    struct Build {
+        std::filesystem::path file; ///< The .slnx or the .vcxproj.
+        std::wstring configuration;
+        std::wstring platform;      ///< Of C++Builder.
+        std::wstring note;          ///< For the output; empty if there is none.
+    };
+    const Project* BuildProject(bool group) const;
+    void StartBuild(bool group);
+    void RunBuild(const Build& build, const vs::Report& report);
+    void OnBuildNews();
+    void StopBuild();
+    void ShowOutput(bool show);
+    void GoToMessage();
     bool CanActivateSelected() const;
     void ActivateSelected();
     std::optional<size_t> SelectedBuildPlace() const;
@@ -235,6 +254,7 @@ private:
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;
     RECT PropertiesSplitterRect() const;
+    RECT OutputSplitterRect() const;
     void StartDragging(POINT point);
     void Drag(POINT point);
 
@@ -251,6 +271,7 @@ private:
     bool fileEditable_ = true;  ///< The file shown can be changed.
     std::wstring revealed_;     ///< The place that the designer has selected last because of the tree.
     PropertyPanel properties_;
+    BuildOutput output_; ///< Below the file.
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
@@ -260,7 +281,7 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     Settings::View view_; ///< The widths are at 96 DPI, so they survive a change of monitor.
-    enum class Splitter { None, Tree, Properties };
+    enum class Splitter { None, Tree, Properties, Output };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
     bool dropping_ = false;         ///< The selected file is dragged to a virtual folder.
@@ -281,6 +302,13 @@ private:
     vs::Generator generator_;
     vs::Request generated_; ///< What the generator does or did last.
     std::wstring generatedDetails_; ///< What was said about its result, so that it is said only once.
+    std::optional<Build> build_;    ///< Is to start when the generator is done.
+    std::wstring building_;         ///< The name of what is being built; empty if nothing is.
+    std::wstring buildTarget_;      ///< Such as "Debug|x64".
+    bool buildStopped_ = false;     ///< By the user.
+    ULONGLONG buildStart_ = 0;
+    OutputText buildText_;
+    ScriptRun buildRun_;
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.

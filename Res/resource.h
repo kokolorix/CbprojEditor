@@ -288,6 +288,10 @@
 #define IDM_REFERENCE_ADD     41109
 #define IDM_PROJECT_OPTIONS   41201
 #define IDM_PROJECT_RUN       41202
+#define IDM_BUILD_GROUP       41203
+#define IDM_BUILD_PROJECT     41204
+#define IDM_BUILD_STOP        41205
+#define IDM_VIEW_OUTPUT       41206
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

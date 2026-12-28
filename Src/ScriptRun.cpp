@@ -3,6 +3,42 @@
 #include <array>
 #include <utility>
 
+#include "TextFile.h"
+
+namespace {
+
+/// UTF-8 if it is that, otherwise the code page of consoles.
+std::wstring Decode(const std::string& bytes)
+{
+    if (IsUtf8(bytes)) {
+        return FromUtf8(bytes);
+    }
+    const UINT codePage = GetOEMCP();
+    const auto size = static_cast<int>(bytes.size());
+    std::wstring text(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), size, nullptr, 0)), L'\0');
+    MultiByteToWideChar(codePage, 0, bytes.data(), size, text.data(), static_cast<int>(text.size()));
+    return text;
+}
+
+} // namespace
+
+std::wstring OutputText::Add(const std::string& bytes, bool end)
+{
+    rest_ += bytes;
+    std::wstring text;
+    size_t start = 0;
+    for (size_t next = 0; (next = rest_.find('\n', start)) != std::string::npos; start = next + 1) {
+        text += Decode(rest_.substr(start, next + 1 - start));
+    }
+    rest_.erase(0, start);
+    if (end) {
+        text += Decode(rest_);
+        rest_.clear();
+    }
+    std::erase(text, L'\r');
+    return text;
+}
+
 std::wstring ScriptRun::Start(const tools::Call& call, HWND window, UINT message)
 {
     Stop();

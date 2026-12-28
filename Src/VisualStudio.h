@@ -26,6 +26,13 @@ struct Request {
     bool replace = false;           ///< Also files that something else has made, see Report::foreign.
 };
 
+/// What Visual Studio can build, and the platform of C++Builder that this is.
+struct Target {
+    std::wstring configuration;
+    std::wstring platform; ///< Win32 or x64.
+    std::wstring bdsPlatform;
+};
+
 struct Report {
     std::vector<std::filesystem::path> written; ///< New ones and those with another content.
     size_t unchanged = 0; ///< Files that were right already.
@@ -35,8 +42,13 @@ struct Report {
     std::vector<std::wstring> makefiles; ///< Those that the toolset in the settings cannot build, with the reason.
     std::vector<std::wstring> notes;
     std::vector<std::wstring> errors;    ///< What could not be generated.
+    std::vector<Target> targets;         ///< Of the projects that were generated, each one once.
     bool canceled = false;
 };
+
+/// The devenv.com of the installed Visual Studio, the newest one that has the platform toolset CppBuilder, otherwise the
+/// newest one. Empty if there is none.
+std::filesystem::path FindDevenv();
 
 /// Never throws. The projects are read and written on several threads. A file whose content is the same is
 /// not touched, so that it keeps its time and Visual Studio does not load it again.
