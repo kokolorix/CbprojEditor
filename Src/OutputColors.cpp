@@ -1,5 +1,6 @@
 #include "OutputColors.h"
 
+#define SUPPRESS_LEGACY_ICU_HEADER_WARNINGS // icu.h needs a newer Windows 10, see icuin.lib below
 #include <icui18n.h>
 
 #include <algorithm>
