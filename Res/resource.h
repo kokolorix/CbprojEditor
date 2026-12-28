@@ -255,6 +255,7 @@
 #define IDM_EDIT_FIND_IN_FILES 40026
 #define IDM_EDIT_UNDO         40027
 #define IDM_EDIT_REDO         40028
+#define IDM_EDIT_SAVE_SEARCH  40029
 
 // Edit, for the form designer: consecutive, in the order of FormDesigner::Command
 #define IDM_FORM_ALIGN_GRID     41001
@@ -313,8 +314,9 @@
 #define IDM_VIEW_PROPERTIES   40013
 #define IDM_VIEW_WORD_WRAP    40014
 #define IDM_VIEW_MINIMAP      40015
-#define IDM_VIEW_PROJECTS     40016 // consecutive for CheckMenuRadioItem
-#define IDM_VIEW_FILESYSTEM   40017
+#define IDM_VIEW_PROJECTS     40086 // consecutive for CheckMenuRadioItem
+#define IDM_VIEW_FILESYSTEM   40087
+#define IDM_VIEW_SEARCHES     40088
 #define IDM_VIEW_DESIGNER     40018
 #define IDM_VIEW_FORM_GRID    40019
 #define IDM_VIEW_FORM_GUIDES  40020

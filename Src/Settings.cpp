@@ -195,6 +195,7 @@ View LoadView()
     view.formGuidelines = ReadInt(kView, L"FormGuidelines", view.formGuidelines, 0, 1) != 0;
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
+    view.searches       = ReadInt(kView, L"Searches", view.searches, 0, 1) != 0;
     view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
@@ -227,6 +228,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
     WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
     WriteInt(kView, L"Filesystem", view.filesystem);
+    WriteInt(kView, L"Searches", view.searches);
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
@@ -306,6 +308,11 @@ void RemoveRecent(const std::filesystem::path& file)
 void ClearRecent()
 {
     WriteRecent({});
+}
+
+std::filesystem::path SearchesFile()
+{
+    return File().replace_extension(L".searches");
 }
 
 std::filesystem::path ToolsFile()

@@ -62,6 +62,7 @@ constexpr int kFileTabsId      = 109;
 constexpr int kDesignerId      = 110;
 constexpr int kFormPanelId     = 111;
 constexpr int kOutputId        = 112;
+constexpr int kSearchesId      = 113;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -91,6 +92,8 @@ constexpr UINT kPlaceDelay     = 800; // ms that the user has to stay at a place
 constexpr UINT_PTR kDropTimer  = 5; // while a file of the tree is dragged
 constexpr UINT kDropInterval   = 100;  // ms; the tree scrolls by one line each time
 constexpr ULONGLONG kDropExpandDelay = 700; // ms that the mouse has to stay on a closed node, which then opens
+constexpr UINT_PTR kSearchTimer = 6;
+constexpr UINT kSearchDelay    = 5000; // ms that a search has to stay as it is, so that it is saved automatically
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
 
 /// For the commands from IDM_HISTORY_LENGTH_FIRST on.
@@ -396,7 +399,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ShowProperties(view_.properties);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
-        ShowPage(view_.filesystem);
+        ShowPage(view_.filesystem, view_.searches);
         UpdateState();
         Updater::Start(view_.checkForUpdates, [this] { ShowUpdateState(); });
         ShowUpdateState();
@@ -468,6 +471,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             RecordPlace();
             return 0;
         }
+        if (wParam == kSearchTimer) {
+            KeepSearch();
+            return 0;
+        }
         if (wParam == kZoomMenuTimer) {
             KillTimer(hwnd_, kZoomMenuTimer);
             RECT part{};
@@ -483,7 +490,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_SETFOCUS:
-        SetFocus(view_.filesystem ? explorer_.Handle() : tree_.Handle());
+        SetFocus(view_.searches     ? searches_.Handle()
+                 : view_.filesystem ? explorer_.Handle()
+                                    : tree_.Handle());
         return 0;
     case WM_COMMAND:
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
@@ -748,7 +757,9 @@ bool MainWindow::CreateControls()
                                hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
     if (!toolbar_ || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
-        !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem"}) || !file_.Create(hwnd_, kFileId) ||
+        !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
+        !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem", L"Saved Searches"}) ||
+        !file_.Create(hwnd_, kFileId) ||
         !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
         !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId)) {
@@ -822,6 +833,7 @@ void MainWindow::ApplyDpi()
     TreeView_SetItemHeight(tree_.Handle(), Scale(20));
     filter_.SetFont(font, dpi_);
     explorer_.SetFont(font, dpi_);
+    searches_.SetFont(font, dpi_);
     tabs_.SetFont(font, dpi_);
     file_.SetFont(font, dpi_);
     fileTabs_.SetFont(font, dpi_);
@@ -844,6 +856,7 @@ void MainWindow::UpdateIcons()
     // Only a font makes the toolbar measure its buttons again; larger icons alone would cut off the texts.
     SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
+    searches_.SetIcons(icons);
     if (icons_) {
         ImageList_Destroy(icons_);
     }
@@ -879,6 +892,7 @@ void MainWindow::ApplyTheme()
     }
     filter_.ApplyTheme();
     explorer_.ApplyTheme();
+    searches_.ApplyTheme();
     tabs_.ApplyTheme();
     file_.ApplyTheme();
     fileTabs_.ApplyTheme();
@@ -1119,6 +1133,7 @@ void MainWindow::Layout()
     MoveWindow(tree_.Handle(), 0, splitter.top + filter, splitter.left,
                std::max<int>(0, bottom - splitter.top - filter), TRUE);
     explorer_.Move({0, splitter.top, splitter.left, bottom});
+    searches_.Move({0, splitter.top, splitter.left, bottom});
     RECT client{};
     GetClientRect(hwnd_, &client);
     const RECT right = PropertiesSplitterRect();
@@ -1415,6 +1430,8 @@ void MainWindow::OnCommand(int id)
     case IDCANCEL: // IsDialogMessageW makes it from Escape
         if (dropping_) {
             ReleaseCapture();
+        } else if (searches_.CancelDrop()) {
+            break;
         } else if (loader_.Running()) {
             CancelLoading();
         } else if (generator_.Running()) {
@@ -1426,6 +1443,8 @@ void MainWindow::OnCommand(int id)
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
             SetFocus(designer_.ViewHandle());
+        } else if (view_.searches) { // the fields are not to be seen
+            break;
         } else if (view_.filesystem) {
             explorer_.ClearField();
         } else {
@@ -1457,7 +1476,7 @@ void MainWindow::OnCommand(int id)
         UpdateFindCommands(); // a click on the button has changed it
         break;
     case kTabsId:
-        ShowPage(tabs_.Active() == 1);
+        ShowPage(tabs_.Active() == 2 ? view_.filesystem : tabs_.Active() == 1, tabs_.Active() == 2);
         SaveView();
         break;
     case IDM_VIEW_PROJECTS:
@@ -1469,6 +1488,14 @@ void MainWindow::OnCommand(int id)
         } else {
             filter_.Focus();
         }
+        break;
+    case IDM_VIEW_SEARCHES:
+        ShowPage(view_.filesystem, true);
+        SaveView();
+        SetFocus(searches_.Handle());
+        break;
+    case IDM_EDIT_SAVE_SEARCH:
+        OnSaveSearch();
         break;
     case IDM_EDIT_FIND_IN_FILES:
         ShowPage(true);
@@ -1516,10 +1543,16 @@ void MainWindow::OnCommand(int id)
         SaveView();
         break;
     case IDM_VIEW_EXPAND_ALL:
-        tree_.ExpandAll(true);
+        if (view_.searches) {
+            searches_.ExpandAll(true);
+        } else {
+            tree_.ExpandAll(true);
+        }
         break;
     case IDM_VIEW_COLLAPSE_ALL:
-        if (view_.filesystem) {
+        if (view_.searches) {
+            searches_.ExpandAll(false);
+        } else if (view_.filesystem) {
             explorer_.CollapseAll();
         } else {
             tree_.ExpandAll(false);
@@ -2157,8 +2190,9 @@ void MainWindow::UpdateTitle()
                                       {IDM_FILE_CLOSE, open},
                                       {IDM_EDIT_COPY_VALUE, any},
                                       {IDM_EDIT_COPY_JSON, any},
-                                      {IDM_VIEW_EXPAND_ALL, open && !view_.filesystem}, // a whole drive takes too long
-                                      {IDM_VIEW_COLLAPSE_ALL, any}}) {
+                                      // Of the filesystem, a whole drive takes too long.
+                                      {IDM_VIEW_EXPAND_ALL, view_.searches || (open && !view_.filesystem)},
+                                      {IDM_VIEW_COLLAPSE_ALL, any || view_.searches}}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
         SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
     }
@@ -2574,27 +2608,46 @@ void MainWindow::ShowExplorerSelection()
 
 /// The explorer or the project tree. The first time it also selects the file shown in the project
 /// tree in the explorer, and again after that file has changed.
-void MainWindow::ShowPage(bool filesystem)
+///
+/// @param searches  Whether the saved searches lie on it. All else still goes by the page below, so the file and
+///                  the properties stay, and its search is the one to save.
+void MainWindow::ShowPage(bool filesystem, bool searches)
 {
     const HWND focus = GetFocus();
     const bool focused = focus && (focus == tree_.Handle() || IsChild(filter_.Handle(), focus) ||
-                                   IsChild(explorer_.Handle(), focus));
+                                   IsChild(explorer_.Handle(), focus) || IsChild(searches_.Handle(), focus));
     const bool changed = view_.filesystem != filesystem;
+    const bool moved   = changed || view_.searches != searches;
     view_.filesystem = filesystem;
     if (changed) {
         loose_.clear();
     }
-    tabs_.SetActive(filesystem ? 1 : 0);
-    explorer_.Show(filesystem);
-    ShowWindow(filter_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
-    ShowWindow(tree_.Handle(), filesystem ? SW_HIDE : SW_SHOWNA);
-    CheckMenuRadioItem(GetMenu(hwnd_), IDM_VIEW_PROJECTS, IDM_VIEW_FILESYSTEM,
-                       filesystem ? IDM_VIEW_FILESYSTEM : IDM_VIEW_PROJECTS, MF_BYCOMMAND);
-    if (!changed) {
+    view_.searches = searches;
+    const bool projects = !filesystem && !searches;
+    tabs_.SetActive(searches ? 2 : filesystem ? 1 : 0);
+    explorer_.Show(filesystem && !searches);
+    if (searches) {
+        searches_.SetCurrent(CurrentSearch());
+    }
+    if (moved || searches) { // also at the start
+        searches_.Show(searches);
+    }
+    ShowWindow(filter_.Handle(), projects ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(tree_.Handle(), projects ? SW_SHOWNA : SW_HIDE);
+    CheckMenuRadioItem(GetMenu(hwnd_), IDM_VIEW_PROJECTS, IDM_VIEW_SEARCHES,
+                       searches     ? IDM_VIEW_SEARCHES
+                       : filesystem ? IDM_VIEW_FILESYSTEM
+                                    : IDM_VIEW_PROJECTS,
+                       MF_BYCOMMAND);
+    if (!moved) {
         return;
     }
     if (focused) {
         SetFocus(hwnd_); // which passes it on to the page
+    }
+    if (!changed) {
+        UpdateTitle(); // for the commands
+        return;
     }
     if (const std::wstring& file = tree_.SelectedFile(); filesystem && file != synchronized_) {
         explorer_.Select(file);
@@ -2624,6 +2677,61 @@ void MainWindow::OnOpenProjects(std::vector<std::filesystem::path> files, bool a
     }
 }
 
+/// Of the page below the saved searches, if these are shown; nothing if it shows everything.
+std::optional<SearchParameters> MainWindow::CurrentSearch() const
+{
+    if (view_.filesystem) {
+        return explorer_.Search();
+    }
+    SearchParameters search;
+    search.filesystem = false;
+    search.names      = filter_.Text();
+    search.contents   = filter_.Contents();
+    search.references = filter_.References();
+    return search.Empty() ? std::nullopt : std::optional(search);
+}
+
+/// It is saved automatically once it stays for a while, not while the user still types.
+void MainWindow::OnExplorerSearch()
+{
+    keptSearch_ = CurrentSearch();
+    if (keptSearch_) {
+        SetTimer(hwnd_, kSearchTimer, kSearchDelay, nullptr);
+    } else {
+        KillTimer(hwnd_, kSearchTimer);
+    }
+}
+
+void MainWindow::KeepSearch()
+{
+    if (!keptSearch_ || searches_.AddRecent(*keptSearch_)) { // otherwise the timer tries it again
+        KillTimer(hwnd_, kSearchTimer);
+        keptSearch_.reset();
+    }
+}
+
+void MainWindow::OnRunSearch(const SearchParameters& search)
+{
+    ShowPage(search.filesystem);
+    SaveView();
+    if (search.filesystem) {
+        explorer_.SetSearch(search);
+        SetFocus(explorer_.Handle());
+    } else {
+        filter_.Set(search.names, search.contents, search.references);
+        SetFocus(tree_.Handle());
+    }
+}
+
+void MainWindow::OnSaveSearch()
+{
+    if (CurrentSearch()) {
+        ShowPage(view_.filesystem, true);
+        SaveView();
+        searches_.SaveCurrent();
+    }
+}
+
 void MainWindow::OnFilterChanged()
 {
     if (view_.searchContents != filter_.Contents() || view_.searchRequires != filter_.References()) {
@@ -2633,6 +2741,7 @@ void MainWindow::OnFilterChanged()
     }
     FilterProjects({});
     SearchContents();
+    OnExplorerSearch(); // likewise
 }
 
 /// By name, and by the content of the files as far as it is known.
@@ -3284,6 +3393,7 @@ void MainWindow::UpdateEditCommands()
     const std::filesystem::path scope = inFile ? file_.Path() : std::wstring();
     for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
+                                      {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
                                       {IDM_REFERENCE_ADD, CanAddReference()},

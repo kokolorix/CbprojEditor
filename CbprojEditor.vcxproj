@@ -182,6 +182,7 @@
     <ClCompile Include="Src\StringsDialog.cpp" />
     <ClCompile Include="Src\Unit.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
+    <ClCompile Include="Src\SearchesView.cpp" />
     <ClCompile Include="Src\Settings.cpp" />
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
@@ -195,6 +196,7 @@
     <ClCompile Include="Src\BuildMessage.cpp" />
     <ClCompile Include="Src\BuildOutput.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
+    <ClCompile Include="Src\SavedSearches.cpp" />
     <ClCompile Include="Src\ScriptDialog.cpp" />
     <ClCompile Include="Src\EventScript.cpp" />
     <ClCompile Include="Src\ToolCommand.cpp" />
@@ -282,6 +284,7 @@
     <ClInclude Include="Src\StringsDialog.h" />
     <ClInclude Include="Src\Unit.h" />
     <ClInclude Include="Src\PropertyPanel.h" />
+    <ClInclude Include="Src\SearchesView.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\Updater.h" />
@@ -289,6 +292,7 @@
     <ClInclude Include="Src\BuildMessage.h" />
     <ClInclude Include="Src\BuildOutput.h" />
     <ClInclude Include="Src\ScriptRun.h" />
+    <ClInclude Include="Src\SavedSearches.h" />
     <ClInclude Include="Src\ScriptDialog.h" />
     <ClInclude Include="Src\EventScript.h" />
     <ClInclude Include="Src\ToolCommand.h" />

@@ -599,6 +599,55 @@ bool ExplorerView::ClearField()
     return true;
 }
 
+std::optional<SearchParameters> ExplorerView::Search() const
+{
+    SearchParameters search;
+    search.names   = Text(kFilter);
+    search.content = Text(kSearch);
+    if (search.Empty()) {
+        return std::nullopt;
+    }
+    // The options of an empty field make no difference, so that the same search is found again without them.
+    if (!search.names.empty()) {
+        search.namesMatchCase = Checked(kFilterCase);
+        search.namesRegex     = Checked(kFilterRegex);
+    }
+    if (!search.content.empty()) {
+        search.matchCase    = Checked(kSearchCase);
+        search.wholeWord    = Checked(kSearchWord);
+        search.contentRegex = Checked(kSearchRegex);
+    }
+    search.flat = Checked(kFlat);
+    if (chosen_) {
+        search.folders = roots_;
+    }
+    return search;
+}
+
+void ExplorerView::SetSearch(const SearchParameters& search)
+{
+    if (!search.folders.empty()) {
+        roots_  = search.folders;
+        chosen_ = true;
+    } else if (!projectFolders_.empty()) { // without a project, those that are there are better than none
+        roots_  = projectFolders_;
+        chosen_ = false;
+    }
+    archives_.clear();
+    for (const auto& [option, on] : {std::pair{kFilterCase, search.namesMatchCase},
+                                     {kFilterRegex, search.namesRegex},
+                                     {kFlat, search.flat},
+                                     {kSearchCase, search.matchCase},
+                                     {kSearchWord, search.wholeWord},
+                                     {kSearchRegex, search.contentRegex}}) {
+        CheckDlgButton(hwnd_, option, on ? BST_CHECKED : BST_UNCHECKED);
+    }
+    SetDlgItemTextW(hwnd_, kFilter, search.names.c_str());
+    SetDlgItemTextW(hwnd_, kSearch, search.content.c_str());
+    SaveSettings();
+    Rebuild();
+}
+
 void ExplorerView::SaveSettings() const
 {
     Settings::Explorer settings;
@@ -659,6 +708,7 @@ void ExplorerView::Rebuild()
     KillTimer(hwnd_, kScanTimer);
     outdated_ = false;
     CancelScan();
+    owner_->OnExplorerSearch();
     if (Text(kFilter).empty() && Text(kSearch).empty()) {
         ShowRoots();
         return;
@@ -1353,6 +1403,7 @@ void ExplorerView::OnContextMenu(POINT point)
         kUseAsRoot,
         kRemoveRoot,
         kProjectFolder,
+        kSaveSearch,
         kRefresh,
         kCollapse
     };
@@ -1381,6 +1432,7 @@ void ExplorerView::OnContextMenu(POINT point)
     add(kRemoveRoot, L"Re&move from This View", node && node->root);
     add(kProjectFolder, L"Show Folder of the Pro&ject", chosen_ && !projectFolders_.empty());
     separator();
+    add(kSaveSearch, L"Save &This Search...", Search().has_value());
     add(kRefresh, L"&Refresh\tF5");
     add(kCollapse, L"Co&llapse All");
     const auto command = static_cast<UINT>(
@@ -1419,6 +1471,9 @@ void ExplorerView::OnContextMenu(POINT point)
     case kProjectFolder:
         SetRoots(projectFolders_, false);
         SaveSettings();
+        break;
+    case kSaveSearch:
+        owner_->OnSaveSearch();
         break;
     case kRefresh:
         Refresh();

@@ -41,6 +41,7 @@
 ///     ShowLineEnds=0
 ///     ShowIndentGuides=0
 ///     Filesystem=0
+///     Searches=0
 ///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
@@ -63,7 +64,8 @@
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
-/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects.
+/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects,
+/// and Searches if the saved ones are shown instead of both; they are in CbprojEditor.searches, see SavedSearches.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
@@ -95,6 +97,7 @@ struct View {
     bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
     bool filesystem = false;     ///< The tab on the left; otherwise the projects.
+    bool searches = false;       ///< The tab with the saved searches is shown instead of these two.
     bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
@@ -133,6 +136,9 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+/// The file of the saved searches, see SavedSearches.
+std::filesystem::path SearchesFile();
 
 constexpr size_t kMaxTools = 50;
 

@@ -16,6 +16,8 @@ public:
         virtual void OnFilterChanged() = 0;
         /// The focus is to go to the tree.
         virtual void OnLeaveFilter() = 0;
+        /// The user wants to keep the filter.
+        virtual void OnSaveSearch() = 0;
 
     protected:
         ~Owner() = default;
@@ -33,6 +35,8 @@ public:
     bool Contents() const { return contents_; }
     bool References() const { return references_; }
     void SetOptions(bool contents, bool references);
+    /// Sets the text and the options and applies them at once.
+    void Set(const std::wstring& text, bool contents, bool references);
 
     /// A line below the box; it is there while the text is not empty.
     void SetStatus(const std::wstring& text, bool problem);
