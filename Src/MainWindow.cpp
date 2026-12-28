@@ -3632,7 +3632,11 @@ void MainWindow::RemoveBuildSolution()
 {
     if (!buildSolution_.empty()) {
         std::error_code ignored; // the next build replaces it
-        std::filesystem::remove(std::exchange(buildSolution_, {}), ignored);
+        const std::filesystem::path solution = std::exchange(buildSolution_, {});
+        const std::filesystem::path cache    = solution.parent_path() / L".vs"; // where Visual Studio has a folder for it
+        std::filesystem::remove(solution, ignored);
+        std::filesystem::remove_all(cache / solution.filename(), ignored);
+        std::filesystem::remove(cache, ignored); // only if there is nothing else in it
     }
 }
 
