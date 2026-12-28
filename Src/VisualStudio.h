@@ -46,9 +46,19 @@ struct Report {
     bool canceled = false;
 };
 
-/// The MSBuild.exe of the installed Visual Studio, the newest one that has the platform toolset CppBuilder, otherwise the
+/// The devenv.com of the installed Visual Studio, the newest one that has the platform toolset CppBuilder, otherwise the
 /// newest one. Empty if there is none.
-std::filesystem::path FindMsBuild();
+std::filesystem::path FindDevenv();
+
+/// Writes the solution that devenv.com gets, next to the one of the group: the same without the settings of the extension
+/// VisualSVN, which end devenv.com with an error. Throws xml::Error.
+void WriteBuildSolution(const std::filesystem::path& solution, const std::filesystem::path& file);
+/// Likewise one with a single project. Without a solution, devenv.com takes one that it finds above the project, or names
+/// the platforms in another way.
+///
+/// @param project  The .vcxproj.
+void WriteBuildSolution(const std::filesystem::path& project, const std::vector<Target>& targets,
+                        const std::filesystem::path& file);
 
 /// Never throws. The projects are read and written on several threads. A file whose content is the same is
 /// not touched, so that it keeps its time and Visual Studio does not load it again.

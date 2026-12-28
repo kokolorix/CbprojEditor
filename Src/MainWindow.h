@@ -228,7 +228,7 @@ private:
     /// What waits for the generator.
     struct Build {
         std::filesystem::path file; ///< The .slnx or the .vcxproj.
-        std::filesystem::path solution; ///< For a project: that of its group, also if it is not there. Empty without one.
+        std::filesystem::path temporary; ///< The solution for devenv.com, see vs::WriteBuildSolution().
         std::wstring configuration;
         std::wstring platform;      ///< Of C++Builder.
         std::wstring note;          ///< For the output; empty if there is none.
@@ -238,6 +238,7 @@ private:
     void RunBuild(const Build& build, const vs::Report& report);
     void OnBuildNews();
     void StopBuild();
+    void RemoveBuildSolution();
     void ShowOutput(bool show);
     void GoToMessage();
     bool CanActivateSelected() const;
@@ -306,6 +307,7 @@ private:
     std::wstring generatedDetails_; ///< What was said about its result, so that it is said only once.
     std::optional<Build> build_;    ///< Is to start when the generator is done.
     std::wstring building_;         ///< The name of what is being built; empty if nothing is.
+    std::filesystem::path buildSolution_; ///< The temporary one, until the build has ended.
     std::wstring buildTarget_;      ///< Such as "Debug|x64".
     bool buildStopped_ = false;     ///< By the user.
     ULONGLONG buildStart_ = 0;

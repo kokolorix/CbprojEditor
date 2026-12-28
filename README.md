@@ -305,16 +305,19 @@ project of the selected node, otherwise the active one.
 
 All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
 *Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
-MSBuild of Visual Studio builds this file, for the active configuration and platform, which the menu names. Only what has changed
+`devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
 since the last build is compiled.
 
 - A group is built for what is active in its active project, otherwise in the first one. If another project has
   something else active, the output says so. The same nodes at the top of the group switch all projects.
 - Visual Studio has only Debug and Release, and as platforms those that the projects were generated for.
-- The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. Its extensions are not
-  loaded, and the Build Tools are enough.
+- The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. The Build Tools alone
+  have no `devenv.com`.
 - A project is built alone; those that it depends on have to be there already. The group builds all of them in the right
-  order. `$(SolutionDir)` and the like have the same values in both cases.
+  order.
+- `devenv.com` gets a temporary solution, such as `Main.com.slnx` for `Main.slnx`, in the folder of the group. It lacks the
+  settings of the extension VisualSVN, with which `devenv.com` ends with an error. For a project it has only that one. It is
+  deleted after the build.
 
 The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.

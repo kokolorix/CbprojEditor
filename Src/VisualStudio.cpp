@@ -588,7 +588,7 @@ xml::Node* FindProject(xml::Node& parent, std::wstring_view path)
     return nullptr;
 }
 
-/// Gives each project its GUID. Without that Visual Studio adds it itself, and a build with devenv.com fails for Release then.
+/// Gives each project its GUID. Without that devenv.com adds it itself while it builds, and that build fails for Release.
 void AddIds(xml::Node& parent, const fs::path& folder, const std::map<std::wstring, std::wstring, msbuild::LessNoCase>& known,
             msbuild::Files& files)
 {
@@ -1090,19 +1090,55 @@ Report Run::Execute()
 
 } // namespace
 
-fs::path FindMsBuild()
+fs::path FindDevenv()
 {
     std::vector<fs::path> folders = VisualStudioFolders();
     std::ranges::stable_partition(folders, HasToolset);
     for (const fs::path& folder : folders) {
-        for (const wchar_t* program : {LR"(MSBuild\Current\Bin\amd64\MSBuild.exe)", LR"(MSBuild\Current\Bin\MSBuild.exe)"}) {
-            std::error_code error;
-            if (fs::path path = folder / program; fs::exists(path, error)) {
-                return path;
-            }
+        std::error_code error; // the Build Tools have none
+        if (fs::path devenv = folder / LR"(Common7\IDE\devenv.com)"; fs::exists(devenv, error)) {
+            return devenv;
         }
     }
     return {};
+}
+
+namespace {
+
+void WriteTemporary(const xml::Node& solution, const fs::path& file)
+{
+    if (IsForeign(file)) {
+        throw xml::Error(file.wstring() + L" does not come from CbprojEditor. The build needs this name for a temporary file.");
+    }
+    if (const std::wstring error = WriteFileBytes(file, std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution));
+        !error.empty()) {
+        throw xml::Error(L"Cannot write " + file.wstring() + L"\n" + error);
+    }
+}
+
+} // namespace
+
+void WriteBuildSolution(const fs::path& solution, const fs::path& file)
+{
+    xml::Node root = xml::Load(solution);
+    std::erase_if(root.children, [](const xml::Node& node) {
+        return node.name == L"Properties" && EqualNoCase(node.Attribute(L"Name"), L"VisualSVN");
+    });
+    WriteTemporary(root, file);
+}
+
+void WriteBuildSolution(const fs::path& project, const std::vector<Target>& targets, const fs::path& file)
+{
+    std::vector<Configuration> configurations;
+    for (const Target& target : targets) {
+        configurations.push_back({target.configuration, target.platform, target.bdsPlatform});
+    }
+    const fs::path folder = file.parent_path();
+    xml::Node root = SolutionBase({}, configurations, folder);
+    root.children.push_back({L"Project", {}, {{L"Path", SolutionPath(folder, project)}}, {}, {}});
+    msbuild::Files files;
+    AddIds(root, folder, {}, files);
+    WriteTemporary(root, file);
 }
 
 Report Generate(const Request& request, LoadProgress& progress, const std::stop_token& stop)

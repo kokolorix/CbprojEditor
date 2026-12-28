@@ -731,6 +731,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         loader_.Cancel();
         generator_.Cancel();
         buildRun_.Stop();
+        RemoveBuildSolution();
         Updater::Stop();
         PostQuitMessage(0);
         return 0;
@@ -3515,31 +3516,15 @@ void MainWindow::StartBuild(bool group)
     }
     vs::Request request = GenerateRequest(group ? std::filesystem::path() : project->path);
     build.file = group ? request.solution : std::filesystem::path(project->path).replace_extension(L".vcxproj");
-    if (const ProjectGroup& content = tree_.Content(); !group && content.kind == ProjectGroup::Kind::File) {
-        build.solution = std::filesystem::path(content.path).replace_extension(L".slnx");
-    }
+    // In the folder of the group also for a project, as templates and scripts begin their paths at $(SolutionDir).
+    const ProjectGroup& content = tree_.Content();
+    build.temporary = (content.kind == ProjectGroup::Kind::File ? content.path : build.file).parent_path() / build.file.stem();
+    build.temporary += L".com.slnx";
     build_ = std::move(build);
     StartGenerating(std::move(request));
 }
 
-namespace {
-
-/// An argument for MSBuild that sets a property.
-std::wstring PropertyArgument(const wchar_t* name, const std::wstring& value)
-{
-    std::wstring text;
-    for (const wchar_t c : value) {
-        text += c == L'%' ? L"%25" : c == L';' ? L"%3B" : std::wstring(1, c);
-    }
-    if (text.ends_with(L'\\')) {
-        text += L'\\'; // a single one would belong to the quotation mark
-    }
-    return std::format(L" \"-p:{}={}\"", name, text);
-}
-
-} // namespace
-
-/// Calls MSBuild for the files that the generator has made.
+/// Calls devenv.com for the files that the generator has made.
 void MainWindow::RunBuild(const Build& build, const vs::Report& report)
 {
     const std::wstring name = build.file.filename().wstring();
@@ -3547,48 +3532,45 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
     const auto target = std::ranges::find_if(report.targets, [&build](const vs::Target& possible) {
         return EqualNoCase(possible.configuration, build.configuration) && EqualNoCase(possible.bdsPlatform, build.platform);
     });
-    const std::filesystem::path msbuild = vs::FindMsBuild();
+    const std::filesystem::path devenv = vs::FindDevenv();
     if (target == report.targets.end()) {
         error = std::format(L"{}, {} is active, but the project for Visual Studio only has:\n", build.configuration,
                             PlatformDisplayName(build.platform));
         for (const vs::Target& possible : report.targets) {
             error += L"\n" + possible.configuration + L", " + PlatformDisplayName(possible.bdsPlatform);
         }
-    } else if (msbuild.empty()) {
-        error = L"There is no Visual Studio with MSBuild on this computer.";
+    } else if (devenv.empty()) {
+        error = L"There is no Visual Studio with devenv.com on this computer.";
     } else {
         tools::Call call;
         buildTarget_    = target->configuration + L'|' + target->platform;
-        call.program    = msbuild.wstring();
-        // Not devenv.com: it also loads the extensions of Visual Studio, of which one can end it. No process stays for the
-        // next build, as it would keep files open.
-        call.parameters = std::format(L"\"{}\" -t:Build -p:Configuration={} -p:Platform={} -m -nr:false -nologo "
-                                      L"-v:minimal -clp:Summary",
-                                      build.file.wstring(), target->configuration, target->platform);
-        if (EqualNoCase(build.file.extension().native(), L".vcxproj")) {
-            // Only this one: the project that a solution builds first is a reference of all others.
-            call.parameters += L" -p:BuildProjectReferences=false";
-            if (!build.solution.empty()) { // scripts and templates count on what a solution sets
-                call.parameters += PropertyArgument(L"SolutionDir", (build.solution.parent_path() / L"").wstring()) +
-                                   PropertyArgument(L"SolutionPath", build.solution.wstring()) +
-                                   PropertyArgument(L"SolutionFileName", build.solution.filename().wstring()) +
-                                   PropertyArgument(L"SolutionName", build.solution.stem().wstring());
-            }
-        }
-        call.folder     = build.file.parent_path().wstring();
+        call.program    = devenv.wstring();
+        call.parameters = L'"' + build.temporary.wstring() + L"\" /Build \"" + buildTarget_ + L'"';
+        call.folder     = build.temporary.parent_path().wstring();
         call.console    = true;
         call.hidden     = true;
         output_.Clear();
         buildText_.Clear();
-        output_.Append(L"MSBuild.exe " + call.parameters + L"\n" + build.note);
+        output_.Append(L"devenv.com " + call.parameters + L"\n" + build.note);
         for (const std::vector<std::wstring>* lines : {&report.makefiles, &report.notes}) {
             for (const std::wstring& line : *lines) {
                 output_.Append(L"Note: " + line + L"\n");
             }
         }
-        error = buildRun_.Start(call, hwnd_, kBuildMessage);
+        try {
+            if (EqualNoCase(build.file.extension().native(), L".slnx")) {
+                vs::WriteBuildSolution(build.file, build.temporary);
+            } else {
+                vs::WriteBuildSolution(build.file, report.targets, build.temporary);
+            }
+            buildSolution_ = build.temporary;
+            error = buildRun_.Start(call, hwnd_, kBuildMessage);
+        } catch (const xml::Error& problem) {
+            error = problem.Message();
+        }
     }
     if (!error.empty()) {
+        RemoveBuildSolution();
         MessageBoxW(hwnd_, (L"Cannot build " + name + L"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
         return;
     }
@@ -3609,6 +3591,7 @@ void MainWindow::OnBuildNews()
         output_.Append(text);
     }
     if (news.exitCode) {
+        RemoveBuildSolution();
         const wchar_t* result = buildStopped_ ? L"stopped" : *news.exitCode == 0 ? L"succeeded" : L"failed";
         const std::wstring text =
             std::format(L"Build of {} for {} {} after {:.1f} s", std::exchange(building_, {}), buildTarget_, result,
@@ -3625,6 +3608,14 @@ void MainWindow::StopBuild()
     if (!building_.empty()) {
         buildStopped_ = true;
         buildRun_.Stop();
+    }
+}
+
+void MainWindow::RemoveBuildSolution()
+{
+    if (!buildSolution_.empty()) {
+        std::error_code ignored; // the next build replaces it
+        std::filesystem::remove(std::exchange(buildSolution_, {}), ignored);
     }
 }
 

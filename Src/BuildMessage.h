@@ -14,7 +14,7 @@ struct BuildMessage {
 };
 
 /// Understands "File.cpp(12,5): ..." of MSBuild and "[bcc64x Error] File.cpp:12:5: ..." of C++Builder, both also after
-/// the "3>" that MSBuild can put before a line. Nothing if the line names no place.
+/// the "3>" that Visual Studio puts before each line of a project. Nothing if the line names no place.
 std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line);
 
 /// Whether the line tells about an error. Only a warning is none.
