@@ -3881,8 +3881,8 @@ void MainWindow::Activate(const std::vector<const Project*>& projects, const std
     std::erase_if(changes, [](const Change& change) { return !change.error.empty(); });
     if (!changes.empty()) {
         if (status.empty() && whole) {
-            status = std::format(L"{} is active in {} projects now", configuration ? *configuration : PlatformDisplayName(*platform),
-                                 changes.size());
+            status = std::format(L"Switched {} projects to {}", changes.size(),
+                                 configuration ? *configuration : PlatformDisplayName(*platform));
         } else if (status.empty()) {
             const Project& changed = changes.front().project;
             status = changed.path.filename().wstring() + L": " + changed.activeConfiguration + L", " +
