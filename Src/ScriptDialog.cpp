@@ -32,7 +32,7 @@ struct Dialog {
     ScriptRun run;
     bool running = false;
     bool stopped = false;      ///< By the user.
-    std::string rest;          ///< Of the output, a line that is not complete yet.
+    OutputText output;
     size_t written = 0;        ///< Bytes of the output.
     std::chrono::steady_clock::time_point start;
 };
@@ -126,7 +126,7 @@ void Run(HWND hwnd, Dialog& dialog)
     try {
         const tools::Call call = dialog.script.prepare(TextOf(dialog.editor));
         ShowResult(dialog, Language::None, {});
-        dialog.rest.clear();
+        dialog.output.Clear();
         dialog.written = 0;
         dialog.stopped = false;
         dialog.start   = std::chrono::steady_clock::now();
@@ -145,19 +145,6 @@ void Run(HWND hwnd, Dialog& dialog)
     EnableButtons(hwnd, dialog);
 }
 
-/// UTF-8 if it is that, otherwise the code page of consoles.
-std::wstring Decode(const std::string& bytes)
-{
-    if (IsUtf8(bytes)) {
-        return FromUtf8(bytes);
-    }
-    const UINT codePage = GetOEMCP();
-    const auto size = static_cast<int>(bytes.size());
-    std::wstring text(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), size, nullptr, 0)), L'\0');
-    MultiByteToWideChar(codePage, 0, bytes.data(), size, text.data(), static_cast<int>(text.size()));
-    return text;
-}
-
 void OnRunNews(HWND hwnd, Dialog& dialog)
 {
     const ScriptRun::News news = dialog.run.Take();
@@ -165,19 +152,8 @@ void OnRunNews(HWND hwnd, Dialog& dialog)
         return;
     }
     if (dialog.written <= kMaxOutput) {
-        dialog.rest += news.output;
         dialog.written += news.output.size();
-        std::wstring text;
-        // By lines, as each program that the script calls may have its own encoding.
-        for (size_t end = 0; !dialog.rest.empty(); dialog.rest.erase(0, end)) {
-            end = dialog.rest.find('\n');
-            if (end == std::string::npos && !news.exitCode) {
-                break;
-            }
-            end = end == std::string::npos ? dialog.rest.size() : end + 1;
-            text += Decode(dialog.rest.substr(0, end));
-        }
-        std::erase(text, L'\r');
+        std::wstring text = dialog.output.Add(news.output, news.exitCode.has_value());
         if (dialog.written > kMaxOutput) {
             text += L"\n(There is more output, which is not shown.)\n";
         }

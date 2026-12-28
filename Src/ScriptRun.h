@@ -9,6 +9,19 @@
 
 #include "ToolCommand.h"
 
+/// Turns the output of a console into text. It does so by lines, as each program may have its own encoding.
+class OutputText {
+public:
+    /// The lines that are complete now, with "\n" at their ends.
+    ///
+    /// @param end  Nothing comes after it, so the last line is complete as well.
+    std::wstring Add(const std::string& bytes, bool end);
+    void Clear() { rest_.clear(); }
+
+private:
+    std::string rest_; ///< A line that is not complete yet.
+};
+
 /// Runs a script without a window of its own and collects what it writes. It has no input, so "pause" goes on by itself.
 class ScriptRun {
 public:

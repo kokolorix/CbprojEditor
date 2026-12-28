@@ -1,6 +1,7 @@
 #include "VisualStudio.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cwctype>
 #include <exception>
 #include <format>
@@ -37,10 +38,10 @@ std::vector<std::wstring> Texts(const json::Value* value)
     return result;
 }
 
-/// The folders of the installed versions of Visual Studio, as its installer lists them.
+/// The folders of the installed versions of Visual Studio, as its installer lists them, the newest one first.
 std::vector<fs::path> VisualStudioFolders()
 {
-    std::vector<fs::path> result;
+    std::vector<std::pair<std::vector<int>, fs::path>> found; // with the parts of the version, such as 18.0.11205.157
     std::error_code error;
     const fs::path instances = fs::path(EnvironmentVariable(L"ProgramData")) / LR"(Microsoft\VisualStudio\Packages\_Instances)";
     for (fs::directory_iterator it(instances, error), end; !error && it != end; it.increment(error)) {
@@ -49,31 +50,41 @@ std::vector<fs::path> VisualStudioFolders()
             const std::string_view text = std::string_view(bytes).substr(bytes.starts_with("\xEF\xBB\xBF") ? 3 : 0);
             const std::optional<json::Value> state = json::Parse(FromUtf8(text));
             if (const std::wstring folder = state ? state->Text(L"installationPath") : std::wstring(); !folder.empty()) {
-                result.emplace_back(folder);
+                std::vector<int> version;
+                for (const std::wstring& part : msbuild::SplitList(state->Text(L"installationVersion"), L'.')) {
+                    version.push_back(_wtoi(part.c_str()));
+                }
+                found.emplace_back(std::move(version), folder);
             }
         }
     }
+    std::ranges::stable_sort(found, std::ranges::greater(), [](const auto& entry) { return entry.first; });
+    std::vector<fs::path> result;
+    std::ranges::transform(found, std::back_inserter(result), [](const auto& entry) { return entry.second; });
     return result;
 }
 
-/// The platform toolset CppBuilder, if one of the installed versions of Visual Studio has it for both platforms;
-/// empty otherwise.
-std::wstring InstalledToolset()
+/// Whether a version of Visual Studio has the platform toolset CppBuilder for both platforms.
+bool HasToolset(const fs::path& folder)
 {
     const auto has = [](const fs::path& version, const wchar_t* platform) {
         std::error_code error;
         return fs::exists(version / L"Platforms" / platform / L"PlatformToolsets" / kToolset / L"Toolset.props", error);
     };
-    for (const fs::path& folder : VisualStudioFolders()) {
-        std::error_code error; // the versions are folders such as v180
-        for (fs::directory_iterator it(folder / LR"(MSBuild\Microsoft\VC)", error), end; !error && it != end;
-             it.increment(error)) {
-            if (has(it->path(), L"Win32") && has(it->path(), L"x64")) {
-                return kToolset;
-            }
+    std::error_code error; // the versions are folders such as v180
+    for (fs::directory_iterator it(folder / LR"(MSBuild\Microsoft\VC)", error), end; !error && it != end;
+         it.increment(error)) {
+        if (has(it->path(), L"Win32") && has(it->path(), L"x64")) {
+            return true;
         }
     }
-    return {};
+    return false;
+}
+
+/// The platform toolset CppBuilder, if one of the installed versions of Visual Studio has it; empty otherwise.
+std::wstring InstalledToolset()
+{
+    return std::ranges::any_of(VisualStudioFolders(), HasToolset) ? kToolset : L"";
 }
 
 /// Where the paths in the settings begin: at the folder of their file, or at the first one below it, on the way to
@@ -418,11 +429,21 @@ void Normalize(xml::Node& node)
     std::ranges::sort(node.children, {}, xml::Write);
 }
 
-bool SameFile(const std::string& a, const std::string& b)
+size_t CountIds(const xml::Node& solution)
 {
-    xml::Node x = xml::Parse(a);
-    xml::Node y = xml::Parse(b);
+    size_t count = 0;
+    ForEach(solution, L"Project", [&count](const xml::Node& node) { count += node.Attribute(L"Id").empty() ? 0 : 1; });
+    return count;
+}
+
+bool SameFile(const std::string& present, const std::string& wanted)
+{
+    xml::Node x = xml::Parse(present);
+    xml::Node y = xml::Parse(wanted);
     if (x.name == L"Solution" && y.name == L"Solution") {
+        if (CountIds(x) < CountIds(y)) { // see AddIds()
+            return false;
+        }
         Normalize(x);
         Normalize(y);
     }
@@ -567,11 +588,35 @@ xml::Node* FindProject(xml::Node& parent, std::wstring_view path)
     return nullptr;
 }
 
+/// Gives each project its GUID. Without that devenv.com adds it itself while it builds, and that build fails for Release.
+void AddIds(xml::Node& parent, const fs::path& folder, const std::map<std::wstring, std::wstring, msbuild::LessNoCase>& known,
+            msbuild::Files& files)
+{
+    for (xml::Node& node : parent.children) {
+        if (node.name == L"Project" && node.Attribute(L"Id").empty()) {
+            const std::wstring path(node.Attribute(L"Path"));
+            const auto generated = known.find(path);
+            std::wstring guid;
+            try {
+                guid = generated != known.end() ? generated->second
+                                                : ReadSource(files, (folder / path).lexically_normal()).guid;
+            } catch (const xml::Error&) { // a project of another kind in the template
+            }
+            std::erase_if(guid, [](wchar_t c) { return c == L'{' || c == L'}'; });
+            std::ranges::transform(guid, guid.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            if (!guid.empty()) {
+                node.attributes.emplace_back(L"Id", std::move(guid));
+            }
+        }
+        AddIds(node, folder, known, files);
+    }
+}
+
 /// @param projects  Those of the solution.
 /// @param own       What the group itself says about their dependencies, by project.
 std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> projects,
                          const std::map<size_t, std::vector<size_t>>& own, const Settings& settings,
-                         const std::vector<Configuration>& configurations, const fs::path& file)
+                         const std::vector<Configuration>& configurations, const fs::path& file, msbuild::Files& files)
 {
     const fs::path folder = file.parent_path();
     const auto pathOf = [&](size_t index) { return SolutionPath(folder, entries[index].source.AsReference().path); };
@@ -641,6 +686,11 @@ std::string MakeSolution(const std::vector<Entry>& entries, std::vector<size_t> 
                          xml::Node{L"Project", {}, {{L"Path", path}}, {}, {}});
         }
     }
+    std::map<std::wstring, std::wstring, msbuild::LessNoCase> guids; // by path
+    for (const size_t index : projects) {
+        guids.emplace(pathOf(index), entries[index].source.guid);
+    }
+    AddIds(solution, folder, guids, files);
     return std::format("<!-- {}. -->\r\n", kGeneratedBy) + xml::Write(solution);
 }
 
@@ -718,6 +768,7 @@ private:
     std::map<size_t, std::vector<size_t>> GroupDependencies() const;
     void FindConfigurations();
     void WriteProjects();
+    void AddTargets();
     std::vector<Configuration> SolutionConfigurations() const;
 
     const Request& request_;
@@ -973,6 +1024,22 @@ void Run::WriteProjects()
     });
 }
 
+void Run::AddTargets()
+{
+    for (const Entry& entry : entries_) {
+        if (!entry.wanted || !entry.error.empty()) {
+            continue;
+        }
+        for (const Configuration& own : entry.source.configurations) {
+            if (std::ranges::none_of(report_.targets, [&own](const Target& target) {
+                    return target.configuration == own.name && target.bdsPlatform == own.bdsPlatform;
+                })) {
+                report_.targets.push_back({own.name, own.platform, own.bdsPlatform});
+            }
+        }
+    }
+}
+
 Report Run::Execute()
 {
     try {
@@ -999,11 +1066,12 @@ Report Run::Execute()
         }
         FindConfigurations();
         WriteProjects();
+        AddTargets();
         // A solution without one of its projects would be worse than the old one.
         if (!Canceled() && request_.only.empty() && report_.errors.empty()) {
             WriteIfChanged(request_.solution,
                            MakeSolution(entries_, group_, GroupDependencies(), settings_, SolutionConfigurations(),
-                                        request_.solution),
+                                        request_.solution, files_),
                            request_.replace ? fs::path() : request_.solution, report_, mutex_);
         }
     } catch (const xml::Error& error) {
@@ -1021,6 +1089,19 @@ Report Run::Execute()
 }
 
 } // namespace
+
+fs::path FindDevenv()
+{
+    std::vector<fs::path> folders = VisualStudioFolders();
+    std::ranges::stable_partition(folders, HasToolset);
+    for (const fs::path& folder : folders) {
+        std::error_code error; // the Build Tools have none
+        if (fs::path devenv = folder / LR"(Common7\IDE\devenv.com)"; fs::exists(devenv, error)) {
+            return devenv;
+        }
+    }
+    return {};
+}
 
 Report Generate(const Request& request, LoadProgress& progress, const std::stop_token& stop)
 {

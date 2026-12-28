@@ -294,8 +294,29 @@ project, otherwise of the active one, for its active configuration and platform.
 
 It gets the parameters, the working directory and the environment variables of the debugger options, also those that
 are not saved yet. Relative paths begin at the folder of the project; without a working directory the program starts in its own
-folder. It runs without a debugger, and nothing is built before. The command is not available for a
+folder. It runs without a debugger, and nothing is built before, see *Build* for that. The command is not available for a
 project without such a program or for another system than Windows.
+
+## Build
+Project → Build with the name of the group (Ctrl+Shift+F9), also in the context menu of the group, and with that of the
+project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
+project of the selected node, otherwise the active one.
+
+All changed files are saved first. Then the `.slnx` with all its projects or the one `.vcxproj` is brought up to date, as
+*Generate Visual Studio Solution* and *Generate Visual Studio Project* do it, see *Visual Studio*. Finally
+`devenv.com` builds this file, for the active configuration and platform, which the menu names. Only what has changed
+since the last build is compiled.
+
+- A group is built for what is active in its active project, otherwise in the first one. If another project has
+  something else active, the output says so. The same nodes at the top of the group switch all projects.
+- Visual Studio has only Debug and Release, and as platforms those that the projects were generated for.
+- The newest Visual Studio that has the toolset `CppBuilder` is used, otherwise the newest one. The Build Tools alone
+  have no `devenv.com`.
+- Once the solution of the group exists, Visual Studio also builds the projects that the selected one depends on, in the right
+  order. Without it the project is built alone.
+
+The pane below the file shows the output, with errors in red. A double click or Enter on a line goes to the place that it
+names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
 
 ## Form designer
 A form file (`.dfm`) opens in the designer. The tabs below the middle switch between
@@ -554,7 +575,7 @@ name of the project, and each entry is optional:
 | `dependencies` | Further dependencies: an object with a list of names for a project |
 | `solutionFolders` | An object with a list of names for a folder in the solution |
 | `solutionFolderRoot` | A folder; a project below it whose first folder is one of the solution folders goes there |
-| `solutionTemplate` | A `.slnx` with what each solution has besides the projects |
+| `solutionTemplate` | A `.slnx` with what each solution has besides the projects. It needs the `Configurations` as well |
 | `buildFirst`, `buildLast` | A `.vcxproj` that is built before or after all others |
 | `intermediateFolder` | Instead of `Vs\{name}\...` next to the project |
 | `buildLog` | The log file of a project |
@@ -609,7 +630,7 @@ stays. The folder of the program must be writable for that.
 
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
-the theme, the widths of the panes, whether the properties are shown, the active
+the theme, the sizes of the panes, whether the properties and the output are shown, the active
 tab, the options of the filters and the folders chosen for the explorer, the zoom
 and the options of the file view, the recent files, the tools and whether to look for
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to

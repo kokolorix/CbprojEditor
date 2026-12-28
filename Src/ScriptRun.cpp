@@ -1,7 +1,70 @@
 #include "ScriptRun.h"
 
+#include <algorithm>
 #include <array>
+#include <string_view>
 #include <utility>
+
+#include "TextFile.h"
+
+namespace {
+
+std::wstring DecodeConsole(std::string_view bytes)
+{
+    const UINT codePage = GetOEMCP();
+    const auto size = static_cast<int>(bytes.size());
+    std::wstring text(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), size, nullptr, 0)), L'\0');
+    MultiByteToWideChar(codePage, 0, bytes.data(), size, text.data(), static_cast<int>(text.size()));
+    return text;
+}
+
+/// The length of the character in UTF-8 at that place; 0 if there is none.
+size_t Utf8Length(std::string_view bytes, size_t at)
+{
+    const auto first = static_cast<unsigned char>(bytes[at]);
+    const size_t length = first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
+    return length > 0 && at + length <= bytes.size() && IsUtf8(bytes.substr(at, length)) ? length : 0;
+}
+
+/// UTF-8 if it is that, otherwise the code page of consoles. A line can have both, such as a path from MSBuild before the
+/// message of a compiler.
+std::wstring Decode(std::string_view bytes)
+{
+    if (IsUtf8(bytes)) {
+        return FromUtf8(bytes);
+    }
+    CPINFO info{};
+    if (!GetCPInfo(GetOEMCP(), &info) || info.MaxCharSize != 1) { // bytes of one character must stay together
+        return DecodeConsole(bytes);
+    }
+    std::wstring text;
+    for (size_t at = 0; at < bytes.size();) {
+        const size_t length = Utf8Length(bytes, at);
+        const std::string_view part = bytes.substr(at, std::max<size_t>(length, 1));
+        text += length > 0 ? FromUtf8(part) : DecodeConsole(part);
+        at += part.size();
+    }
+    return text;
+}
+
+} // namespace
+
+std::wstring OutputText::Add(const std::string& bytes, bool end)
+{
+    rest_ += bytes;
+    std::wstring text;
+    size_t start = 0;
+    for (size_t next = 0; (next = rest_.find('\n', start)) != std::string::npos; start = next + 1) {
+        text += Decode(rest_.substr(start, next + 1 - start));
+    }
+    rest_.erase(0, start);
+    if (end) {
+        text += Decode(rest_);
+        rest_.clear();
+    }
+    std::erase(text, L'\r');
+    return text;
+}
 
 std::wstring ScriptRun::Start(const tools::Call& call, HWND window, UINT message)
 {
