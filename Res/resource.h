@@ -287,6 +287,7 @@
 #define IDM_COPY_FULL         41108
 #define IDM_REFERENCE_ADD     41109
 #define IDM_PROJECT_OPTIONS   41201
+#define IDM_PROJECT_RUN       41202
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

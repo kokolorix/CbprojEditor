@@ -92,6 +92,7 @@ struct Project {
     std::vector<PropertySection> baseSections;     ///< What "Base" sets, by platform.
     std::vector<OptionSet> baseOptionSets;
     std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
+    std::filesystem::path program;       ///< See ProgramPath(), for what is active.
     bool package = false;                ///< Only a package lists what it requires.
     size_t hash = 0;                     ///< Of the text it was read from, see TextHash().
     bool modified = false;               ///< Differs from the file on the disk.
@@ -157,6 +158,9 @@ struct ProjectLevels {
 ProjectLevels ReadLevels(const std::filesystem::path& project, std::string_view text, const UnsavedText& unsaved = {});
 /// The file that the project builds, by the rules of CodeGear.Cpp.Targets; empty if its folder is unknown.
 std::filesystem::path TargetPath(const Project& project, const std::vector<Property>& evaluated);
+/// What the debugger of C++Builder starts: the host application of the options, otherwise the program that the project
+/// builds. Empty if there is neither, as for a library, or if it is for another system than Windows.
+std::filesystem::path ProgramPath(const Project& project, const std::vector<Property>& evaluated);
 /// Never throws; the error is in the project.
 Project LoadProjectOrError(const std::filesystem::path& file);
 

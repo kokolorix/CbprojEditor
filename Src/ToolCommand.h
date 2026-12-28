@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+struct Project;
+struct Property;
+
 /// A program or a command line that the user has added to the menu Tools.
 struct Tool {
     enum class Kind {
@@ -69,6 +72,10 @@ struct Call {
 
 /// Throws a std::wstring with the reason if the tool cannot be started now.
 Call Prepare(const Tool& tool, const Values& values);
+
+/// For the program of a project, see ProgramPath(), as the debugger of C++Builder starts it: with the parameters, the
+/// working directory and the environment variables of its options. Throws likewise.
+Call PrepareRun(const Project& project, const std::vector<Property>& evaluated);
 
 /// For the text of a batch file without placeholders, in a hidden console.
 Call PrepareBatch(const std::wstring& script, const std::wstring& folder);

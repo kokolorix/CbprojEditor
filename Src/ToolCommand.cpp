@@ -10,6 +10,7 @@
 #include <regex>
 
 #include "Project.h"
+#include "ProjectOptions.h"
 #include "TextFile.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -435,6 +436,40 @@ void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
                       (tool.window == Tool::Window::KeepOpen ? L"-NoExit " : L"") + command;
 }
 
+/// Sets variables of this process, which a new one takes over, until the end of the block.
+class Variables {
+public:
+    explicit Variables(const std::vector<std::pair<std::wstring, std::wstring>>& variables)
+    {
+        for (const auto& [name, value] : variables) {
+            std::optional<std::wstring> before;
+            SetLastError(ERROR_SUCCESS);
+            const DWORD size = GetEnvironmentVariableW(name.c_str(), nullptr, 0);
+            if (size > 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+                before.emplace(size, L'\0');
+                before->resize(GetEnvironmentVariableW(name.c_str(), before->data(), size));
+            }
+            before_.emplace_back(name, std::move(before));
+            complete_ = (SetEnvironmentVariableW(name.c_str(), value.c_str()) || value.empty()) && complete_;
+        }
+    }
+    ~Variables()
+    {
+        for (auto variable = before_.rbegin(); variable != before_.rend(); ++variable) { // a name can be there twice
+            SetEnvironmentVariableW(variable->first.c_str(), variable->second ? variable->second->c_str() : nullptr);
+        }
+    }
+    Variables(const Variables&) = delete;
+    Variables& operator=(const Variables&) = delete;
+
+    /// Whether Windows has taken all of them.
+    bool Complete() const { return complete_; }
+
+private:
+    std::vector<std::pair<std::wstring, std::optional<std::wstring>>> before_;
+    bool complete_ = true;
+};
+
 } // namespace
 
 namespace tools {
@@ -505,6 +540,42 @@ Call Prepare(const Tool& tool, const Values& values)
     return call;
 }
 
+Call PrepareRun(const Project& project, const std::vector<Property>& evaluated)
+{
+    const auto value = [&evaluated](const wchar_t* name) {
+        const auto found = std::ranges::find_if(evaluated, [name](const Property& other) { return EqualNoCase(other.name, name); });
+        return found == evaluated.end() ? std::wstring() : found->value;
+    };
+    std::filesystem::path program = ProgramPath(project, evaluated);
+    if (program.empty()) {
+        throw std::wstring(L"The project builds no program for Windows, and its debugger options name no host application.");
+    }
+    if (!program.has_parent_path()) {
+        const std::wstring found = FindProgram(program.wstring());
+        if (found.empty()) {
+            throw std::wstring(L"The host application " + program.wstring() + L" is neither in the folder of the project nor in the PATH.");
+        }
+        program = found;
+    }
+    if (!PathFileExistsW(program.c_str())) {
+        const bool host = !Trimmed(value(L"Debugger_HostApplication")).empty();
+        throw std::wstring(program.wstring() + L" does not exist. " +
+                           (host ? L"The debugger options name it as the host application."
+                                 : L"Has the project been built for the active configuration and platform?"));
+    }
+    Call call;
+    call.program    = program.wstring();
+    call.parameters = value(L"Debugger_RunParams");
+    const std::wstring folder = WithoutQuotes(Trimmed(value(L"Debugger_CWD")));
+    call.folder = (folder.empty() ? program.parent_path() : (project.path.parent_path() / folder).lexically_normal()).wstring();
+    for (const options::Pair& variable : options::SplitPairs(value(L"Debugger_EnvVars"))) {
+        if (!variable.plain && !variable.name.empty()) {
+            call.variables.emplace_back(variable.name, variable.value);
+        }
+    }
+    return call;
+}
+
 Call PrepareBatch(const std::wstring& script, const std::wstring& folder)
 {
     Call call;
@@ -543,6 +614,10 @@ std::wstring Start(HWND owner, const Call& call)
     if (folder && !PathIsDirectoryW(folder)) {
         return L"The folder " + call.folder + L" does not exist.";
     }
+    const Variables variables(call.variables);
+    if (!variables.Complete()) {
+        return L"Windows does not take one of the environment variables.";
+    }
     SHELLEXECUTEINFOW info{};
     info.cbSize       = sizeof(info);
     info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
@@ -572,25 +647,17 @@ std::wstring StartConsole(const Call& call, DWORD flags, STARTUPINFOW& startup, 
         }
     }
 
-    // The new process takes over the variables of this one.
-    std::wstring error;
-    for (const auto& [name, value] : call.variables) {
-        if (!SetEnvironmentVariableW(name.c_str(), value.c_str()) && !value.empty()) {
-            error = L"A value is too long, such as the selected text.";
-        }
+    const Variables variables(call.variables);
+    if (!variables.Complete()) {
+        return L"A value is too long, such as the selected text.";
     }
-    if (error.empty()) {
-        std::wstring line = L'"' + call.program + L"\" " + call.parameters;
-        // Only the console of a trial run gets handles.
-        if (!CreateProcessW(call.program.c_str(), line.data(), nullptr, nullptr, startup.hStdOutput != nullptr, flags,
-                            nullptr, folder, &startup, &process)) {
-            error = call.program + L"\n\n" + ErrorText(GetLastError());
-        }
+    std::wstring line = L'"' + call.program + L"\" " + call.parameters;
+    // Only the console of a trial run gets handles.
+    if (!CreateProcessW(call.program.c_str(), line.data(), nullptr, nullptr, startup.hStdOutput != nullptr, flags,
+                        nullptr, folder, &startup, &process)) {
+        return call.program + L"\n\n" + ErrorText(GetLastError());
     }
-    for (const auto& [name, value] : call.variables) {
-        SetEnvironmentVariableW(name.c_str(), nullptr);
-    }
-    return error;
+    return {};
 }
 
 } // namespace tools

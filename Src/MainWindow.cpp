@@ -757,6 +757,8 @@ bool MainWindow::CreateControls()
         button(Icon::Back, IDM_VIEW_BACK, 0, L"Back (Alt+Left)"),
         button(Icon::Forward, IDM_VIEW_FORWARD, 0, L"Forward (Alt+Right)"),
         separator,
+        button(Icon::Run, IDM_PROJECT_RUN, 0, L"Run (F9)"), // see UpdateRunCommand()
+        separator,
         button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
         button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
         separator,
@@ -812,7 +814,7 @@ void MainWindow::UpdateIcons()
         ImageList_Destroy(icons_);
     }
     icons_ = icons;
-    // Those of the Edit menu, which the context menu of the designer takes over.
+    // Most are in the Edit menu, from where the context menu of the designer takes them over.
     std::vector<HBITMAP> bitmaps;
     for (const auto& [id, icon] : {std::pair{IDM_FORM_ALIGN_GRID, Icon::AlignGrid},
                                    {IDM_FORM_FRONT, Icon::BringToFront},
@@ -822,7 +824,8 @@ void MainWindow::UpdateIcons()
                                    {IDM_FORM_SCALE, Icon::Scale},
                                    {IDM_FORM_TAB_ORDER, Icon::TabOrder},
                                    {IDM_FORM_CREATION_ORDER, Icon::CreationOrder},
-                                   {IDM_FORM_FLIP_ALL, Icon::Flip}}) {
+                                   {IDM_FORM_FLIP_ALL, Icon::Flip},
+                                   {IDM_PROJECT_RUN, Icon::Run}}) {
         bitmaps.push_back(CreateIconBitmap(icons_, icon));
         MENUITEMINFOW item{sizeof(item)};
         item.fMask    = MIIM_BITMAP;
@@ -1162,6 +1165,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_TOOLS_CONFIGURE:
         ConfigureTools();
+        break;
+    case IDM_PROJECT_RUN:
+        RunProject();
         break;
     case IDM_VIEW_BACK:
     case IDM_VIEW_FORWARD:
@@ -1546,6 +1552,8 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Project:
+        appendPossible({IDM_PROJECT_RUN});
+        appendSeparator();
         appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
         appendSeparator();
         appendPossible({IDM_PROJECT_OPTIONS, IDM_GENERATE_PROJECT});
@@ -2084,6 +2092,7 @@ void MainWindow::ShowSelection()
     ShowDesigner();
     ShowFileStatus();
     UpdateFindCommands();
+    UpdateRunCommand();
 }
 
 void MainWindow::ShowProjectSelection()
@@ -3210,6 +3219,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_PROPERTY_REMOVE, project && properties_.Removable()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
+    UpdateRunCommand();
     const bool designing = Designing();
     for (int id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_HIDE; ++id) {
         const bool enabled = designing && designer_.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
@@ -3910,6 +3920,42 @@ void MainWindow::RunTool(const Tool& tool)
     } else {
         MessageBoxW(hwnd_, (L"Cannot start \"" + tool.name + L"\"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }
+}
+
+/// What the debugger of C++Builder would start, but without a debugger. Nothing is built or saved before; the options
+/// count as they are shown.
+void MainWindow::RunProject()
+{
+    const Project* project = ToolProject();
+    if (!project || project->program.empty()) {
+        return;
+    }
+    std::wstring name = project->program.filename().wstring();
+    std::wstring error;
+    try {
+        const tools::Call call = tools::PrepareRun(*project, EvaluatedProperties(*project));
+        name  = std::filesystem::path(call.program).filename().wstring();
+        error = tools::Start(hwnd_, call);
+        if (error.empty()) {
+            SetStatus(L"Started " + name + (call.parameters.empty() ? L"" : L" " + call.parameters));
+        }
+    } catch (const std::wstring& reason) {
+        error = reason;
+    }
+    if (!error.empty()) {
+        MessageBoxW(hwnd_, (L"Cannot run \"" + name + L"\"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+}
+
+/// Its text names the program, as that can be one of the active project instead of the selected one.
+void MainWindow::UpdateRunCommand()
+{
+    const Project* project = ToolProject();
+    const bool possible = project && !project->program.empty();
+    const std::wstring name = possible ? L" \"" + MenuText(project->program.filename().wstring()) + L"\"" : std::wstring();
+    SetMenuText(GetMenu(hwnd_), IDM_PROJECT_RUN, (L"R&un" + name + L"\tF9").c_str());
+    EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
 }
 
 /// The one of the selected node, in the explorer that of the file shown. Otherwise the active one.

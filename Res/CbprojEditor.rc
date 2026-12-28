@@ -96,6 +96,7 @@ BEGIN
         MENUITEM "Generate &Visual Studio Solution", IDM_GENERATE_SOLUTION
         MENUITEM "&Generate Visual Studio Project",  IDM_GENERATE_PROJECT
         MENUITEM SEPARATOR
+        MENUITEM "R&un\tF9",                  IDM_PROJECT_RUN // the text names the program
         POPUP "Act&ive Configuration"
         BEGIN
             MENUITEM "(none)",            IDM_CONFIGURATION_FIRST // those of the project are added when it opens
@@ -198,6 +199,7 @@ BEGIN
     VK_F3, IDM_EDIT_FIND_NEXT, VIRTKEY
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
+    VK_F9, IDM_PROJECT_RUN,    VIRTKEY
     VK_F11, IDM_PROJECT_OPTIONS, VIRTKEY, CONTROL, SHIFT
     VK_F12, IDM_VIEW_DESIGNER, VIRTKEY, ALT
     VK_LEFT, IDM_VIEW_BACK,    VIRTKEY, ALT

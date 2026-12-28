@@ -349,6 +349,12 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kBlue, 2.0f, 13.5f, 8.0f, 8.5f, 3.0f);
         Line(g, kBlue, 2.0f, 13.5f, 8.0f, 8.5f, 13.0f);
         break;
+    case Icon::Run: {
+        const PointF triangle[]{{3.5f, 1.5f}, {14.0f, 8.0f}, {3.5f, 14.5f}};
+        SolidBrush fill(kGreen);
+        g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
+        break;
+    }
     case Icon::Count:
         break;
     }

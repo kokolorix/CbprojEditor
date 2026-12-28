@@ -199,6 +199,8 @@ private:
     void FillToolsMenu(HMENU menu);
     void ConfigureTools();
     void RunTool(const Tool& tool);
+    void RunProject();
+    void UpdateRunCommand();
     const Project* ToolProject() const;
     std::vector<Property> EvaluatedProperties(const Project& project) const;
     tools::Values ToolValues() const;

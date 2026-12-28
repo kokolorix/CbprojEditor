@@ -45,6 +45,7 @@ enum class Icon {
     Flip,
     Back,
     Forward,
+    Run,
     Count
 };
 
