@@ -574,7 +574,7 @@ name of the project, and each entry is optional:
 | `dependencies` | Further dependencies: an object with a list of names for a project |
 | `solutionFolders` | An object with a list of names for a folder in the solution |
 | `solutionFolderRoot` | A folder; a project below it whose first folder is one of the solution folders goes there |
-| `solutionTemplate` | A `.slnx` with what each solution has besides the projects |
+| `solutionTemplate` | A `.slnx` with what each solution has besides the projects. It needs the `Configurations` as well |
 | `buildFirst`, `buildLast` | A `.vcxproj` that is built before or after all others |
 | `intermediateFolder` | Instead of `Vs\{name}\...` next to the project |
 | `buildLog` | The log file of a project |

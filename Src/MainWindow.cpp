@@ -3542,7 +3542,7 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
         call.program    = devenv.wstring();
         call.parameters = L'"' + build.file.wstring() + L"\" /Build \"" + buildTarget_ + L'"';
         if (EqualNoCase(build.file.extension().native(), L".vcxproj")) { // devenv opens the solution of the group for it
-            call.parameters += L" /Project \"" + build.file.stem().wstring() + L'"';
+            call.parameters += L" /Project \"" + build.file.wstring() + L'"'; // its name can be another one
         }
         call.folder     = build.file.parent_path().wstring();
         call.console    = true;
