@@ -17,26 +17,6 @@ namespace {
 constexpr wchar_t kModified[] = L" *";
 constexpr size_t kMaxMatches = 2000; // that a filter shows; nobody looks through more
 
-Icon FileIcon(const std::wstring& path)
-{
-    struct Entry {
-        const wchar_t* extension;
-        Icon icon;
-    };
-    static constexpr Entry entries[]{
-        {L".cpp", Icon::Cpp},  {L".cc", Icon::Cpp},     {L".cxx", Icon::Cpp},    {L".c", Icon::Cpp},
-        {L".h", Icon::Header}, {L".hpp", Icon::Header}, {L".hxx", Icon::Header}, {L".hh", Icon::Header},
-        {L".dfm", Icon::Form}, {L".fmx", Icon::Form},   {L".pas", Icon::Pascal},
-    };
-    const std::wstring extension = std::filesystem::path(path).extension().wstring();
-    for (const Entry& entry : entries) {
-        if (EqualNoCase(extension, entry.extension)) {
-            return entry.icon;
-        }
-    }
-    return Icon::File;
-}
-
 std::wstring WithActive(const wchar_t* text, const std::wstring& active)
 {
     return active.empty() ? std::wstring(text) : std::wstring(text) + L" (" + active + L")";
@@ -59,6 +39,26 @@ private:
 };
 
 } // namespace
+
+Icon FileIcon(const std::wstring& path)
+{
+    struct Entry {
+        const wchar_t* extension;
+        Icon icon;
+    };
+    static constexpr Entry entries[]{
+        {L".cpp", Icon::Cpp},  {L".cc", Icon::Cpp},     {L".cxx", Icon::Cpp},    {L".c", Icon::Cpp},
+        {L".h", Icon::Header}, {L".hpp", Icon::Header}, {L".hxx", Icon::Header}, {L".hh", Icon::Header},
+        {L".dfm", Icon::Form}, {L".fmx", Icon::Form},   {L".pas", Icon::Pascal},
+    };
+    const std::wstring extension = std::filesystem::path(path).extension().wstring();
+    for (const Entry& entry : entries) {
+        if (EqualNoCase(extension, entry.extension)) {
+            return entry.icon;
+        }
+    }
+    return Icon::File;
+}
 
 bool ProjectTree::Create(HWND parent, int id)
 {

@@ -29,6 +29,7 @@ enum class Icon {
     ExpandAll,
     CollapseAll,
     Find,
+    Units,
     Properties,
     CopyJson,
     Update,

@@ -35,6 +35,7 @@
 #include "ToolFile.h"
 #include "ToolsDialog.h"
 #include "Unit.h"
+#include "UnitSearchDialog.h"
 #include "Updater.h"
 #include "Xml.h"
 #include "resource.h"
@@ -1608,6 +1609,9 @@ void MainWindow::OnCommand(int id)
         SaveView();
         explorer_.FocusSearch();
         break;
+    case IDM_SEARCH_UNITS:
+        SearchUnits();
+        break;
     case IDM_EDIT_FIND_NEXT:
     case IDM_EDIT_FIND_PREVIOUS:
         if (Designing()) {
@@ -2300,6 +2304,7 @@ void MainWindow::UpdateTitle()
     for (const auto& [id, enabled] : {std::pair{IDM_FILE_RELOAD, any},
                                       {IDM_FILE_SAVE, modified},
                                       {IDM_FILE_CLOSE, open},
+                                      {IDM_SEARCH_UNITS, open},
                                       {IDM_EDIT_COPY_VALUE, any},
                                       {IDM_EDIT_COPY_JSON, any},
                                       // Of the filesystem, a whole drive takes too long.
@@ -2585,6 +2590,24 @@ void MainWindow::ShowHistoryList()
         GoTo(*place);
     } else {
         Open({place->group}, place);
+    }
+}
+
+/// Of the project that the toolbar shows, or of all.
+void MainWindow::SearchUnits()
+{
+    if (open_.files.empty()) {
+        return;
+    }
+    FinishEditing();
+    const bool wholeGroup = view_.unitsOfGroup;
+    const std::optional<Place> place = ShowUnitSearch(hwnd_, tree_.Content(), StartProject(), view_.unitsOfGroup);
+    if (view_.unitsOfGroup != wholeGroup) {
+        SaveView();
+    }
+    if (place) {
+        RecordPlace(); // where the user comes from
+        GoTo(*place);
     }
 }
 

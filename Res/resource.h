@@ -263,6 +263,12 @@
 #define IDC_START_LABEL            1610
 #define IDC_START_VALUE            1620
 
+#define IDD_UNITS                  134
+#define IDC_UNITS_NAME             1701
+#define IDC_UNITS_LIST             1702
+#define IDC_UNITS_GROUP            1703
+#define IDC_UNITS_GROUP_TEXT       1704
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -280,6 +286,7 @@
 #define IDM_EDIT_UNDO         40027
 #define IDM_EDIT_REDO         40028
 #define IDM_EDIT_SAVE_SEARCH  40029
+#define IDM_SEARCH_UNITS      40030
 
 // Edit, for the form designer: consecutive, in the order of FormDesigner::Command
 #define IDM_FORM_ALIGN_GRID     41001

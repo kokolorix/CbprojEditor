@@ -203,6 +203,7 @@ View LoadView()
     view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
+    view.unitsOfGroup    = ReadInt(kView, L"UnitsOfGroup", view.unitsOfGroup, 0, 1) != 0;
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
@@ -245,6 +246,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
+    WriteInt(kView, L"UnitsOfGroup", view.unitsOfGroup);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
     WriteInt(kView, L"HistoryLength", view.historyLength);
     std::wstring buttons;

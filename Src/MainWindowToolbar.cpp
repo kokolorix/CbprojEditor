@@ -62,6 +62,7 @@ constexpr Entry kEntries[]{
     {IDM_VIEW_EXPAND_ALL, Icon::ExpandAll, BTNS_AUTOSIZE, L"Expand all", L"ExpandAll", L"Expand All"},
     {IDM_VIEW_COLLAPSE_ALL, Icon::CollapseAll, BTNS_AUTOSIZE, L"Collapse all", L"CollapseAll", L"Collapse All"},
     kSeparator,
+    {IDM_SEARCH_UNITS, Icon::Units, BTNS_AUTOSIZE, L"Search for units (Ctrl+F12)", L"SearchUnits", L"Search for Units"},
     {IDM_EDIT_FIND, Icon::Find, BTNS_AUTOSIZE | BTNS_CHECK, L"Find in the file (Ctrl+F)", L"Find", L"Find"},
     kSeparator,
     {IDM_VIEW_PROPERTIES, Icon::Properties, BTNS_AUTOSIZE | BTNS_CHECK, L"Show properties (F4)", L"Properties", L"Properties"},

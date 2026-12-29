@@ -49,6 +49,7 @@
 ///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
+///     UnitsOfGroup=0
 ///     CheckForUpdates=1
 ///     HistoryLength=200
 ///     HiddenButtons=Save,CleanAll
@@ -112,6 +113,7 @@ struct View {
     bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
+    bool unitsOfGroup = false;   ///< Search for Units lists those of all projects.
     bool checkForUpdates = true; ///< By itself, see Updater.
     int historyLength = NavigationHistory::kDefaultLength;
     std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.
