@@ -902,7 +902,7 @@ void MainWindow::UpdateIcons()
                                    {IDM_BUILD_GROUP, Icon::BuildAll},
                                    {IDM_REBUILD_GROUP, Icon::RebuildAll},
                                    {IDM_CLEAN_GROUP, Icon::CleanAll}}) {
-        bitmaps.push_back(CreateIconBitmap(icons_, icon));
+        bitmaps.push_back(CreateIconBitmap(icons_, {icon}));
         SetMenuPicture(GetMenu(hwnd_), static_cast<UINT>(id), bitmaps.back());
     }
     std::ranges::for_each(menuBitmaps_, DeleteObject);

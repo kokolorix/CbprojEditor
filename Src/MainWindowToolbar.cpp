@@ -195,8 +195,10 @@ void MainWindow::LayoutToolbar()
     }
     const int more = std::clamp(space - least, 0, full - least);
     for (size_t i = 0; i < kCount; ++i) {
-        const Entry& entry = kEntries[i];
         ShowButton(i, shown[i]);
+    }
+    for (size_t i = 0; i < kCount; ++i) { // only now, as a change of a state gives the lists the width of their texts
+        const Entry& entry = kEntries[i];
         if (entry.width == 0 || !shown[i]) {
             continue;
         }
@@ -241,19 +243,15 @@ void MainWindow::ShowButtonMenu()
     SendMessageW(toolbar_, TB_GETRECT, IDM_TOOLBAR_BUTTONS, reinterpret_cast<LPARAM>(&button));
     MapWindowPoints(toolbar_, nullptr, reinterpret_cast<POINT*>(&button), 2); // the menu stays there if the button moves
     TPMPARAMS around{sizeof(around), button};
-    std::vector<HBITMAP> bitmaps;
-    for (const Entry& entry : kEntries) {
-        bitmaps.push_back(entry.key && entry.width == 0 ? CreateIconBitmap(icons_, entry.icon) : nullptr);
-    }
     const auto tips = reinterpret_cast<HWND>(SendMessageW(toolbar_, TB_GETTOOLTIPS, 0, 0));
     SendMessageW(tips, TTM_ACTIVATE, FALSE, 0); // it would lie on the menu
     UINT animation = 0;
     for (;;) {
         std::vector<std::wstring>& hidden = view_.hiddenButtons;
         const HMENU menu = CreatePopupMenu();
-        bool separator   = false;
-        for (size_t i = 0; i < kCount; ++i) {
-            const Entry& entry = kEntries[i];
+        std::vector<HBITMAP> bitmaps;
+        bool separator = false;
+        for (const Entry& entry : kEntries) {
             separator = separator || entry.id == kNoCommand;
             if (!entry.key) {
                 continue;
@@ -263,9 +261,9 @@ void MainWindow::ShowButtonMenu()
             }
             const bool shown = std::ranges::find(hidden, entry.key) == hidden.end();
             AppendMenuW(menu, MF_STRING | (shown ? MF_CHECKED : MF_UNCHECKED), static_cast<UINT_PTR>(entry.id), entry.name);
-            if (bitmaps[i]) {
-                SetMenuPicture(menu, static_cast<UINT>(entry.id), bitmaps[i]);
-            }
+            // Windows draws no check mark next to a picture, so it is part of that.
+            bitmaps.push_back(CreateIconBitmap(icons_, {shown ? Icon::Check : Icon::Count, entry.icon}));
+            SetMenuPicture(menu, static_cast<UINT>(entry.id), bitmaps.back());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (hidden.empty() ? MF_GRAYED : MF_ENABLED), kShowAll, L"Show &All");
@@ -273,6 +271,7 @@ void MainWindow::ShowButtonMenu()
             menu, TPM_LEFTBUTTON | TPM_VERTICAL | TPM_RIGHTALIGN | TPM_RETURNCMD | TPM_NONOTIFY | animation, button.right,
             button.bottom, hwnd_, &around));
         DestroyMenu(menu);
+        std::ranges::for_each(bitmaps, DeleteObject);
         if (chosen == kNoCommand) {
             break;
         }
@@ -290,5 +289,4 @@ void MainWindow::ShowButtonMenu()
         animation = TPM_NOANIMATION;
     }
     SendMessageW(tips, TTM_ACTIVATE, TRUE, 0);
-    std::ranges::for_each(bitmaps, DeleteObject);
 }

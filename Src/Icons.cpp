@@ -432,6 +432,10 @@ void Draw(Graphics& g, Icon icon)
         }
         break;
     }
+    case Icon::Check:
+        Line(g, ink, 2.0f, 3.0f, 8.0f, 6.7f, 11.7f);
+        Line(g, ink, 2.0f, 6.0f, 11.7f, 13.0f, 4.5f);
+        break;
     case Icon::Count:
         break;
     }
@@ -464,19 +468,25 @@ HIMAGELIST CreateIcons(int size, bool dark)
     return list;
 }
 
-HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon)
+HBITMAP CreateIconBitmap(HIMAGELIST icons, std::initializer_list<Icon> row)
 {
     int width  = 0;
     int height = 0;
     ImageList_GetIconSize(icons, &width, &height);
-    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), width * static_cast<int>(row.size()), -height, 1, 32, BI_RGB}};
     void* bits = nullptr;
     const HDC dc = CreateCompatibleDC(nullptr);
     const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
     const HGDIOBJ before = SelectObject(dc, bitmap);
-    const HICON picture  = ImageList_GetIcon(icons, static_cast<int>(icon), ILD_NORMAL);
-    DrawIconEx(dc, 0, 0, picture, width, height, 0, nullptr, DI_NORMAL); // on nothing, so its transparency stays
-    DestroyIcon(picture);
+    int x = 0;
+    for (const Icon icon : row) {
+        if (icon != Icon::Count) {
+            const HICON picture = ImageList_GetIcon(icons, static_cast<int>(icon), ILD_NORMAL);
+            DrawIconEx(dc, x, 0, picture, width, height, 0, nullptr, DI_NORMAL); // on nothing, so its transparency stays
+            DestroyIcon(picture);
+        }
+        x += width;
+    }
     SelectObject(dc, before);
     DeleteDC(dc);
     return bitmap;

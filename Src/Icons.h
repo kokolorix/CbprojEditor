@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <initializer_list>
+
 /// Index into the image list that CreateIcons() returns.
 enum class Icon {
     Group,
@@ -53,6 +55,7 @@ enum class Icon {
     RebuildAll,
     CleanAll,
     More,
+    Check, ///< For a menu, see CreateIconBitmap().
     Count
 };
 
@@ -60,7 +63,7 @@ enum class Icon {
 /// a dark background.
 /// The caller destroys the list. GDI+ must be running.
 HIMAGELIST CreateIcons(int size, bool dark);
-/// One of them for a menu. The caller deletes it.
-HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon);
+/// Some of them side by side for a menu, usually one; Icon::Count leaves a place empty. The caller deletes it.
+HBITMAP CreateIconBitmap(HIMAGELIST icons, std::initializer_list<Icon> row);
 /// Next to the text of a command. The menu does not own the bitmap.
 void SetMenuPicture(HMENU menu, UINT id, HBITMAP bitmap);
