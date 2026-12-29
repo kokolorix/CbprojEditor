@@ -147,6 +147,9 @@
     <ClCompile Include="Src\MainWindowStart.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowToolbar.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\MiniMap.cpp">
       <Filter>Src</Filter>
     </ClCompile>

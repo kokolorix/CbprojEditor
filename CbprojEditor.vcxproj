@@ -161,6 +161,7 @@
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
     <ClCompile Include="Src\MainWindowStart.cpp" />
+    <ClCompile Include="Src\MainWindowToolbar.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
     <ClCompile Include="Src\ProjectEdit.cpp" />

@@ -107,6 +107,58 @@ void PlusMinus(Graphics& g, bool plus)
     }
 }
 
+/// A hammer.
+void Hammer(Graphics& g)
+{
+    const GraphicsState state = g.Save();
+    g.TranslateTransform(8.0f, 8.0f);
+    g.RotateTransform(45.0f);
+    Line(g, kFolderEdge, 2.4f, 0.0f, -3.0f, 0.0f, 8.5f);
+    const PointF head[]{{-5.0f, -6.5f}, {3.5f, -6.5f}, {6.0f, -3.0f}, {3.0f, -2.5f}, {-5.0f, -2.5f}};
+    SolidBrush fill(kBlue);
+    g.FillPolygon(&fill, head, ARRAYSIZE(head));
+    g.Restore(state);
+}
+
+/// Two arrows in a circle.
+void Circle(Graphics& g)
+{
+    Pen pen(kBlue, 2.0f);
+    SolidBrush fill(kBlue);
+    g.DrawArc(&pen, 2.5f, 2.5f, 11.0f, 11.0f, 200.0f, 115.0f);
+    g.DrawArc(&pen, 2.5f, 2.5f, 11.0f, 11.0f, 20.0f, 115.0f);
+    const PointF right[]{{14.8f, 1.8f}, {14.8f, 7.6f}, {9.0f, 6.4f}};
+    const PointF left[]{{1.2f, 14.2f}, {1.2f, 8.4f}, {7.0f, 9.6f}};
+    g.FillPolygon(&fill, right, ARRAYSIZE(right));
+    g.FillPolygon(&fill, left, ARRAYSIZE(left));
+}
+
+void Broom(Graphics& g)
+{
+    const GraphicsState state = g.Save();
+    g.TranslateTransform(8.0f, 8.0f);
+    g.RotateTransform(40.0f);
+    Line(g, ink, 1.8f, 0.0f, -9.0f, 0.0f, 0.0f);
+    const PointF brush[]{{-2.2f, 0.0f}, {2.2f, 0.0f}, {4.5f, 7.5f}, {-4.5f, 7.5f}};
+    SolidBrush fill(kFolder);
+    Pen edge(kFolderEdge, 1.0f);
+    g.FillPolygon(&fill, brush, ARRAYSIZE(brush));
+    g.DrawPolygon(&edge, brush, ARRAYSIZE(brush));
+    Line(g, kFolderEdge, 0.8f, 0.0f, 2.5f, 0.0f, 7.0f);
+    g.Restore(state);
+}
+
+/// For all projects: the same smaller, above the windows of a group.
+void OfGroup(Graphics& g, void (*draw)(Graphics&))
+{
+    const GraphicsState state = g.Save();
+    g.ScaleTransform(0.72f, 0.72f);
+    draw(g);
+    g.Restore(state);
+    Window(g, kGreen, 7.5f, 7.5f, 5.5f, 5.5f);
+    Window(g, kGreen, 9.8f, 9.8f, 5.5f, 5.5f);
+}
+
 void Draw(Graphics& g, Icon icon)
 {
     switch (icon) {
@@ -355,6 +407,35 @@ void Draw(Graphics& g, Icon icon)
         g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
         break;
     }
+    case Icon::Build:
+        Hammer(g);
+        break;
+    case Icon::Rebuild:
+        Circle(g);
+        break;
+    case Icon::Clean:
+        Broom(g);
+        break;
+    case Icon::BuildAll:
+        OfGroup(g, Hammer);
+        break;
+    case Icon::RebuildAll:
+        OfGroup(g, Circle);
+        break;
+    case Icon::CleanAll:
+        OfGroup(g, Broom);
+        break;
+    case Icon::More: {
+        SolidBrush dot(ink);
+        for (const REAL x : {1.6f, 6.6f, 11.6f}) {
+            g.FillEllipse(&dot, x, 6.6f, 2.9f, 2.9f);
+        }
+        break;
+    }
+    case Icon::Check:
+        Line(g, ink, 2.0f, 3.0f, 8.0f, 6.7f, 11.7f);
+        Line(g, ink, 2.0f, 6.0f, 11.7f, 13.0f, 4.5f);
+        break;
     case Icon::Count:
         break;
     }
@@ -387,20 +468,34 @@ HIMAGELIST CreateIcons(int size, bool dark)
     return list;
 }
 
-HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon)
+HBITMAP CreateIconBitmap(HIMAGELIST icons, std::initializer_list<Icon> row)
 {
     int width  = 0;
     int height = 0;
     ImageList_GetIconSize(icons, &width, &height);
-    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), width * static_cast<int>(row.size()), -height, 1, 32, BI_RGB}};
     void* bits = nullptr;
     const HDC dc = CreateCompatibleDC(nullptr);
     const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
     const HGDIOBJ before = SelectObject(dc, bitmap);
-    const HICON picture  = ImageList_GetIcon(icons, static_cast<int>(icon), ILD_NORMAL);
-    DrawIconEx(dc, 0, 0, picture, width, height, 0, nullptr, DI_NORMAL); // on nothing, so its transparency stays
-    DestroyIcon(picture);
+    int x = 0;
+    for (const Icon icon : row) {
+        if (icon != Icon::Count) {
+            const HICON picture = ImageList_GetIcon(icons, static_cast<int>(icon), ILD_NORMAL);
+            DrawIconEx(dc, x, 0, picture, width, height, 0, nullptr, DI_NORMAL); // on nothing, so its transparency stays
+            DestroyIcon(picture);
+        }
+        x += width;
+    }
     SelectObject(dc, before);
     DeleteDC(dc);
     return bitmap;
+}
+
+void SetMenuPicture(HMENU menu, UINT id, HBITMAP bitmap)
+{
+    MENUITEMINFOW item{sizeof(item)};
+    item.fMask    = MIIM_BITMAP;
+    item.hbmpItem = bitmap;
+    SetMenuItemInfoW(menu, id, FALSE, &item);
 }
