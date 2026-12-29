@@ -299,7 +299,7 @@ title that is an expression instead of a plain text is only shown.
 ## Lists in the toolbar
 Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. As
 long as the project tree or its filter has the focus, they are for the project of the selected node, otherwise for the active
-project. *Run* starts the same one.
+project. *Run* starts the same one, and *Build*, *Rebuild* and *Clean* for a single project take it as well.
 
 - **Project** makes another project the active one, as *Activate Project* does. In a temporary group that lasts until it is
   closed.
@@ -336,7 +336,7 @@ project without such a program or for another system than Windows.
 ## Build
 Project → Build all Projects from the group (Ctrl+Shift+F9), also in the context menu of the group, and Build with the name
 of the project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the
-project of the selected node, otherwise the active one.
+project that the toolbar shows, see *Lists in the toolbar*.
 
 *Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
 only deletes what a build has made. They work in the same way.
