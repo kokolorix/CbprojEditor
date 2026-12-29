@@ -11,6 +11,7 @@
 
 #include "Project.h"
 #include "ProjectOptions.h"
+#include "StudioVariables.h"
 #include "TextFile.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -565,9 +566,12 @@ Call PrepareRun(const Project& project, const std::vector<Property>& evaluated)
     }
     Call call;
     call.program    = program.wstring();
-    call.parameters = value(L"Debugger_RunParams");
-    const std::wstring folder = WithoutQuotes(Trimmed(value(L"Debugger_CWD")));
+    call.parameters = DebuggerText(value(L"Debugger_RunParams"));
+    const std::wstring folder = WithoutQuotes(Trimmed(DebuggerText(value(L"Debugger_CWD"))));
     call.folder = (folder.empty() ? program.parent_path() : (project.path.parent_path() / folder).lexically_normal()).wstring();
+    for (const auto& [name, own] : *studio::Present()) { // the debugger passes on what C++Builder has
+        call.variables.emplace_back(name, studio::ValueOf(name));
+    }
     for (const options::Pair& variable : options::SplitPairs(value(L"Debugger_EnvVars"))) {
         if (!variable.plain && !variable.name.empty()) {
             call.variables.emplace_back(variable.name, variable.value);

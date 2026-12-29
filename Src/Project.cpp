@@ -11,8 +11,10 @@
 #include <map>
 #include <optional>
 #include <regex>
+#include <set>
 
 #include "BdsLib.h"
+#include "StudioVariables.h"
 #include "TextFile.h"
 #include "ToolFile.h"
 #include "Xml.h"
@@ -196,15 +198,8 @@ std::vector<ConfigurationItem> WithParents(const std::vector<ConfigurationItem>&
     return result;
 }
 
-struct LessNoCase {
-    bool operator()(const std::wstring& a, const std::wstring& b) const
-    {
-        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
-    }
-};
-
 /// The values of MSBuild properties for one configuration and platform, by name.
-using Values = std::map<std::wstring, std::wstring, LessNoCase>;
+using Values = std::map<std::wstring, std::wstring, studio::LessNoCase>;
 
 std::wstring ValueOf(const Values& values, const std::wstring& name)
 {
@@ -212,7 +207,7 @@ std::wstring ValueOf(const Values& values, const std::wstring& name)
     return it != values.end() ? it->second : std::wstring();
 }
 
-/// Replaces the macros. As in MSBuild an unknown one is an environment variable or empty.
+/// Replaces the macros. As in MSBuild an unknown one is an environment variable, first of C++Builder, or empty.
 std::wstring Expand(const std::wstring& text, const Values& values)
 {
     std::wstring result;
@@ -225,7 +220,7 @@ std::wstring Expand(const std::wstring& text, const Values& values)
         }
         const std::wstring name = text.substr(begin + 2, end - begin - 2);
         result += text.substr(position, begin - position);
-        result += values.contains(name) ? ValueOf(values, name) : EnvironmentVariable(name.c_str());
+        result += values.contains(name) ? ValueOf(values, name) : studio::ValueOf(name);
         position = end + 1;
     }
 }
@@ -272,12 +267,22 @@ const Values& StudioFolders()
 
 /// What the project and its option sets set, without the defaults of C++Builder. A value can refer to
 /// the one before, as in "Lib;$(ILINK_LibraryPath)".
+///
+/// @param texts  Gets the values as they are written.
 Values Evaluate(const std::vector<Property>& general, const Settings& settings,
                 const std::vector<ConfigurationItem>& configurations, const std::wstring& configuration,
-                const std::wstring& platform)
+                const std::wstring& platform, Values* texts = nullptr)
 {
     Values values = StudioFolders();
-    Apply(values, general);
+    const auto apply = [&](const std::vector<Property>& properties) {
+        Apply(values, properties);
+        if (texts) {
+            for (const Property& property : properties) {
+                texts->insert_or_assign(property.name, property.value);
+            }
+        }
+    };
+    apply(general);
     values.insert_or_assign(L"Config", configuration);
     values.insert_or_assign(L"Platform", platform);
     const std::vector<ConfigurationItem> chain = WithParents(configurations, configuration);
@@ -287,13 +292,13 @@ Values Evaluate(const std::vector<Property>& general, const Settings& settings,
                 for (const OptionSet& set : sets->second) {
                     for (const PropertySection& options : set.options) {
                         if (options.title.empty()) {
-                            Apply(values, options.properties);
+                            apply(options.properties);
                         }
                     }
                 }
             }
             if (const auto own = settings.properties.find(key); own != settings.properties.end()) {
-                Apply(values, own->second);
+                apply(own->second);
             }
         }
     }
@@ -662,6 +667,35 @@ std::wstring DurationText(std::chrono::duration<double> time)
                               : std::format(L"{:.2f} s", time.count());
 }
 
+StartOptions ReadStart(const Values& values, const Values& texts)
+{
+    const auto read = [&](const wchar_t* name) {
+        StartOption option{DebuggerText(ValueOf(texts, name)), DebuggerText(ValueOf(values, name)), {}};
+        if (const std::wstring macro = studio::SingleMacro(option.text); !macro.empty() && !values.contains(macro)) {
+            option.variable = macro;
+        }
+        return option;
+    };
+    return {read(L"Debugger_HostApplication"), read(L"Debugger_RunParams"), read(L"Debugger_CWD")};
+}
+
+std::vector<std::wstring> UnknownMacros(const Values& values, const Values& texts)
+{
+    std::set<std::wstring, studio::LessNoCase> names;
+    for (const auto& [property, text] : texts) {
+        for (size_t begin = text.find(L"$("); begin != std::wstring::npos; begin = text.find(L"$(", begin + 2)) {
+            const size_t end = text.find(L')', begin);
+            if (end == std::wstring::npos) {
+                break;
+            }
+            if (std::wstring name = text.substr(begin + 2, end - begin - 2); !values.contains(name)) {
+                names.insert(std::move(name));
+            }
+        }
+    }
+    return {names.begin(), names.end()};
+}
+
 /// Makes the configuration and the platform active that the user has chosen, as far as the project still has them.
 void ActivateChosen(Project& project, const xml::Node& root, const std::vector<ConfigurationItem>& configurations)
 {
@@ -877,6 +911,29 @@ fs::path TargetPath(const Project& project, const std::vector<Property>& evaluat
     return (directory / folder / name).lexically_normal();
 }
 
+std::wstring DebuggerText(std::wstring_view value)
+{
+    std::wstring text;
+    while (!value.empty()) {
+        size_t length = 1;
+        wchar_t c     = value.front();
+        for (const auto& [name, character] : {std::pair{std::wstring_view(L"&quot;"), L'"'},
+                                              {std::wstring_view(L"&apos;"), L'\''},
+                                              {std::wstring_view(L"&lt;"), L'<'},
+                                              {std::wstring_view(L"&gt;"), L'>'},
+                                              {std::wstring_view(L"&amp;"), L'&'}}) {
+            if (value.starts_with(name)) {
+                length = name.size();
+                c      = character;
+                break;
+            }
+        }
+        text += c;
+        value.remove_prefix(length);
+    }
+    return text;
+}
+
 fs::path ProgramPath(const Project& project, const std::vector<Property>& evaluated)
 {
     const auto value = [&evaluated](const wchar_t* name) {
@@ -886,7 +943,7 @@ fs::path ProgramPath(const Project& project, const std::vector<Property>& evalua
     if (!EqualNoCase(value(L"Platform").substr(0, 3), L"Win")) {
         return {};
     }
-    std::wstring host = value(L"Debugger_HostApplication");
+    std::wstring host = DebuggerText(value(L"Debugger_HostApplication"));
     std::erase(host, L'"'); // no path has any
     if (const size_t first = host.find_first_not_of(L" \t"); first != std::wstring::npos) {
         host = host.substr(first, host.find_last_not_of(L" \t") - first + 1);
@@ -991,12 +1048,15 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
             project.includeFolders.push_back((directory / folder / L"").lexically_normal().parent_path().wstring());
         }
     }
+    Values texts;
+    const Values values = Evaluate(general.properties, settings, configurations, project.activeConfiguration, activePlatform, &texts);
     std::vector<Property> evaluated;
-    for (const auto& [name, value] :
-         Evaluate(general.properties, settings, configurations, project.activeConfiguration, activePlatform)) {
+    for (const auto& [name, value] : values) {
         evaluated.push_back({name, value});
     }
-    project.program = ProgramPath(project, evaluated);
+    project.program   = ProgramPath(project, evaluated);
+    project.start     = ReadStart(values, texts);
+    project.variables = UnknownMacros(values, texts);
     // A package names what it requires as items, the others as an option. A static library links nothing.
     if (extension != L".bpl" && extension != L".lib") {
         std::ranges::move(LinkedLibraries(directory, general.properties, settings, configurations,

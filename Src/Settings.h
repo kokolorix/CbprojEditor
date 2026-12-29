@@ -74,6 +74,7 @@
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
 /// one, CbprojEditor.tools, see ToolFile, and the colors of the build output in CbprojEditor.colors, see OutputColors.
+/// CbprojEditor.starts has the start parameters that the projects had, see StartHistory.h.
 /// BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
@@ -147,6 +148,9 @@ void ClearRecent();
 
 /// The file of the saved searches, see SavedSearches.
 std::filesystem::path SearchesFile();
+
+/// The file with the values with which the projects were started, see StartHistory.h.
+std::filesystem::path StartsFile();
 
 constexpr size_t kMaxTools = 50;
 

@@ -26,7 +26,6 @@
 #include "NewProjectDialog.h"
 #include "OptionsDialog.h"
 #include "OutputColorsDialog.h"
-#include "Parallel.h"
 #include "ProjectEdit.h"
 #include "ProjectOptions.h"
 #include "PropertyDialog.h"
@@ -86,6 +85,7 @@ constexpr UINT kLeftMessage    = WM_APP + 4; // the editor has lost the focus
 constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
 constexpr UINT kGeneratedMessage = WM_APP + 6;
 constexpr UINT kBuildMessage   = WM_APP + 7; // see OnBuildNews()
+constexpr UINT kVariablesMessage = WM_APP + 8; // see ReloadVariables()
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -452,7 +452,20 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kHandOverMessage:
         GoToHandedOver();
         return 0;
+    case kVariablesMessage:
+        if (IsWindowEnabled(hwnd_)) { // no dialog has the present content
+            ReloadVariables();
+        }
+        return 0;
+    case WM_ACTIVATEAPP: // C++Builder may have changed them
+        if (wParam) {
+            PostMessageW(hwnd_, kVariablesMessage, 0, 0);
+        }
+        break;
     case WM_ENABLE:
+        if (wParam) {
+            PostMessageW(hwnd_, kVariablesMessage, 0, 0);
+        }
         if (wParam && handedOver_) { // a dialog was closed
             PostMessageW(hwnd_, kHandOverMessage, 0, 0);
         }
@@ -605,8 +618,19 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return TRUE;
         }
         if (header->hwndFrom == toolbar_ && header->code == TBN_DROPDOWN) {
-            ShowRecentMenu(); // only the button Open has an arrow
+            if (const int id = reinterpret_cast<const NMTOOLBARW*>(lParam)->iItem; id == IDM_FILE_OPEN) {
+                ShowRecentMenu();
+            } else {
+                ShowList(id);
+            }
             return TBDDRET_DEFAULT;
+        }
+        if (header->hwndFrom == toolbar_ && header->code == TBN_GETINFOTIPW) {
+            const auto& tip = *reinterpret_cast<const NMTBGETINFOTIPW*>(lParam);
+            if (const std::wstring text = ListTip(tip.iItem); !text.empty() && tip.cchTextMax > 0) {
+                lstrcpynW(tip.pszText, text.c_str(), tip.cchTextMax);
+            }
+            return 0;
         }
         if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
@@ -843,7 +867,11 @@ bool MainWindow::CreateControls()
         button(Icon::Configuration, IDM_FILE_SETTINGS, 0, L"Settings (Ctrl+,)"),
         button(Icon::Update, IDM_HELP_UPDATES, BTNS_SHOWTEXT, L"Update"), // see ShowUpdateState()
     };
-    return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
+    if (!SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons))) {
+        return false;
+    }
+    AddLists(); // in front of Run
+    return true;
 }
 
 /// Font and sizes for the current DPI. The controls get the new font before the old one goes.
@@ -1031,6 +1059,7 @@ void MainWindow::ShowUpdateState()
     SetMenuItemInfoW(menu, IDM_HELP_UPDATES, FALSE, &item);
     CheckMenuItem(menu, IDM_HELP_UPDATES_AUTO, MF_BYCOMMAND | (view_.checkForUpdates ? MF_CHECKED : MF_UNCHECKED));
     SendMessageW(toolbar_, TB_HIDEBUTTON, IDM_HELP_UPDATES, MAKELPARAM(!Updater::Available(), 0));
+    LayoutLists();
 }
 
 /// The update dialog, with the About dialog before it if that is asked for.
@@ -1178,6 +1207,7 @@ void MainWindow::Drag(POINT point)
 
 void MainWindow::Layout()
 {
+    LayoutLists();
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
     SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
     const RECT splitter = TreeSplitterRect();
@@ -1315,6 +1345,11 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PROJECT_RUN:
         RunProject();
+        break;
+    case IDM_PROJECT_START:
+        if (const Project* project = StartProject()) {
+            EditStartParameters(std::filesystem::path(project->path));
+        }
         break;
     case IDM_BUILD_GROUP:
     case IDM_BUILD_PROJECT:
@@ -1703,6 +1738,8 @@ void MainWindow::ShowTreeMenu(POINT point)
             TreeView_SelectItem(tree, item);
         }
     }
+    SetFocus(tree); // a click with the right button does not move it
+    FollowFocus();
     FinishEditing();
     UpdateEditCommands();
     HMENU menu = CreatePopupMenu();
@@ -1757,7 +1794,8 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Project:
-        appendPossible({IDM_BUILD_PROJECT, IDM_REBUILD_PROJECT, IDM_CLEAN_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN});
+        appendPossible({IDM_BUILD_PROJECT, IDM_REBUILD_PROJECT, IDM_CLEAN_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN,
+                        IDM_PROJECT_START});
         appendSeparator();
         appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
         appendSeparator();
@@ -4386,15 +4424,10 @@ void MainWindow::ActivateSelectedLevel()
 void MainWindow::Activate(const std::vector<const Project*>& projects, const std::wstring* configuration,
                           const std::wstring* platform)
 {
-    struct Change {
-        std::filesystem::path path;
-        std::string text;
-        Project project;
-        std::wstring error; ///< Of the text.
-    };
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     const bool whole = !tree_.SelectedProject() && projects.size() > 1;
-    std::vector<Change> changes;
+    const std::wstring target = configuration ? *configuration : PlatformDisplayName(*platform); // the names can be in the tree
+    std::vector<std::filesystem::path> files;
     std::wstring unwritten;
     size_t failed = 0;
     for (const Project* project : projects) {
@@ -4418,53 +4451,23 @@ void MainWindow::Activate(const std::vector<const Project*>& projects, const std
             }
             continue;
         }
-        Change change{project->path};
-        try {
-            if (ReadSource(change.path, change.text)) {
-                changes.push_back(std::move(change));
-            }
-        } catch (const xml::Error& problem) {
-            change.error = problem.Message();
-            changes.push_back(std::move(change));
-        }
+        files.push_back(project->path);
     }
-    ParallelFor(changes.size(), {}, [&](size_t i) {
-        Change& change = changes[i];
-        if (change.error.empty()) {
-            try {
-                change.project = LoadProject(change.path, change.text,
-                                             [this](const std::filesystem::path& file) { return edited_.Text(file); });
-            } catch (const xml::Error& problem) { // the text has errors
-                change.error = problem.Message();
-            }
-        }
-    });
-    const auto broken = std::ranges::find_if(changes, [](const Change& change) { return !change.error.empty(); });
-    std::wstring status = broken != changes.end() ? broken->path.filename().wstring() + L": " + broken->error : std::wstring();
-    std::erase_if(changes, [](const Change& change) { return !change.error.empty(); });
-    if (!changes.empty()) {
-        if (status.empty() && whole) {
-            status = std::format(L"Switched {} projects to {}", changes.size(),
-                                 configuration ? *configuration : PlatformDisplayName(*platform));
+    const ReadAgain read = ReadProjectsAgain(files); // the projects are other ones now
+    std::wstring status  = read.error;
+    if (read.count > 0 && status.empty()) {
+        if (whole) {
+            status = std::format(L"Switched {} projects to {}", read.count, target);
             if (const size_t without = ProjectsWithoutSelectedLevel(); without > 0) {
                 status += std::format(L"; missing in {}", without);
             }
-        } else if (status.empty()) {
-            const Project& changed = changes.front().project;
-            status = changed.path.filename().wstring() + L": " + changed.activeConfiguration + L", " +
-                     PlatformDisplayName(changed.activePlatform) + L" is active for the tools and the options";
+        } else {
+            const auto changed = std::ranges::find_if(tree_.Content().projects, [&files](const Project& project) {
+                return SamePath(project.path, files.front());
+            });
+            status = changed->path.filename().wstring() + L": " + changed->activeConfiguration + L", " +
+                     PlatformDisplayName(changed->activePlatform) + L" is active for the tools and the options";
         }
-        tree_.Update([&](ProjectGroup& group) {
-            for (Project& present : group.projects) {
-                const auto change = std::ranges::find_if(
-                    changes, [&present](const Change& other) { return SamePath(other.path, present.path); });
-                if (change != changes.end()) {
-                    present = std::move(change->project);
-                }
-            }
-        });
-        MarkModified();
-        UpdateState();
     }
     SetCursor(previous);
     if (!status.empty()) {
@@ -4559,7 +4562,7 @@ void MainWindow::RunTool(const Tool& tool)
 /// count as they are shown.
 void MainWindow::RunProject()
 {
-    const Project* project = ToolProject();
+    const Project* project = StartProject();
     if (!project || project->program.empty()) {
         return;
     }
@@ -4584,13 +4587,15 @@ void MainWindow::RunProject()
 /// selected one.
 void MainWindow::UpdateRunCommands()
 {
-    const Project* project = ToolProject();
-    const bool possible = project && !project->program.empty();
-    const std::wstring name = possible ? L" \"" + MenuText(project->program.filename().wstring()) + L"\"" : std::wstring();
+    const Project* started = StartProject();
+    const bool possible = started && !started->program.empty();
+    const std::wstring name = possible ? L" \"" + MenuText(started->program.filename().wstring()) + L"\"" : std::wstring();
     SetMenuText(GetMenu(hwnd_), IDM_PROJECT_RUN, (L"R&un" + name + L"\tF9").c_str());
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
+    UpdateLists();
 
+    const Project* project = ToolProject();
     const bool busy = generator_.Running() || build_ || !building_.empty();
     const std::filesystem::path& group = tree_.Content().path;
     const std::filesystem::path& own = project ? project->path : group;
@@ -4633,10 +4638,7 @@ const Project* MainWindow::ToolProject() const
             }
         }
     }
-    if (group.active < group.projects.size()) {
-        return &group.projects[group.active];
-    }
-    return group.projects.size() == 1 ? &group.projects.front() : nullptr;
+    return ActiveProject();
 }
 
 /// None if the text has errors. The tree names the error.
@@ -4690,7 +4692,7 @@ tools::Values MainWindow::ToolValues() const
     };
     add(L"Config", project ? project->activeConfiguration : std::wstring());
     add(L"Platform", project ? property(L"Platform").value_or(project->activePlatform) : std::wstring());
-    add(L"DebuggerArgs", property(L"Debugger_RunParams").value_or(L""));
+    add(L"DebuggerArgs", DebuggerText(property(L"Debugger_RunParams").value_or(L"")));
     add(L"DebuggerHost", property(L"Debugger_HostApplication").value_or(L""));
     add(L"DebuggerDir", property(L"Debugger_CWD").value_or(L""));
     add(L"Target", project ? TargetPath(*project, properties).wstring() : std::wstring());
@@ -5023,7 +5025,11 @@ void MainWindow::RemoveSelected()
         return;
     }
     tree_.Update([&path](ProjectGroup& group) {
+        const std::filesystem::path active =
+            group.active < group.projects.size() ? group.projects[group.active].path : std::filesystem::path();
         std::erase_if(group.projects, [&path](const Project& project) { return SamePath(project.path, path); });
+        const auto found = std::ranges::find_if(group.projects, [&active](const Project& project) { return SamePath(project.path, active); });
+        group.active = found == group.projects.end() ? ProjectGroup::kNoActive : static_cast<size_t>(found - group.projects.begin());
         DescribeGroup(group);
     });
     // What a reload reads.
@@ -5053,14 +5059,8 @@ void MainWindow::ActivateSelected()
     if (!CanActivateSelected()) {
         return;
     }
-    const std::filesystem::path path = tree_.SelectedProject()->path;
-    const std::filesystem::path file = ActiveProjectFile(tree_.Content().path);
-    const bool changed =
-        Edit(file, std::nullopt, [&path](const std::string& text) { return ProjectEdit::SetActiveProject(text, path); });
-    ShowActiveProject(); // also if another program has done it already
-    if (changed) {
+    if (ActivateProject(std::filesystem::path(tree_.SelectedProject()->path))) {
         SetFocus(tree_.Handle()); // where Ctrl+Z is for all files, not only for the one in the editor
-        SetStatus(path.filename().wstring() + L" is the active project now (Ctrl+Z undoes it)");
     }
 }
 

@@ -160,6 +160,7 @@
     <ClCompile Include="Src\Icons.cpp" />
     <ClCompile Include="Src\Loader.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
+    <ClCompile Include="Src\MainWindowStart.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
     <ClCompile Include="Src\ProjectEdit.cpp" />
@@ -169,6 +170,9 @@
     <ClCompile Include="Src\ComponentIcon.cpp" />
     <ClCompile Include="Src\CppText.cpp" />
     <ClCompile Include="Src\StartCode.cpp" />
+    <ClCompile Include="Src\StartDialog.cpp" />
+    <ClCompile Include="Src\StartHistory.cpp" />
+    <ClCompile Include="Src\StudioVariables.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
     <ClCompile Include="Src\FormEdit.cpp" />
@@ -272,6 +276,9 @@
     <ClInclude Include="Src\ComponentIcon.h" />
     <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\StartCode.h" />
+    <ClInclude Include="Src\StartDialog.h" />
+    <ClInclude Include="Src\StartHistory.h" />
+    <ClInclude Include="Src\StudioVariables.h" />
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
     <ClInclude Include="Src\FormEdit.h" />
