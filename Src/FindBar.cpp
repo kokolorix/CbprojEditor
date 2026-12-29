@@ -28,9 +28,10 @@ bool FindBar::Register(HINSTANCE instance)
     return RegisterClassExW(&wc) != 0;
 }
 
-bool FindBar::Create(HWND parent, int id, Owner& owner)
+bool FindBar::Create(HWND parent, int id, Owner& owner, const wchar_t* filterTip)
 {
-    owner_ = &owner;
+    owner_     = &owner;
+    filterTip_ = filterTip;
     return CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, nullptr, WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, parent,
                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr),
                            this) != nullptr;
@@ -111,7 +112,9 @@ bool FindBar::CreateControls()
         {kWholeWord, option, L"W", L"Whole word (Alt+W)"},
         {kRegex, option, L".*", L"Regular expression, ECMAScript syntax (Alt+R)"},
         {kFilterLines, option, L"\u2261",
-         L"Show only the lines with matches (Alt+L); a double click in the text switches between these and all lines"},
+         filterTip_ ? filterTip_
+                    : L"Show only the lines with matches (Alt+L); a double click in the text switches between these and "
+                      L"all lines"},
         {kPrevious, button, L"\u25B2", L"Previous match (Shift+Enter, Shift+F3)"},
         {kNext, button, L"\u25BC", L"Next match (Enter, F3)"},
         {kClose, button, L"\u00D7", L"Close (Escape)"},

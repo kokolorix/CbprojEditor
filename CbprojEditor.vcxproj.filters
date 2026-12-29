@@ -177,6 +177,9 @@
     <ClCompile Include="Src\LoadMeter.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\TextSearch.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\OutputColors.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -500,6 +503,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\LoadMeter.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\TextSearch.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\OutputColors.h">

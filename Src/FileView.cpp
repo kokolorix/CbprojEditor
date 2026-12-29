@@ -10,7 +10,6 @@
 #include <format>
 #include <string>
 
-#include "Clipboard.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -28,8 +27,6 @@ constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
 constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
-constexpr size_t kMaxMatches   = 100000;
-constexpr size_t kNoMatch      = static_cast<size_t>(-1);
 constexpr sptr_t kMaxWordSearch = 8 * 1024 * 1024; // the selected word is not marked in larger files
 constexpr int kMaxWordMatches   = 5000;
 
@@ -101,7 +98,8 @@ bool FileView::CreateControls()
         return false;
     }
     SetWindowSubclass(editor_, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
-    sci_ = Sci(editor_);
+    sci_    = Sci(editor_);
+    search_ = TextSearch(sci_);
     ConfigureEditor(sci_, pointSize_);
     sci_(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, kVisibleSlop);
     sci_(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, kVisibleSlop);
@@ -222,13 +220,13 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         if (self.linesFiltered_ && (wParam == 'C' || wParam == VK_INSERT) && GetKeyState(VK_CONTROL) < 0 &&
             GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
-            self.CopyVisibleLines();
+            CopyVisibleLines(self.sci_, self.hwnd_);
             return 0;
         }
         break;
     case WM_COPY:
         if (self.linesFiltered_) {
-            self.CopyVisibleLines();
+            CopyVisibleLines(self.sci_, self.hwnd_);
             return 0;
         }
         break;
@@ -324,8 +322,7 @@ void FileView::SetHidden(bool hidden)
 /// Moves the text of the file into the control.
 void FileView::SetText()
 {
-    matches_.clear();
-    current_       = kNoMatch;
+    search_.Reset();
     linesFiltered_ = false; // SCI_CLEARALL shows all lines
     filterPaused_  = false;
     changed_       = false;
@@ -888,15 +885,6 @@ void FileView::HighlightSelectedWord()
     }
 }
 
-std::string FileView::TextOf(sptr_t start, sptr_t end) const
-{
-    std::string text(static_cast<size_t>(end - start) + 1, '\0'); // with the terminator
-    Sci_TextRangeFull range{{start, end}, text.data()};
-    sci_(SCI_GETTEXTRANGEFULL, 0, &range);
-    text.pop_back();
-    return text;
-}
-
 // --- Search ---
 
 void FileView::ShowFind()
@@ -949,57 +937,24 @@ void FileView::OnQueryChanged()
 {
     filterPaused_ = false;
     Search();
-    if (matches_.empty()) {
-        return;
+    if (!search_.Empty()) {
+        search_.SelectFromSelection();
+        UpdateFindStatus();
     }
-    const sptr_t from = sci_(SCI_GETSELECTIONSTART);
-    const auto match  = std::ranges::lower_bound(matches_, from, {}, &Range::first);
-    SelectMatch(match == matches_.end() ? 0 : static_cast<size_t>(match - matches_.begin()));
 }
 
 /// Forgets the matches and their marks.
 void FileView::ClearSearch()
 {
-    matches_.clear();
-    current_      = kNoMatch;
-    invalidRegex_ = false;
-    sci_(SCI_SETINDICATORCURRENT, kFindIndicator);
-    sci_(SCI_INDICATORCLEARRANGE, 0, sci_(SCI_GETLENGTH));
+    search_.Clear();
     InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
 }
 
 /// Finds all matches; the selection stays as it is.
 void FileView::Search()
 {
-    ClearSearch();
     searchStale_ = false;
-    const std::string query = ToUtf8(find_.Text());
-    const sptr_t length     = sci_(SCI_GETLENGTH);
-    sci_(SCI_SETSEARCHFLAGS, (find_.MatchCase() ? SCFIND_MATCHCASE : 0) | (find_.WholeWord() ? SCFIND_WHOLEWORD : 0) |
-                                 (find_.Regex() ? SCFIND_REGEXP | SCFIND_CXX11REGEX : 0));
-    sci_(SCI_SETSTATUS, SC_STATUS_OK);
-    sptr_t position = 0;
-    while (!query.empty() && position <= length && matches_.size() < kMaxMatches) {
-        sci_(SCI_SETTARGETRANGE, static_cast<uptr_t>(position), length);
-        if (sci_(SCI_SEARCHINTARGET, query.size(), query.c_str()) < 0) {
-            invalidRegex_ = sci_(SCI_GETSTATUS) == SC_STATUS_WARN_REGEX;
-            sci_(SCI_SETSTATUS, SC_STATUS_OK);
-            break;
-        }
-        const sptr_t start = sci_(SCI_GETTARGETSTART);
-        const sptr_t end   = sci_(SCI_GETTARGETEND);
-        if (end > start) {
-            matches_.emplace_back(start, end);
-            position = end;
-        } else if (position = sci_(SCI_POSITIONAFTER, static_cast<uptr_t>(start)); position <= start) {
-            break; // an empty match, such as of "^", at the end of the text
-        }
-    }
-    if (findVisible_) { // F3 works without the bar, but nothing would remove the marks
-        for (const auto& [start, end] : matches_) {
-            sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
-        }
-    }
+    search_.Run(find_, findVisible_); // F3 works without the bar, but nothing would remove the marks
     InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
     UpdateLineFilter();
     UpdateFindStatus();
@@ -1014,32 +969,14 @@ void FileView::FindNext(bool forward)
         ShowFind();
         return;
     }
-    if (matches_.empty() || searchStale_) {
+    if (search_.Empty() || searchStale_) {
         Search();
     }
-    if (matches_.empty()) {
+    if (search_.Empty()) {
         MessageBeep(MB_OK);
         return;
     }
-    // Beside the selection, and from the end on again.
-    size_t index = 0;
-    if (forward) {
-        const auto next = std::ranges::lower_bound(matches_, sci_(SCI_GETSELECTIONEND), {}, &Range::first);
-        index = next == matches_.end() ? 0 : static_cast<size_t>(next - matches_.begin());
-    } else {
-        const auto after = std::ranges::upper_bound(matches_, sci_(SCI_GETSELECTIONSTART), {}, &Range::second);
-        index = (after == matches_.begin() ? matches_.size() : static_cast<size_t>(after - matches_.begin())) - 1;
-    }
-    SelectMatch(index);
-}
-
-void FileView::SelectMatch(size_t index)
-{
-    current_ = index;
-    const auto [start, end] = matches_[index];
-    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start))));
-    sci_(SCI_SETSEL, static_cast<uptr_t>(start), end);
-    sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(end), start);
+    search_.SelectNext(forward);
     UpdateFindStatus();
 }
 
@@ -1049,30 +986,20 @@ void FileView::UpdateFindStatus()
         find_.SetStatus({}, false);
         return;
     }
-    std::wstring status;
-    const bool empty = find_.Text().empty();
-    if (invalidRegex_) {
-        status = L"Invalid expression";
-    } else if (!empty && matches_.empty()) {
-        status = L"No results";
-    } else if (!empty) {
-        const std::wstring total = std::to_wstring(matches_.size()) + (matches_.size() < kMaxMatches ? L"" : L"+");
-        status = current_ < matches_.size() ? std::format(L"{} of {}", current_ + 1, total)
-                                            : total + (matches_.size() == 1 ? L" result" : L" results");
-    }
+    std::wstring status = search_.Status(find_);
     if (linesFiltered_) {
         status += std::format(L" \u00B7 {} of {} lines", shownLines_, sci_(SCI_GETLINECOUNT));
     } else if (filterPaused_) {
         status += L" \u00B7 all lines (double click filters)";
     }
-    find_.SetStatus(status, invalidRegex_ || (!empty && matches_.empty()));
+    find_.SetStatus(status, search_.Problem(find_));
 }
 
 /// Hides the lines without a match while the option is on and there is something to search for.
 void FileView::UpdateLineFilter()
 {
     const bool filter =
-        findVisible_ && find_.FilterLines() && !filterPaused_ && !invalidRegex_ && !find_.Text().empty();
+        findVisible_ && find_.FilterLines() && !filterPaused_ && !search_.InvalidRegex() && !find_.Text().empty();
     if (filter) {
         if (!linesFiltered_) {
             // Folded lines are hidden lines, too, so everything is unfolded first. For that, and so
@@ -1083,36 +1010,13 @@ void FileView::UpdateLineFilter()
             UpdateMargins();
             UpdateReadOnly();
         }
-        HideUnmatchedLines();
+        shownLines_ = ShowLines(sci_, search_.MatchingLines());
     } else if (linesFiltered_) {
         linesFiltered_ = false;
         sci_(SCI_SHOWLINES, 0, sci_(SCI_GETLINECOUNT) - 1);
         UpdateMargins();
         UpdateReadOnly();
         sci_(SCI_SCROLLCARET);
-    }
-}
-
-void FileView::HideUnmatchedLines()
-{
-    const sptr_t lines = sci_(SCI_GETLINECOUNT);
-    std::vector<bool> shown(static_cast<size_t>(lines));
-    for (const auto& [start, end] : matches_) { // a regular expression may match several lines
-        const sptr_t last = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end - 1));
-        for (sptr_t line = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)); line <= last; ++line) {
-            shown[static_cast<size_t>(line)] = true;
-        }
-    }
-    shownLines_ = 0;
-    for (sptr_t line = 0; line < lines;) {
-        const bool show = shown[static_cast<size_t>(line)];
-        sptr_t end = line + 1;
-        while (end < lines && shown[static_cast<size_t>(end)] == show) {
-            ++end;
-        }
-        sci_(show ? SCI_SHOWLINES : SCI_HIDELINES, static_cast<uptr_t>(line), end - 1);
-        shownLines_ += show ? end - line : 0;
-        line = end;
     }
 }
 
@@ -1125,33 +1029,6 @@ void FileView::ToggleFilter(sptr_t line)
     UpdateLineFilter();
     sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, shownAt() - row)));
     UpdateFindStatus();
-}
-
-/// Copies the selection without the lines that the filter hides.
-void FileView::CopyVisibleLines() const
-{
-    std::vector<Range> selections;
-    for (sptr_t i = 0; i < sci_(SCI_GETSELECTIONS); ++i) {
-        const auto n = static_cast<uptr_t>(i);
-        selections.emplace_back(sci_(SCI_GETSELECTIONNSTART, n), sci_(SCI_GETSELECTIONNEND, n));
-    }
-    std::ranges::sort(selections);
-    std::string text;
-    for (const auto& [start, end] : selections) {
-        if (!text.empty()) {
-            text += "\r\n";
-        }
-        const sptr_t last = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
-        for (sptr_t line = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)); line <= last; ++line) {
-            if (sci_(SCI_GETLINEVISIBLE, static_cast<uptr_t>(line))) {
-                const sptr_t from = std::max(start, sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)));
-                text += TextOf(from, line < last ? sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line + 1)) : end);
-            }
-        }
-    }
-    if (!text.empty()) {
-        CopyToClipboard(hwnd_, FromUtf8(text));
-    }
 }
 
 // --- Minimap ---

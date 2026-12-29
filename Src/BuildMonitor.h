@@ -12,10 +12,11 @@
 /// The pane that shows when each project of a build ran, as the extension Parallel Builds Monitor for Visual Studio does:
 /// a bar for each project, those that have ended first, and below them the load of the computer and a summary.
 ///
-/// A double click or Enter on a project posts the command kGo to the parent. Escape is for the parent.
+/// The parent gets the commands below in HIWORD(wParam) of WM_COMMAND, with the ID of the control. Escape is for the parent.
 class BuildMonitor {
 public:
-    static constexpr int kGo = 1; ///< In HIWORD(wParam) of WM_COMMAND, with the ID of the control.
+    static constexpr int kGo       = 1; ///< A double click or Enter on the selected project.
+    static constexpr int kSelected = 2; ///< Another project is selected or none, or the state of the selected one has changed.
 
     static bool Register(HINSTANCE instance);
     bool Create(HWND parent, int id);
@@ -31,8 +32,9 @@ public:
     std::wstring Add(const std::wstring& text);
     void End(BuildTimeline::Result result);
 
-    /// The number of the selected project, as in "3>"; empty if there is none.
-    const std::wstring& Selected() const { return selected_; }
+    /// nullptr if there is none.
+    const BuildTimeline::Project* Selected() const;
+    void ClearSelection() { Select(-1); }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -54,6 +56,7 @@ private:
     void PaintProject(HDC dc, const Geometry& at, const BuildTimeline::Project& project, int top, double scale) const;
     void PaintLoad(HDC dc, const Geometry& at, int top, bool disk, double scale) const;
     double Now() const;
+    void Notify(int code) const;
 
     void Update();
     void ScrollTo(int row);

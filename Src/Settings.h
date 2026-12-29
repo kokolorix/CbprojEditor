@@ -28,6 +28,7 @@
 ///     PropertiesWidth=400
 ///     Output=0
 ///     OutputHeight=200
+///     OutputFind=1
 ///     Monitor=1
 ///     MonitorShare=45
 ///     Zoom=0
@@ -91,6 +92,7 @@ struct View {
     int propertiesWidth = 400;
     bool output = false;         ///< The pane with the output of the last build.
     int outputHeight = 200;
+    bool outputFind = true;      ///< The search bar above the output.
     bool monitor = true;         ///< The build monitor beside the output; hidden with it.
     int monitorShare = 45;       ///< Of the width of both, in percent.
     int zoom = 0;

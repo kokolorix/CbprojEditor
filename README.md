@@ -338,14 +338,23 @@ compiled.
 The pane below the file shows the output. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
 
+Edit → Find (Ctrl+F) opens a search bar above the output if the output has the focus or no text file is open. It has the
+same keys and options as that of a file, also *only the lines with matches*; lines that come while a build runs are
+searched as well. Escape in the bar clears the text, and then closes the bar.
+
 ### Build monitor
 Beside the output is a chart like that of the extension Parallel Builds Monitor for Visual Studio, with a bar for each
 project of the build: blue while it runs, green or red once it has succeeded or failed, gray if the build was stopped
 before its end. Those that have ended come first. Below are the load of the processors and of the disks, and the last
 line has the most projects that ran at the same time, their average and the time of the whole build.
 
-A double click or Enter on a project shows where its output begins. The splitter changes the width; Escape in the chart
-or View → Build Monitor hides it. It is only there together with the output.
+A click on a project, or an arrow key, shows only its lines in the output: the first error if the project has failed,
+otherwise the last line. If it fails while it is selected, the output goes to the error then. The search bar of the output
+searches only these lines. A click below the projects, Escape or *Show All Projects* in the context menu of the output
+shows all lines again. A double click or Enter on a project also moves the focus to the output.
+
+The splitter changes the width; Escape without a selected project or View → Build Monitor hides the chart. It is only
+there together with the output.
 
 - `devenv.com` does not tell when a project ends. So during the build the environment variable
   `ForceImportAfterCppTargets` names `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.Build.targets`, with which each project

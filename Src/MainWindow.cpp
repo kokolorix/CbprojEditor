@@ -400,6 +400,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
         ShowProperties(view_.properties);
+        output_.SetFindVisible(view_.outputFind);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
         ShowPage(view_.filesystem, view_.searches);
@@ -508,12 +509,32 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (LOWORD(wParam) == kOutputId) {
             if (HIWORD(wParam) == BuildOutput::kGo) {
                 GoToMessage();
+            } else if (HIWORD(wParam) == BuildOutput::kShowAll) {
+                monitor_.ClearSelection();
+            } else if (HIWORD(wParam) == BuildOutput::kFindToggled) {
+                view_.outputFind = output_.FindVisible();
+                SaveView();
             }
             return 0;
         }
         if (LOWORD(wParam) == kMonitorId) {
             if (HIWORD(wParam) == BuildMonitor::kGo) {
-                output_.ShowProject(monitor_.Selected());
+                SetFocus(output_.Handle());
+            } else if (const BuildTimeline::Project* project = monitor_.Selected()) {
+                output_.ShowProject(*project);
+            } else {
+                output_.ShowAll();
+            }
+            return 0;
+        }
+        // The button is for the file.
+        if ((LOWORD(wParam) == IDM_EDIT_FIND || LOWORD(wParam) == IDM_EDIT_FIND_NEXT ||
+             LOWORD(wParam) == IDM_EDIT_FIND_PREVIOUS) &&
+            reinterpret_cast<HWND>(lParam) != toolbar_ && view_.output && (output_.HasFocus() || !file_.HasText())) {
+            if (LOWORD(wParam) == IDM_EDIT_FIND) {
+                output_.ShowFind();
+            } else {
+                output_.FindNext(LOWORD(wParam) == IDM_EDIT_FIND_NEXT);
             }
             return 0;
         }
@@ -532,12 +553,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
-        if (header->hwndFrom == output_.Handle()) {
-            if (header->code == SCN_DOUBLECLICK) { // once Scintilla is done with the click
-                PostMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(kOutputId, BuildOutput::kGo), 0);
-            }
-            return 0;
-        }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_GETINFOTIPW) {
             if (dropping_) { // the tree still asks when it scrolls
                 reinterpret_cast<NMTVGETINFOTIPW*>(lParam)->pszText[0] = L'\0';
@@ -1491,12 +1506,18 @@ void MainWindow::OnCommand(int id)
             CancelLoading();
         } else if (generator_.Running()) {
             generator_.Stop();
-        } else if (GetFocus() == output_.Handle()) {
-            ShowOutput(false);
-            SaveView();
+        } else if (output_.HasFocus()) {
+            if (!output_.OnEscape()) {
+                ShowOutput(false);
+                SaveView();
+            }
         } else if (GetFocus() == monitor_.Handle()) {
-            ShowMonitor(false);
-            SaveView();
+            if (monitor_.Selected()) {
+                monitor_.ClearSelection();
+            } else {
+                ShowMonitor(false);
+                SaveView();
+            }
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
@@ -2865,7 +2886,7 @@ void MainWindow::UpdateFindCommands()
 {
     const bool text = file_.HasText();
     for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
-        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || view_.output ? MF_ENABLED : MF_GRAYED));
     }
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && file_.FindVisible(), 0));
@@ -3820,11 +3841,12 @@ void MainWindow::ShowOutput(bool show)
 {
     view_.output = show;
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_OUTPUT, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
-    if (!show && (GetFocus() == output_.Handle() || GetFocus() == monitor_.Handle())) {
+    if (!show && (output_.HasFocus() || GetFocus() == monitor_.Handle())) {
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
     }
     ShowWindow(output_.Handle(), show ? SW_SHOWNA : SW_HIDE);
     ShowMonitor(show && view_.monitor);
+    UpdateFindCommands();
 }
 
 /// With the output if that is hidden; to hide the monitor leaves the output.

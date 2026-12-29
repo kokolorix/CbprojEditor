@@ -24,7 +24,8 @@ public:
 
     static bool Register(HINSTANCE instance);
 
-    bool Create(HWND parent, int id, Owner& owner);
+    /// @param filterTip  The tooltip of the option for FilterLines(); nullptr for that of a file.
+    bool Create(HWND parent, int id, Owner& owner, const wchar_t* filterTip = nullptr);
     HWND Handle() const { return hwnd_; }
 
     std::wstring Text() const;
@@ -68,6 +69,7 @@ private:
     HWND status_ = nullptr;
     HWND tips_ = nullptr;
     Owner* owner_ = nullptr;
+    const wchar_t* filterTip_ = nullptr;
     HFONT font_ = nullptr; ///< Belongs to the main window.
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     bool problem_ = false;

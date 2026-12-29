@@ -73,8 +73,8 @@ std::wstring DurationText(double seconds)
         return std::format(L"{:.1f}s", seconds);
     }
     const auto whole = static_cast<long long>(seconds + 0.5);
-    return whole < 3600 ? std::format(L"{}:{:02}", whole / 60, whole % 60)
-                        : std::format(L"{}:{:02}:{:02}", whole / 3600, whole / 60 % 60, whole % 60);
+    return whole < 3600 ? std::format(L"{}m{:02}s", whole / 60, whole % 60)
+                        : std::format(L"{}h{:02}m{:02}s", whole / 3600, whole / 60 % 60, whole % 60);
 }
 
 /// How many seconds the width stands for. While a build runs this grows in steps, so that the bars do not shrink all the
@@ -180,6 +180,11 @@ std::wstring BuildMonitor::Add(const std::wstring& text)
     GetSystemTimePreciseAsFileTime(&clock);
     const uint64_t ticks = static_cast<uint64_t>(clock.dwHighDateTime) << 32 | clock.dwLowDateTime;
     std::wstring shown;
+    const auto state = [this] {
+        const BuildTimeline::Project* project = Selected();
+        return project ? project->state : BuildTimeline::State::Running;
+    };
+    const BuildTimeline::State before = state();
     for (size_t begin = 0; begin < text.size();) {
         const size_t end = std::min(text.find(L'\n', begin), text.size());
         if (!timeline_.Add(std::wstring_view(text).substr(begin, end - begin), now, ticks)) {
@@ -187,12 +192,18 @@ std::wstring BuildMonitor::Add(const std::wstring& text)
         }
         begin = end + 1;
     }
+    if (state() != before) { // once the output has the lines
+        Notify(kSelected);
+    }
     Update();
     return shown;
 }
 
 void BuildMonitor::End(BuildTimeline::Result result)
 {
+    if (const BuildTimeline::Project* project = Selected(); project && project->state == BuildTimeline::State::Running) {
+        Notify(kSelected);
+    }
     timeline_.End(result, Now());
     load_.Stop();
     std::ranges::copy(load_.Take(), std::back_inserter(samples_));
@@ -215,9 +226,6 @@ LRESULT CALLBACK BuildMonitor::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
 LRESULT BuildMonitor::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 {
-    const auto go = [this] {
-        PostMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kGo), reinterpret_cast<LPARAM>(hwnd_));
-    };
     switch (msg) {
     case WM_SIZE:
         Update();
@@ -254,7 +262,7 @@ LRESULT BuildMonitor::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_KEYDOWN:
         if (wParam == VK_RETURN) {
             if (!selected_.empty()) {
-                go();
+                Notify(kGo);
             }
         } else {
             MoveSelection(static_cast<UINT>(wParam));
@@ -266,7 +274,7 @@ LRESULT BuildMonitor::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_LBUTTONDBLCLK:
         if (RowAt(GET_Y_LPARAM(lParam)) >= 0 && !selected_.empty()) { // the first click has selected it
-            go();
+            Notify(kGo);
         }
         return 0;
     case WM_MOUSEWHEEL: {
@@ -347,6 +355,17 @@ int BuildMonitor::SelectedRow() const
     return found == projects.end() ? -1 : static_cast<int>(found - projects.begin());
 }
 
+const BuildTimeline::Project* BuildMonitor::Selected() const
+{
+    const int row = SelectedRow();
+    return row >= 0 ? &timeline_.Projects()[static_cast<size_t>(row)] : nullptr;
+}
+
+void BuildMonitor::Notify(int code) const
+{
+    PostMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), code), reinterpret_cast<LPARAM>(hwnd_));
+}
+
 /// -1 if there is no project.
 int BuildMonitor::RowAt(int y) const
 {
@@ -357,7 +376,11 @@ int BuildMonitor::RowAt(int y) const
 
 void BuildMonitor::Select(int row)
 {
+    const bool before = !selected_.empty();
     selected_ = row >= 0 ? timeline_.Projects()[static_cast<size_t>(row)].number : std::wstring();
+    if (before || !selected_.empty()) { // also for the same one, to go to its line again
+        Notify(kSelected);
+    }
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
