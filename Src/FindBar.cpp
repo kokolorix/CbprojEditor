@@ -11,8 +11,8 @@ namespace {
 constexpr wchar_t kClassName[] = L"CbprojEditorFindBar";
 
 // Sizes at 96 DPI
-constexpr int kPadding      = 4; // around the row
-constexpr int kGap          = 2; // between the buttons
+constexpr int kPadding        = 4; // around the row
+constexpr int kGap            = 2; // between the buttons
 constexpr int kMinEditWidth   = 80; // with all buttons
 constexpr int kMinStatusWidth = 40;
 
@@ -322,7 +322,7 @@ void FindBar::Layout()
     x += editWidth;
     move(kStatus, x + 2 * gap, status - 2 * gap);
     x += status + 2 * gap;
-    for (int id = kMatchCase; id <= kNext; ++id) {
+    for (int id = kMatchCase; id <= (steps ? kNext : kFilterLines); ++id) {
         move(id, x, height);
         x += height + gap + (id == kFilterLines ? 3 * gap : 0);
     }
