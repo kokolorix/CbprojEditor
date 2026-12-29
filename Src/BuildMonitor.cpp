@@ -492,7 +492,7 @@ void BuildMonitor::PaintProject(HDC dc, const Geometry& at, const BuildTimeline:
         const RECT name{0, top, at.bars, top + at.row - 1};
         const bool focus = GetFocus() == hwnd_;
         FillRect(dc, &name, Theme::Brush(focus ? palette.selection : palette.inactiveSelection));
-        if (Theme::IsHighContrast()) {
+        if (Theme::IsHighContrast() || (focus && !Theme::IsDark())) { // there the selection is a strong blue
             color = GetSysColor(COLOR_HIGHLIGHTTEXT);
         }
     }
