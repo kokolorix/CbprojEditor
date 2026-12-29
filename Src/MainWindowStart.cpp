@@ -75,30 +75,12 @@ const Project* MainWindow::ActiveProject() const
     return group.projects.size() == 1 ? &group.projects.front() : nullptr;
 }
 
-/// The one that the lists in the toolbar show and that Run and Build take: that of the selected node as long as
-/// the project tree has the focus, otherwise the active one.
+/// The one that the lists in the toolbar show and that Run and Build take: that of the selected node, wherever
+/// the focus is. The active one if that is the group or one of its configurations and platforms.
 const Project* MainWindow::StartProject() const
 {
-    if (treeFocused_ && !view_.filesystem && !view_.searches) {
-        if (const Project* project = tree_.SelectedProject()) {
-            return project;
-        }
-    }
-    return ActiveProject();
-}
-
-void MainWindow::FollowFocus()
-{
-    const HWND focus = GetFocus();
-    if (!focus || focus == focus_ || !IsChild(hwnd_, focus)) { // another program or a dialog changes nothing
-        return;
-    }
-    focus_ = focus;
-    const bool tree = focus == tree_.Handle() || IsChild(filter_.Handle(), focus);
-    if (tree != treeFocused_) {
-        treeFocused_ = tree;
-        UpdateRunCommands();
-    }
+    const Project* project = tree_.SelectedProject();
+    return project ? project : ActiveProject();
 }
 
 void MainWindow::AddLists()
@@ -272,10 +254,13 @@ void MainWindow::ShowList(int id)
         }
         if (const int chosen = choose(); chosen != kNoCommand) {
             const std::filesystem::path& file = paths[static_cast<size_t>(chosen - 1)];
-            const bool follow = treeFocused_;
+            const bool follow = tree_.SelectedProject() != nullptr;
             ActivateProject(file);
             if (follow) { // the lists show the selected one
-                tree_.Select(file, {});
+                if (!tree_.Select(file, {})) { // the filter hides it
+                    filter_.Clear();
+                    tree_.Select(file, {});
+                }
             }
             UpdateRunCommands();
         }

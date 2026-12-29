@@ -1741,7 +1741,6 @@ void MainWindow::ShowTreeMenu(POINT point)
         }
     }
     SetFocus(tree); // a click with the right button does not move it
-    FollowFocus();
     FinishEditing();
     UpdateEditCommands();
     HMENU menu = CreatePopupMenu();
