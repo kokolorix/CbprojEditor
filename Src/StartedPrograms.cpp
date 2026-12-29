@@ -1,19 +1,26 @@
 #include "StartedPrograms.h"
 
-#include <algorithm>
+#include <shellapi.h>
+
 #include <array>
+#include <cwchar>
 #include <format>
+#include <string_view>
 #include <utility>
+
+#pragma comment(lib, "shell32.lib")
 
 namespace {
 
 /// ms. Later it is a new attempt: the user may have gone on working with the program after its question about changes.
 constexpr ULONGLONG kAskedFor = 30'000;
-constexpr DWORD kConsolePause = 1000; // ms, until the console has passed on Ctrl+Break
+constexpr const wchar_t* kBreakOption = L"--send-break";
+constexpr DWORD kNoConsole  = 2; // what the helper returns if nothing was sent; Ctrl+Break itself gives another code
+constexpr DWORD kHelperTime = 2000; // ms
 
 /// Posts WM_CLOSE to the main windows of a process. As in Process.CloseMainWindow() of .NET these are the visible ones
-/// without an owner. One that is disabled waits for a
-/// dialog and cannot be closed. The window of a classic console counts as one of its program.
+/// without an owner. One that is disabled waits for a dialog and cannot be closed. The window of a classic console counts
+/// as one of its program.
 bool CloseWindows(DWORD process)
 {
     struct Search {
@@ -35,37 +42,31 @@ bool CloseWindows(DWORD process)
     return search.found;
 }
 
-HANDLE breakSeen = nullptr;
-
-/// The console sends Ctrl+Break to this process as well, which would end it.
-BOOL WINAPI IgnoreBreak(DWORD)
-{
-    SetEvent(breakSeen);
-    return TRUE;
-}
-
-/// For a console program without a window of its own, as in Windows Terminal. Does nothing for a program without a console.
+/// For a console program without a window of its own, as in Windows Terminal. The console sends Ctrl+Break to all of its
+/// processes, also to the one that asks for it, and that ends them. So another process does it, see RunHelper().
 bool SendBreak(DWORD process)
 {
-    if (!breakSeen) {
-        breakSeen = CreateEventW(nullptr, FALSE, FALSE, nullptr); // kept, as the handler runs in another thread
-    }
-    constexpr std::array kStandard{STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
-    std::array<HANDLE, kStandard.size()> handles{};
-    std::ranges::transform(kStandard, handles.begin(), GetStdHandle);
-    if (!breakSeen || !AttachConsole(process)) {
+    std::array<wchar_t, 32768> path{};
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length == path.size()) {
         return false;
     }
-    ResetEvent(breakSeen);
-    const bool sent = SetConsoleCtrlHandler(IgnoreBreak, TRUE) && GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0);
-    if (sent) {
-        WaitForSingleObject(breakSeen, kConsolePause);
+    std::wstring line = std::format(L"\"{}\" {} {}", path.data(), kBreakOption, process);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION helper{};
+    if (!CreateProcessW(path.data(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &helper)) {
+        return false;
     }
-    FreeConsole();
-    for (size_t i = 0; i < kStandard.size(); ++i) {
-        SetStdHandle(kStandard[i], handles[i]);
+    DWORD result = kNoConsole;
+    if (WaitForSingleObject(helper.hProcess, kHelperTime) == WAIT_OBJECT_0) {
+        GetExitCodeProcess(helper.hProcess, &result);
+    } else {
+        TerminateProcess(helper.hProcess, kNoConsole);
     }
-    return sent;
+    CloseHandle(helper.hThread);
+    CloseHandle(helper.hProcess);
+    return result != kNoConsole;
 }
 
 std::wstring ErrorText(DWORD error)
@@ -77,6 +78,24 @@ std::wstring ErrorText(DWORD error)
 }
 
 } // namespace
+
+std::optional<int> StartedPrograms::RunHelper()
+{
+    int count = 0;
+    wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!arguments) {
+        return std::nullopt;
+    }
+    std::optional<DWORD> process;
+    if (count == 3 && std::wstring_view(arguments[1]) == kBreakOption) {
+        process = static_cast<DWORD>(wcstoul(arguments[2], nullptr, 10));
+    }
+    LocalFree(arguments);
+    if (!process) {
+        return std::nullopt;
+    }
+    return AttachConsole(*process) && GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0) ? 0 : static_cast<int>(kNoConsole);
+}
 
 void StartedPrograms::Add(std::wstring name, HANDLE process)
 {

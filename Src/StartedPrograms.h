@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,10 @@
 /// the ID later. What they have started themselves does not belong to them.
 class StartedPrograms {
 public:
+    /// To be called first of all: End() starts this program once more to reach a console. Then it returns the exit code
+    /// for that process, which has nothing else to do.
+    static std::optional<int> RunHelper();
+
     /// Takes over the handle; nullptr if Windows gave none.
     void Add(std::wstring name, HANDLE process);
 
