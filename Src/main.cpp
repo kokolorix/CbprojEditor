@@ -5,6 +5,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <optional>
 #include <thread>
 
 // The GDI+ headers use min and max, which NOMINMAX removes.
@@ -21,6 +22,7 @@ using std::min;
 #include "FormDesigner.h"
 #include "MainWindow.h"
 #include "Settings.h"
+#include "StartedPrograms.h"
 #include "TabStrip.h"
 #include "Theme.h"
 #include "Updater.h"
@@ -87,6 +89,9 @@ int Run(HINSTANCE hInstance, int nCmdShow)
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int nCmdShow)
 {
+    if (const std::optional<int> result = StartedPrograms::RunHelper()) {
+        return *result;
+    }
     // The file dialog needs an apartment-threaded COM.
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         return 1;

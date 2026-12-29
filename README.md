@@ -342,6 +342,21 @@ are not saved yet, and the environment variables of C++Builder, among them its `
 folder. It runs without a debugger, and nothing is built before, see *Build* for that. The command is not available for a
 project without such a program or for another system than Windows.
 
+### Ending the programs
+Project → Close Started Programs (Ctrl+F2), the red square next to *Run* in the toolbar, ends all programs that were started
+with *Run* and still run. The menu and the tooltip name the program or how many there are.
+
+- **The first time** each one is asked to close, as the cross of its window does, so it can still ask about changes. A console
+  program without a window of its own, as in Windows Terminal, gets Ctrl+Break.
+- **The second time**, within 30 seconds, those that still run are ended by force, and changes in them are lost. After that
+  time the command asks again, as the program may have been in use meanwhile.
+
+A program that waits for a dialog, or that has no visible window, cannot be asked; only the second time ends it.
+
+Only what this window has started counts: never another instance of the same program, nor what a program has started itself.
+The programs go on when CbprojEditor is closed, and it does not know them any more after a restart. A program that runs as
+administrator can only be ended if CbprojEditor does so as well.
+
 ## Build
 Project → Build all Projects from the group (Ctrl+Shift+F9), also in the context menu of the group, and Build with the name
 of the project (Ctrl+F9), also in the context menu of a project, build with Visual Studio. The second one takes the

@@ -27,6 +27,7 @@ const Color kWhite(255, 255, 255, 255);
 const Color kBlue(255, 45, 125, 200);
 const Color kPurple(255, 134, 72, 160);
 const Color kGreen(255, 60, 150, 80);
+const Color kRed(255, 205, 60, 50);
 const Color kFolder(255, 235, 185, 75);
 const Color kFolderEdge(255, 176, 128, 30);
 const Color kWarning(255, 240, 170, 20);
@@ -405,6 +406,11 @@ void Draw(Graphics& g, Icon icon)
         const PointF triangle[]{{3.5f, 1.5f}, {14.0f, 8.0f}, {3.5f, 14.5f}};
         SolidBrush fill(kGreen);
         g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
+        break;
+    }
+    case Icon::Stop: {
+        SolidBrush fill(kRed);
+        g.FillRectangle(&fill, 3.0f, 3.0f, 10.0f, 10.0f);
         break;
     }
     case Icon::Build:
