@@ -2841,8 +2841,11 @@ void MainWindow::OnFilterChanged()
 void MainWindow::FilterProjects(ContentHits contents)
 {
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const bool hidden  = tree_.SelectedKind() == ProjectTree::Kind::None;
     const bool another = tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)});
-    if (another || (!loose_.empty() && SamePath(tree_.SelectedFile(), loose_))) { // which the filter had hidden
+    // One that is back again may no longer be shown, or only as a file that is not in the tree.
+    const bool back = hidden && tree_.SelectedKind() != ProjectTree::Kind::None;
+    if (another || (back && (loose_.empty() || SamePath(tree_.SelectedFile(), loose_)))) {
         loose_.clear();
         ShowSelection();
     }
