@@ -46,7 +46,10 @@ public:
 
     /// The tree keeps the content. It adds the nodes below a project when that is first expanded,
     /// since a large group has more than a hundred thousand of them.
-    void Show(ProjectGroup group);
+    ///
+    /// @param again  The same as before was read again. Of the state of the tree only a selection that the filter hides
+    ///               is kept, since the caller cannot restore that.
+    void Show(ProjectGroup group, bool again = false);
     /// Adds the projects that are not there yet. Anything but a temporary group becomes one first.
     /// Returns how many were new.
     size_t Add(ProjectGroup more);
@@ -122,6 +125,9 @@ public:
     std::optional<TextPosition> SelectedPosition() const;
     /// True while the nodes are replaced; the selection changes on the way mean nothing.
     bool Updating() const { return updating_; }
+    /// For TVN_SELCHANGING: true while the tree gets the focus. Without a selection it would take the first node by itself,
+    /// and what the filter hides would no longer be the selected one.
+    bool GettingFocus() const { return gettingFocus_; }
 
     /// For TVN_ITEMEXPANDING: adds the nodes below a project.
     void OnItemExpanding(const NMTREEVIEWW& change);
@@ -193,8 +199,11 @@ private:
     HTREEITEM FindBelow(HTREEITEM parent, const std::function<bool(const Node&)>& wanted) const;
     void SelectInProject(const std::function<bool(const Node&)>& wanted);
 
+    static LRESULT CALLBACK TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);
+
     HWND tree_ = nullptr;
     bool updating_ = false;
+    bool gettingFocus_ = false;
     HTREEITEM dropTarget_ = nullptr; ///< Of a file that is dragged.
     ProjectGroup content_;
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.

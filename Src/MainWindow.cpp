@@ -575,6 +575,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             tree_.OnGetInfoTip(*reinterpret_cast<NMTVGETINFOTIPW*>(lParam));
             return 0;
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGINGW && tree_.GettingFocus()) {
+            return TRUE; // prevents it
+        }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
             loose_.clear();
             ShowSelection();
@@ -1956,7 +1959,7 @@ void MainWindow::OnLoaded(WPARAM run)
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
         edited_.Clear();
-        tree_.Show(std::move(result->group));
+        tree_.Show(std::move(result->group), reload);
         open_ = std::move(request);
         open_.reload = false;
     }
@@ -2838,7 +2841,8 @@ void MainWindow::OnFilterChanged()
 void MainWindow::FilterProjects(ContentHits contents)
 {
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    if (tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)})) {
+    const bool another = tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)});
+    if (another || (!loose_.empty() && SamePath(tree_.SelectedFile(), loose_))) { // which the filter had hidden
         loose_.clear();
         ShowSelection();
     }

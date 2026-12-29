@@ -71,7 +71,29 @@ bool ProjectTree::Create(HWND parent, int id)
         return false;
     }
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+    SetWindowSubclass(tree_, TreeProc, 0, reinterpret_cast<DWORD_PTR>(this));
     return true;
+}
+
+LRESULT CALLBACK ProjectTree::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data)
+{
+    auto& self = *reinterpret_cast<ProjectTree*>(data);
+    if (msg == WM_SETFOCUS) { // see GettingFocus()
+        self.gettingFocus_   = true;
+        const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+        self.gettingFocus_   = false;
+        return result;
+    }
+    if (msg == WM_KEYDOWN && wParam >= VK_PRIOR && wParam <= VK_DOWN && !TreeView_GetSelection(hwnd)) { // the arrows etc.
+        if (const HTREEITEM first = TreeView_GetRoot(hwnd)) {
+            TreeView_SelectItem(hwnd, first);
+        }
+        return 0;
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, TreeProc, 0);
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 // --- What the nodes show ---
@@ -378,11 +400,16 @@ void ProjectTree::OnItemExpanding(const NMTREEVIEWW& change)
     }
 }
 
-void ProjectTree::Show(ProjectGroup group)
+void ProjectTree::Show(ProjectGroup group, bool again)
 {
     const RedrawLock lock(tree_);
+    const bool hidden         = again && !TreeView_GetSelection(tree_);
+    std::vector<Key> selected = hidden ? selected_ : std::vector<Key>();
+    std::wstring project      = hidden ? selectedProject_ : std::wstring();
     Clear();
-    content_ = std::move(group);
+    selected_        = std::move(selected);
+    selectedProject_ = std::move(project);
+    content_         = std::move(group);
     updating_ = true;
     Build();
     updating_ = false;
