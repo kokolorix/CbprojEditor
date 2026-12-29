@@ -397,6 +397,46 @@ void PaintDropDownArrow(const NMTBCUSTOMDRAW& draw)
     }
 }
 
+/// A button that opens a list, in every style as a box with its text on the left. Returns false for another button.
+bool PaintToolbarList(const NMTBCUSTOMDRAW& draw)
+{
+    const HWND toolbar  = draw.nmcd.hdr.hwndFrom;
+    const auto id       = static_cast<WPARAM>(draw.nmcd.dwItemSpec);
+    TBBUTTONINFOW info{};
+    info.cbSize = sizeof(info);
+    info.dwMask = TBIF_STYLE;
+    if (SendMessageW(toolbar, TB_GETBUTTONINFOW, id, reinterpret_cast<LPARAM>(&info)) < 0 ||
+        !(info.fsStyle & BTNS_WHOLEDROPDOWN)) {
+        return false;
+    }
+    const UINT state = draw.nmcd.uItemState;
+    const HDC dc     = draw.nmcd.hdc;
+    RECT area        = draw.nmcd.rc;
+    FillRect(dc, &area, Theme::Brush(palette_.face));
+    InflateRect(&area, -Scale(toolbar, 2), -Scale(toolbar, 1));
+    FillRect(dc, &area, Theme::Brush(state & (CDIS_SELECTED | CDIS_HOT) ? ToolbarBack(state) : palette_.window));
+    FrameRect(dc, &area, Theme::Brush(palette_.shadow));
+
+    const COLORREF color = state & CDIS_DISABLED                    ? palette_.grayText
+                           : state & (CDIS_SELECTED | CDIS_HOT) ? palette_.faceText
+                                                                    : palette_.text;
+    const int half  = Scale(toolbar, 3);
+    const int right = area.right - Scale(toolbar, 6);
+    const int y     = (area.top + area.bottom - half) / 2;
+    for (int row = 0; row <= half; ++row) {
+        const RECT line{right - 2 * half + row, y + row, right - row + 1, y + row + 1};
+        FillRect(dc, &line, Theme::Brush(color));
+    }
+    const LRESULT length = SendMessageW(toolbar, TB_GETBUTTONTEXTW, id, 0);
+    std::wstring text(static_cast<size_t>(std::max<LRESULT>(length, 0)) + 1, L'\0');
+    SendMessageW(toolbar, TB_GETBUTTONTEXTW, id, reinterpret_cast<LPARAM>(text.data()));
+    area.left += Scale(toolbar, 6);
+    area.right = right - 2 * half - Scale(toolbar, 4);
+    const TextStyle style(dc, FontOf(toolbar), color);
+    DrawTextW(dc, text.c_str(), -1, &area, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    return true;
+}
+
 /// Paints a control in dark mode with the function in @p data; in light mode it paints itself.
 LRESULT CALLBACK DarkPaintProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
 {
@@ -718,10 +758,15 @@ void ApplyToCheckBoxes(HWND list)
 
 bool DrawToolbar(LPARAM lParam, LRESULT& result)
 {
-    if (!dark_) {
-        return false;
-    }
     auto& draw = *reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
+    if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT && PaintToolbarList(draw)) {
+        result = CDRF_SKIPDEFAULT;
+        return true;
+    }
+    if (!dark_) {
+        result = CDRF_NOTIFYITEMDRAW;
+        return draw.nmcd.dwDrawStage == CDDS_PREPAINT;
+    }
     switch (draw.nmcd.dwDrawStage) {
     case CDDS_PREPAINT: {
         RECT client{};

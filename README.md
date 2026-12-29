@@ -296,15 +296,40 @@ The title, the help file, the default style and the forms are not in the project
 main source, for all configurations and platforms. Only the lines concerned change there. A
 title that is an expression instead of a plain text is only shown.
 
+## Lists in the toolbar
+Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. As
+long as the project tree or its filter has the focus, they are for the project of the selected node, otherwise for the active
+project. *Run* starts the same one.
+
+- **Project** makes another project the active one, as *Activate Project* does. In a temporary group that lasts until it is
+  closed.
+- **Configuration** and **platform** are those of *Active Configuration* and *Active Platform* in the Project menu.
+- **Parameters** has the present start parameters and those that the project had before.
+
+### Start parameters
+The debugger options of a project can refer to environment variables of C++Builder (Tools → Options → IDE → Environment
+Variables), such as `$(Sample_Parameter)` as the parameters. CbprojEditor reads them from the registry,
+`HKCU\Software\Embarcadero\BDS\<version>\Environment Variables`, resolves the variables in them, and writes a change back
+there. So C++Builder debugs with the same values. One that is running already may keep the former values until it is started
+again.
+
+An entry of the list stands for all variables that the project uses for the parameters, the host application and the working
+directory. Choosing one writes them to the registry. *Edit*, also as Project → Start Parameters, changes them and removes
+entries from the history. A change that C++Builder has made is taken over, also into the history, when the
+window becomes active again. If several projects use a variable, the change is for all of them; the dialog names them.
+
+Parameters without a variable are only shown, as they are in the project itself; see *Options*. The history has up to 30
+entries for each project, in `CbprojEditor.starts`, see *Settings*.
+
 ## Run
-Project → Run (F9), also in the toolbar and in the context menu of a project, starts the program of the selected
-project, otherwise of the active one, for its active configuration and platform. The menu names the program:
+Project → Run (F9), also in the toolbar and in the context menu of a project, starts the program of the project that the
+toolbar shows, for its active configuration and platform. The menu names the program:
 
 - the **host application** of the debugger options if there is one, so that a DLL or a package can be run as well,
 - otherwise the `.exe` that the project builds.
 
 It gets the parameters, the working directory and the environment variables of the debugger options, also those that
-are not saved yet. Relative paths begin at the folder of the project; without a working directory the program starts in its own
+are not saved yet, and the environment variables of C++Builder, among them its `PATH`. Relative paths begin at the folder of the project; without a working directory the program starts in its own
 folder. It runs without a debugger, and nothing is built before, see *Build* for that. The command is not available for a
 project without such a program or for another system than Windows.
 
@@ -687,7 +712,8 @@ updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys. In the same folder, `CbprojEditor.colors` has
-the colors of the build output, see *Output colors*, `CbprojEditor.searches` the saved
+the colors of the build output, see *Output colors*, `CbprojEditor.starts` the start
+parameters that each project had, `CbprojEditor.searches` the saved
 searches as XML with the folders nested as in the tab, `History.txt` the visited places
 and `LastPlaces.txt` the last one in each project or group, see
 `Src/NavigationHistory.h`.

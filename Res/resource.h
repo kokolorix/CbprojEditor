@@ -255,6 +255,14 @@
 #define IDC_COLORS_LIGHT           1520
 #define IDC_COLORS_DARK            1530
 
+#define IDD_START                  133
+#define IDC_START_LIST             1601
+#define IDC_START_REMOVE           1602
+#define IDC_START_NOTE             1603
+// One for each field: parameters, host application, working directory
+#define IDC_START_LABEL            1610
+#define IDC_START_VALUE            1620
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -315,6 +323,11 @@
 #define IDM_CLEAN_PROJECT     41210
 #define IDM_OUTPUT_COLORS     41211
 #define IDM_VIEW_MONITOR      41212
+#define IDM_PROJECT_START     41213
+#define IDM_LIST_PROJECT      41214 // the lists in the toolbar
+#define IDM_LIST_CONFIGURATION 41215
+#define IDM_LIST_PLATFORM     41216
+#define IDM_LIST_START        41217
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073
