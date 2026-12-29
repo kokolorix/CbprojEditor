@@ -20,16 +20,6 @@ namespace {
 constexpr wchar_t kTitle[] = L"CbprojEditor";
 constexpr int kNoCommand   = 0; // the menu was closed
 
-/// The lists from left to right. The widths are at 96 DPI.
-constexpr struct {
-    int id;
-    int width;
-    int least; ///< In a narrow window.
-} kLists[]{{IDM_LIST_PROJECT, 180, 80},
-           {IDM_LIST_CONFIGURATION, 100, 60},
-           {IDM_LIST_PLATFORM, 170, 60},
-           {IDM_LIST_START, 400, 100}};
-
 constexpr size_t kMenuLength = 120; ///< Characters of an entry; the rest is cut off.
 
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
@@ -101,61 +91,6 @@ void MainWindow::FollowFocus()
     }
 }
 
-void MainWindow::AddLists()
-{
-    for (const auto& list : kLists) {
-        TBBUTTON button{};
-        button.iBitmap   = I_IMAGENONE;
-        button.idCommand = list.id;
-        button.fsStyle   = BTNS_WHOLEDROPDOWN | BTNS_SHOWTEXT | BTNS_NOPREFIX;
-        button.iString   = reinterpret_cast<INT_PTR>(L"");
-        const LRESULT place = SendMessageW(toolbar_, TB_COMMANDTOINDEX, IDM_PROJECT_RUN, 0);
-        SendMessageW(toolbar_, TB_INSERTBUTTONW, static_cast<WPARAM>(place), reinterpret_cast<LPARAM>(&button));
-    }
-    if (const auto tips = reinterpret_cast<HWND>(SendMessageW(toolbar_, TB_GETTOOLTIPS, 0, 0))) {
-        SetWindowLongPtrW(tips, GWL_STYLE, GetWindowLongPtrW(tips, GWL_STYLE) | TTS_NOPREFIX); // parameters can have a "&"
-        SendMessageW(tips, TTM_SETMAXTIPWIDTH, 0, Scale(600)); // for several lines
-    }
-}
-
-/// The lists get what the buttons leave, up to their full width.
-void MainWindow::LayoutLists()
-{
-    int buttons = 0;
-    const auto count = static_cast<int>(SendMessageW(toolbar_, TB_BUTTONCOUNT, 0, 0));
-    for (int i = 0; i < count; ++i) {
-        TBBUTTON button{};
-        RECT area{};
-        SendMessageW(toolbar_, TB_GETBUTTON, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&button));
-        if (std::ranges::none_of(kLists, [&button](const auto& list) { return list.id == button.idCommand; }) &&
-            !(button.fsState & TBSTATE_HIDDEN) &&
-            SendMessageW(toolbar_, TB_GETITEMRECT, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&area))) {
-            buttons += area.right - area.left;
-        }
-    }
-    int full  = 0;
-    int least = 0;
-    for (const auto& list : kLists) {
-        full += Scale(list.width);
-        least += Scale(list.least);
-    }
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const int more = std::clamp<int>(client.right - buttons - Scale(8) - least, 0, full - least);
-    for (const auto& list : kLists) {
-        RECT area{};
-        SendMessageW(toolbar_, TB_GETRECT, static_cast<WPARAM>(list.id), reinterpret_cast<LPARAM>(&area));
-        const int width = Scale(list.least) + MulDiv(more, Scale(list.width) - Scale(list.least), full - least);
-        if (area.right - area.left != width) {
-            TBBUTTONINFOW info{};
-            info.cbSize = sizeof(info);
-            info.dwMask = TBIF_SIZE;
-            info.cx     = static_cast<WORD>(width);
-            SendMessageW(toolbar_, TB_SETBUTTONINFOW, static_cast<WPARAM>(list.id), reinterpret_cast<LPARAM>(&info));
-        }
-    }
-}
-
 void MainWindow::UpdateLists()
 {
     const Project* project = StartProject();
@@ -184,7 +119,7 @@ void MainWindow::UpdateLists()
     show(IDM_LIST_START, !parameters.empty() ? Shortened(parameters, 500) : readable ? L"No parameters" : L"",
          readable && project->start != StartOptions{});
     if (changed) { // a new text gives a button the width of the text, even if the same message has another one
-        LayoutLists();
+        LayoutToolbar();
     }
     const bool changeable = readable && !PresentValues(*project).variables.empty();
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_START, MF_BYCOMMAND | (changeable ? MF_ENABLED : MF_GRAYED));

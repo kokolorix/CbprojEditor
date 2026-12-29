@@ -46,6 +46,13 @@ enum class Icon {
     Back,
     Forward,
     Run,
+    Build,
+    Rebuild,
+    Clean,
+    BuildAll, ///< This and the next two are for a group.
+    RebuildAll,
+    CleanAll,
+    More,
     Count
 };
 
@@ -55,3 +62,5 @@ enum class Icon {
 HIMAGELIST CreateIcons(int size, bool dark);
 /// One of them for a menu. The caller deletes it.
 HBITMAP CreateIconBitmap(HIMAGELIST icons, Icon icon);
+/// Next to the text of a command. The menu does not own the bitmap.
+void SetMenuPicture(HMENU menu, UINT id, HBITMAP bitmap);

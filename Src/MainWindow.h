@@ -223,11 +223,17 @@ private:
     void RunProject();
     void UpdateRunCommands();
 
+    // The buttons of the toolbar, see MainWindowToolbar.cpp
+    bool AddButtons();
+    void ShowButton(size_t index, bool show);
+    void MeasureButtons();
+    void LayoutToolbar();
+    std::wstring ButtonTip(int id) const;
+    void ShowButtonMenu();
+
     // The lists in the toolbar, see MainWindowStart.cpp
     const Project* ActiveProject() const;
     const Project* StartProject() const;
-    void AddLists();
-    void LayoutLists();
     void UpdateLists();
     std::wstring ListTip(int id) const;
     void ShowList(int id);
@@ -304,6 +310,7 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
+    std::vector<int> buttonWidths_; ///< Of all buttons in pixels, also of the hidden ones.
     std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
     HWND focus_ = nullptr;     ///< The last control of the window that had the focus.
     bool treeFocused_ = true;  ///< It was the project tree or its filter.

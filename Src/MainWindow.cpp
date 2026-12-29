@@ -628,7 +628,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (header->hwndFrom == toolbar_ && header->code == TBN_GETINFOTIPW) {
             const auto& tip = *reinterpret_cast<const NMTBGETINFOTIPW*>(lParam);
-            if (const std::wstring text = ListTip(tip.iItem); !text.empty() && tip.cchTextMax > 0) {
+            if (const std::wstring text = ButtonTip(tip.iItem); !text.empty() && tip.cchTextMax > 0) {
                 lstrcpynW(tip.pszText, text.c_str(), tip.cchTextMax);
             }
             return 0;
@@ -835,44 +835,7 @@ bool MainWindow::CreateControls()
     // Buttons without BTNS_SHOWTEXT show their text as a tooltip instead.
     SendMessageW(toolbar_, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS);
 
-    const auto button = [](Icon icon, int id, BYTE style, const wchar_t* text) {
-        TBBUTTON b{};
-        b.iBitmap   = static_cast<int>(icon);
-        b.idCommand = id;
-        b.fsState   = TBSTATE_ENABLED;
-        b.fsStyle   = static_cast<BYTE>(BTNS_AUTOSIZE | style);
-        b.iString   = reinterpret_cast<INT_PTR>(text);
-        return b;
-    };
-    TBBUTTON separator{};
-    separator.fsStyle = BTNS_SEP;
-    const TBBUTTON buttons[]{
-        button(Icon::Open, IDM_FILE_OPEN, BTNS_SHOWTEXT | BTNS_DROPDOWN, L"Open"),
-        button(Icon::Add, IDM_FILE_ADD, BTNS_SHOWTEXT, L"Add"),
-        button(Icon::Save, IDM_FILE_SAVE, 0, L"Save (Ctrl+S)"),
-        button(Icon::Reload, IDM_FILE_RELOAD, 0, L"Reload (F5)"),
-        separator,
-        button(Icon::Back, IDM_VIEW_BACK, 0, L"Back (Alt+Left)"),
-        button(Icon::Forward, IDM_VIEW_FORWARD, 0, L"Forward (Alt+Right)"),
-        separator,
-        button(Icon::Run, IDM_PROJECT_RUN, 0, L"Run (F9)"), // see UpdateRunCommands()
-        separator,
-        button(Icon::ExpandAll, IDM_VIEW_EXPAND_ALL, 0, L"Expand all"),
-        button(Icon::CollapseAll, IDM_VIEW_COLLAPSE_ALL, 0, L"Collapse all"),
-        separator,
-        button(Icon::Find, IDM_EDIT_FIND, BTNS_CHECK, L"Find in the file (Ctrl+F)"),
-        separator,
-        button(Icon::Properties, IDM_VIEW_PROPERTIES, BTNS_CHECK, L"Show properties (F4)"),
-        button(Icon::CopyJson, IDM_EDIT_COPY_JSON, 0, L"Copy all properties as JSON (Ctrl+Shift+C)"),
-        separator,
-        button(Icon::Configuration, IDM_FILE_SETTINGS, 0, L"Settings (Ctrl+,)"),
-        button(Icon::Update, IDM_HELP_UPDATES, BTNS_SHOWTEXT, L"Update"), // see ShowUpdateState()
-    };
-    if (!SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons))) {
-        return false;
-    }
-    AddLists(); // in front of Run
-    return true;
+    return AddButtons();
 }
 
 /// Font and sizes for the current DPI. The controls get the new font before the old one goes.
@@ -914,14 +877,14 @@ void MainWindow::UpdateIcons()
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
     // Only a font makes the toolbar measure its buttons again; larger icons alone would cut off the texts.
     SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
-    LayoutLists(); // that gives them the width of their texts
+    MeasureButtons();
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
     if (icons_) {
         ImageList_Destroy(icons_);
     }
     icons_ = icons;
-    // Most are in the Edit menu, from where the context menu of the designer takes them over.
+    // The context menus take them over from the menu bar.
     std::vector<HBITMAP> bitmaps;
     for (const auto& [id, icon] : {std::pair{IDM_FORM_ALIGN_GRID, Icon::AlignGrid},
                                    {IDM_FORM_FRONT, Icon::BringToFront},
@@ -932,12 +895,15 @@ void MainWindow::UpdateIcons()
                                    {IDM_FORM_TAB_ORDER, Icon::TabOrder},
                                    {IDM_FORM_CREATION_ORDER, Icon::CreationOrder},
                                    {IDM_FORM_FLIP_ALL, Icon::Flip},
-                                   {IDM_PROJECT_RUN, Icon::Run}}) {
+                                   {IDM_PROJECT_RUN, Icon::Run},
+                                   {IDM_BUILD_PROJECT, Icon::Build},
+                                   {IDM_REBUILD_PROJECT, Icon::Rebuild},
+                                   {IDM_CLEAN_PROJECT, Icon::Clean},
+                                   {IDM_BUILD_GROUP, Icon::BuildAll},
+                                   {IDM_REBUILD_GROUP, Icon::RebuildAll},
+                                   {IDM_CLEAN_GROUP, Icon::CleanAll}}) {
         bitmaps.push_back(CreateIconBitmap(icons_, icon));
-        MENUITEMINFOW item{sizeof(item)};
-        item.fMask    = MIIM_BITMAP;
-        item.hbmpItem = bitmaps.back();
-        SetMenuItemInfoW(GetMenu(hwnd_), static_cast<UINT>(id), FALSE, &item);
+        SetMenuPicture(GetMenu(hwnd_), static_cast<UINT>(id), bitmaps.back());
     }
     std::ranges::for_each(menuBitmaps_, DeleteObject);
     menuBitmaps_ = std::move(bitmaps);
@@ -1060,8 +1026,7 @@ void MainWindow::ShowUpdateState()
     item.dwTypeData = text.data();
     SetMenuItemInfoW(menu, IDM_HELP_UPDATES, FALSE, &item);
     CheckMenuItem(menu, IDM_HELP_UPDATES_AUTO, MF_BYCOMMAND | (view_.checkForUpdates ? MF_CHECKED : MF_UNCHECKED));
-    SendMessageW(toolbar_, TB_HIDEBUTTON, IDM_HELP_UPDATES, MAKELPARAM(!Updater::Available(), 0));
-    LayoutLists();
+    LayoutToolbar();
 }
 
 /// The update dialog, with the About dialog before it if that is asked for.
@@ -1209,7 +1174,7 @@ void MainWindow::Drag(POINT point)
 
 void MainWindow::Layout()
 {
-    LayoutLists();
+    LayoutToolbar();
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
     SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
     const RECT splitter = TreeSplitterRect();
@@ -1335,6 +1300,9 @@ void MainWindow::OnCommand(int id)
         SaveView();
     };
     switch (id) {
+    case IDM_TOOLBAR_BUTTONS:
+        ShowButtonMenu();
+        break;
     case IDM_FILE_SETTINGS:
         FillRecentMenu();
         settingsPage_.Show(hwnd_);
@@ -1710,7 +1678,7 @@ void MainWindow::ShowHelp()
     SetStatus((opened ? L"Help: " : L"The browser cannot be opened: ") + docwiki::Url(topic));
 }
 
-/// The commands of the menu bar with their state; 0 stands for a separator.
+/// The commands of the menu bar with their state and picture; 0 stands for a separator.
 void MainWindow::AppendCommands(HMENU menu, std::initializer_list<int> ids) const
 {
     for (const int id : ids) {
@@ -1719,6 +1687,10 @@ void MainWindow::AppendCommands(HMENU menu, std::initializer_list<int> ids) cons
         GetMenuStringW(GetMenu(hwnd_), command, text, ARRAYSIZE(text), MF_BYCOMMAND);
         const UINT state = GetMenuState(GetMenu(hwnd_), command, MF_BYCOMMAND) & (MF_GRAYED | MF_DISABLED);
         AppendMenuW(menu, id == 0 ? MF_SEPARATOR : MF_STRING | state, command, id == 0 ? nullptr : text);
+        MENUITEMINFOW picture{sizeof(picture), MIIM_BITMAP};
+        if (id != 0 && GetMenuItemInfoW(GetMenu(hwnd_), command, FALSE, &picture) && picture.hbmpItem) {
+            SetMenuPicture(menu, command, picture.hbmpItem);
+        }
     }
 }
 
@@ -4610,6 +4582,7 @@ void MainWindow::UpdateRunCommands()
         }
         SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (text + keys).c_str());
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (target && !busy ? MF_ENABLED : MF_GRAYED));
+        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(target && !busy, 0));
     };
     update(IDM_BUILD_GROUP, L"Build", true, L"\tCtrl+Shift+F9");
     update(IDM_REBUILD_GROUP, L"Rebuild", true, L"");
