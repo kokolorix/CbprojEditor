@@ -178,6 +178,8 @@ View LoadView()
     view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
     view.output          = ReadInt(kView, L"Output", view.output, 0, 1) != 0;
     view.outputHeight    = ReadInt(kView, L"OutputHeight", view.outputHeight, 1, kMaxPaneWidth);
+    view.monitor         = ReadInt(kView, L"Monitor", view.monitor, 0, 1) != 0;
+    view.monitorShare    = ReadInt(kView, L"MonitorShare", view.monitorShare, 5, 95);
     view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
     view.miniMap         = ReadInt(kView, L"MiniMap", view.miniMap, 0, 1) != 0;
     view.miniMapWidth    = ReadInt(kView, L"MiniMapWidth", view.miniMapWidth, FileView::kMinMiniMapWidth,
@@ -213,6 +215,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
     WriteInt(kView, L"Output", view.output);
     WriteInt(kView, L"OutputHeight", view.outputHeight);
+    WriteInt(kView, L"Monitor", view.monitor);
+    WriteInt(kView, L"MonitorShare", view.monitorShare);
     WriteInt(kView, L"Zoom", view.zoom);
     WriteInt(kView, L"MiniMap", view.miniMap);
     WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);

@@ -313,6 +313,7 @@
 #define IDM_CLEAN_GROUP       41209
 #define IDM_CLEAN_PROJECT     41210
 #define IDM_OUTPUT_COLORS     41211
+#define IDM_VIEW_MONITOR      41212
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

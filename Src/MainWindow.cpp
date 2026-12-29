@@ -63,6 +63,7 @@ constexpr int kFileTabsId      = 109;
 constexpr int kDesignerId      = 110;
 constexpr int kFormPanelId     = 111;
 constexpr int kOutputId        = 112;
+constexpr int kMonitorId       = 113;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -74,6 +75,7 @@ constexpr int kMinFileWidth    = 200; // at 96 DPI
 constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kMinFileHeight   = 100; // at 96 DPI
 constexpr int kMinOutputHeight = 60;  // at 96 DPI
+constexpr int kMinMonitorWidth = 100; // at 96 DPI, also for the output beside it
 constexpr int kProgressWidth   = 240; // at 96 DPI
 constexpr int kZoomWidth       = 80;  // at 96 DPI
 constexpr int kSelectionWidth  = 150; // at 96 DPI; more only for a selection, so that it seldom moves
@@ -500,6 +502,12 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
+        if (LOWORD(wParam) == kMonitorId) {
+            if (HIWORD(wParam) == BuildMonitor::kGo) {
+                output_.ShowProject(monitor_.Selected());
+            }
+            return 0;
+        }
         if (LOWORD(wParam) == kFileId && HIWORD(wParam) > FileView::kFindToggled) {
             OnFileCommand(HIWORD(wParam));
             return 0;
@@ -648,7 +656,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect(), OutputSplitterRect()}) {
+        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect(), OutputSplitterRect(),
+                                     MonitorSplitterRect()}) {
             FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
         }
         EndPaint(hwnd_, &ps);
@@ -660,7 +669,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ScreenToClient(hwnd_, &point);
         const RECT treeSplitter = TreeSplitterRect();
         const RECT propertiesSplitter = PropertiesSplitterRect();
-        if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&propertiesSplitter, point))) {
+        const RECT monitorSplitter = MonitorSplitterRect();
+        if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&propertiesSplitter, point) ||
+                                           PtInRect(&monitorSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return TRUE;
         }
@@ -752,7 +763,8 @@ bool MainWindow::CreateControls()
         !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem"}) || !file_.Create(hwnd_, kFileId) ||
         !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
         !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
-        !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId)) {
+        !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
+        !monitor_.Create(hwnd_, kMonitorId)) {
         return false;
     }
     output_.SetColors(Settings::LoadOutputColors());
@@ -830,6 +842,7 @@ void MainWindow::ApplyDpi()
     designer_.SetFont(font, dpi_);
     properties_.SetFont(font, dpi_);
     output_.SetFont(font, dpi_);
+    monitor_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (font_) {
@@ -887,6 +900,7 @@ void MainWindow::ApplyTheme()
     designer_.ApplyTheme();
     properties_.ApplyTheme();
     output_.ApplyTheme();
+    monitor_.ApplyTheme();
     UpdateIcons();
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
@@ -1058,8 +1072,28 @@ RECT MainWindow::OutputSplitterRect() const
     return {tree.right, top, right, top + width};
 }
 
+/// Between the build monitor and the output; empty while one of them is hidden.
+RECT MainWindow::MonitorSplitterRect() const
+{
+    if (!view_.output || !view_.monitor) {
+        return {};
+    }
+    const RECT above = OutputSplitterRect();
+    const int width  = Scale(kSplitterWidth);
+    const int space  = std::max<int>(0, above.right - above.left - width);
+    const int least  = std::min(Scale(kMinMonitorWidth), space / 2);
+    const int left   = above.left + std::clamp(MulDiv(space, view_.monitorShare, 100), least, space - least);
+    return {left, above.bottom, left + width, TreeSplitterRect().bottom};
+}
+
 void MainWindow::StartDragging(POINT point)
 {
+    if (const RECT monitorSplitter = MonitorSplitterRect(); PtInRect(&monitorSplitter, point)) {
+        SetCapture(hwnd_);
+        dragging_   = Splitter::Monitor;
+        dragOffset_ = point.x - monitorSplitter.left;
+        return;
+    }
     if (const RECT outputSplitter = OutputSplitterRect(); PtInRect(&outputSplitter, point)) {
         SetCapture(hwnd_);
         dragging_   = Splitter::Output;
@@ -1104,6 +1138,12 @@ void MainWindow::Drag(POINT point)
         const int height = unscale(tree.bottom - (point.y - dragOffset_)) - kSplitterWidth;
         view_.outputHeight = std::max(kMinOutputHeight, std::min(height, limit));
         Layout();
+    } else if (dragging_ == Splitter::Monitor) {
+        const RECT above = OutputSplitterRect();
+        const int space  = std::max<int>(1, above.right - above.left - Scale(kSplitterWidth));
+        const int left   = std::clamp<int>(point.x - dragOffset_ - above.left, 0, space);
+        view_.monitorShare = std::clamp(MulDiv(left, 100, space), 5, 95); // as in the settings
+        Layout();
     }
 }
 
@@ -1127,7 +1167,13 @@ void MainWindow::Layout()
     RECT middle{splitter.right, splitter.top, view_.properties ? right.left : client.right, splitter.bottom};
     if (view_.output) {
         const RECT output = OutputSplitterRect();
-        output_.Move({output.left, output.bottom, output.right, splitter.bottom});
+        RECT below{output.left, output.bottom, output.right, splitter.bottom};
+        if (view_.monitor) {
+            const RECT monitor = MonitorSplitterRect();
+            monitor_.Move({below.left, below.top, monitor.left, below.bottom});
+            below.left = monitor.right;
+        }
+        output_.Move(below);
         middle.bottom = output.top;
     }
     if (FormShown()) { // with tabs like those on the left
@@ -1257,6 +1303,10 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_OUTPUT:
         ShowOutput(!view_.output);
+        SaveView();
+        break;
+    case IDM_VIEW_MONITOR: // it cannot be there without the output
+        ShowMonitor(!(view_.output && view_.monitor));
         SaveView();
         break;
     case IDM_OUTPUT_COLORS:
@@ -1426,6 +1476,9 @@ void MainWindow::OnCommand(int id)
             generator_.Stop();
         } else if (GetFocus() == output_.Handle()) {
             ShowOutput(false);
+            SaveView();
+        } else if (GetFocus() == monitor_.Handle()) {
+            ShowMonitor(false);
             SaveView();
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
@@ -3565,6 +3618,7 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
         call.folder     = build.temporary.parent_path().wstring();
         call.console    = true;
         call.hidden     = true;
+        call.variables  = BuildTimeline::Variables(Settings::File().parent_path());
         output_.Clear();
         buildText_.Clear();
         output_.Append(L"devenv.com " + call.parameters + L"\n" + build.note);
@@ -3594,6 +3648,7 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
     buildAction_  = build.action;
     buildStopped_ = false;
     buildStart_   = GetTickCount64();
+    monitor_.Start();
     ShowOutput(true);
     const std::wstring doing = build.action == BuildAction::Build     ? L"Building "
                                : build.action == BuildAction::Rebuild ? L"Rebuilding "
@@ -3608,10 +3663,13 @@ void MainWindow::OnBuildNews()
         return;
     }
     if (const std::wstring text = buildText_.Add(news.output, news.exitCode.has_value()); !text.empty()) {
-        output_.Append(text);
+        output_.Append(monitor_.Add(text));
     }
     if (news.exitCode) {
         RemoveBuildSolution();
+        monitor_.End(buildStopped_         ? BuildTimeline::Result::Stopped
+                     : *news.exitCode == 0 ? BuildTimeline::Result::Succeeded
+                                           : BuildTimeline::Result::Failed);
         const wchar_t* result = buildStopped_ ? L"stopped" : *news.exitCode == 0 ? L"succeeded" : L"failed";
         const wchar_t* action = buildAction_ == BuildAction::Build     ? L"Build"
                                 : buildAction_ == BuildAction::Rebuild ? L"Rebuild"
@@ -3650,10 +3708,29 @@ void MainWindow::ShowOutput(bool show)
 {
     view_.output = show;
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_OUTPUT, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
-    if (!show && GetFocus() == output_.Handle()) {
+    if (!show && (GetFocus() == output_.Handle() || GetFocus() == monitor_.Handle())) {
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
     }
     ShowWindow(output_.Handle(), show ? SW_SHOWNA : SW_HIDE);
+    ShowMonitor(show && view_.monitor);
+}
+
+/// With the output if that is hidden; to hide the monitor leaves the output.
+void MainWindow::ShowMonitor(bool show)
+{
+    if (show && !view_.output) {
+        view_.monitor = true;
+        ShowOutput(true);
+        return;
+    }
+    if (view_.output) { // otherwise it comes back with the output
+        view_.monitor = show;
+    }
+    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_MONITOR, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
+    if (!show && GetFocus() == monitor_.Handle()) {
+        SetFocus(output_.Handle());
+    }
+    ShowWindow(monitor_.Handle(), show ? SW_SHOWNA : SW_HIDE);
     Layout();
 }
 

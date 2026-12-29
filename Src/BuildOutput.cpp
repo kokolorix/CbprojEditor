@@ -139,6 +139,18 @@ void BuildOutput::ColorLines(sptr_t first)
     }
 }
 
+void BuildOutput::ShowProject(const std::wstring& number)
+{
+    const sptr_t count = sci_(SCI_GETLINECOUNT);
+    for (sptr_t line = 0; line < count; ++line) {
+        if (BuildNumber(Line(line)) == number) {
+            sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(line));
+            sci_(SCI_GOTOLINE, static_cast<uptr_t>(line));
+            return;
+        }
+    }
+}
+
 std::optional<BuildMessage> BuildOutput::MessageAtCaret() const
 {
     return ParseBuildMessage(Line(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(sci_(SCI_GETCURRENTPOS)))));

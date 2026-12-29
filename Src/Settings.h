@@ -28,6 +28,8 @@
 ///     PropertiesWidth=400
 ///     Output=0
 ///     OutputHeight=200
+///     Monitor=1
+///     MonitorShare=45
 ///     Zoom=0
 ///     MiniMap=1
 ///     MiniMapWidth=60
@@ -62,7 +64,7 @@
 ///
 /// Theme is system, light or dark. The widths and OutputHeight are at 96 DPI, and Zoom is in points, added to the
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
-/// StructureHeight is in percent. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
+/// StructureHeight is in percent, like MonitorShare, the part of the output that the build monitor takes. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
@@ -87,6 +89,8 @@ struct View {
     int propertiesWidth = 400;
     bool output = false;         ///< The pane with the output of the last build.
     int outputHeight = 200;
+    bool monitor = true;         ///< The build monitor beside the output; hidden with it.
+    int monitorShare = 45;       ///< Of the width of both, in percent.
     int zoom = 0;
     bool miniMap = true;
     int miniMapWidth = 60;

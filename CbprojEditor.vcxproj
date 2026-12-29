@@ -194,6 +194,9 @@
     <ClCompile Include="Src\ToolFile.cpp" />
     <ClCompile Include="Src\BuildMessage.cpp" />
     <ClCompile Include="Src\BuildOutput.cpp" />
+    <ClCompile Include="Src\BuildMonitor.cpp" />
+    <ClCompile Include="Src\BuildTimeline.cpp" />
+    <ClCompile Include="Src\LoadMeter.cpp" />
     <ClCompile Include="Src\OutputColors.cpp" />
     <ClCompile Include="Src\OutputColorsDialog.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
@@ -290,6 +293,9 @@
     <ClInclude Include="Src\ToolFile.h" />
     <ClInclude Include="Src\BuildMessage.h" />
     <ClInclude Include="Src\BuildOutput.h" />
+    <ClInclude Include="Src\BuildMonitor.h" />
+    <ClInclude Include="Src\BuildTimeline.h" />
+    <ClInclude Include="Src\LoadMeter.h" />
     <ClInclude Include="Src\OutputColors.h" />
     <ClInclude Include="Src\OutputColorsDialog.h" />
     <ClInclude Include="Src\ScriptRun.h" />
