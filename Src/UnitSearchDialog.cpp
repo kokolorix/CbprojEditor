@@ -108,6 +108,22 @@ std::wstring FolderText(const File& file)
     return L"(" + std::filesystem::path(file.path).parent_path().wstring() + L")";
 }
 
+/// The column takes what the vertical scroll bar leaves. Left to itself, it would get as wide as the longest path.
+void FitColumn(HWND list, size_t lines)
+{
+    const int bar = GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(list));
+    RECT client{};
+    GetClientRect(list, &client);
+    int width = client.right;
+    if (GetWindowLongPtrW(list, GWL_STYLE) & WS_VSCROLL) { // still from the lines before
+        width += bar;
+    }
+    if (lines > static_cast<size_t>(ListView_GetCountPerPage(list))) {
+        width -= bar;
+    }
+    ListView_SetColumnWidth(list, 0, width);
+}
+
 void Fill(HWND hwnd, Dialog& dialog)
 {
     const HWND list = GetDlgItem(hwnd, IDC_UNITS_LIST);
@@ -117,7 +133,7 @@ void Fill(HWND hwnd, Dialog& dialog)
                            NamePattern(TrimmedText(GetDlgItem(hwnd, IDC_UNITS_NAME))));
     ListView_SetItemCountEx(list, static_cast<int>(dialog.lines.size()), 0);
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
-    ListView_SetColumnWidth(list, 0, LVSCW_AUTOSIZE_USEHEADER); // what the scroll bar leaves
+    FitColumn(list, dialog.lines.size());
     ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
     if (!dialog.lines.empty()) {
         ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -157,7 +173,6 @@ void OnInit(HWND hwnd, Dialog& dialog)
     ListView_InsertColumn(list, 0, &column);
     CheckDlgButton(hwnd, IDC_UNITS_GROUP, dialog.choice && dialog.wholeGroup ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(hwnd, IDC_UNITS_GROUP), dialog.choice);
-    EnableWindow(GetDlgItem(hwnd, IDC_UNITS_GROUP_TEXT), dialog.choice);
     const HWND name = GetDlgItem(hwnd, IDC_UNITS_NAME);
     SetWindowSubclass(name, NameProc, 0, 0);
     SendMessageW(name, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Name, * and ? are wildcards"));
@@ -224,8 +239,15 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         SetWindowLongPtrW(hwnd, DWLP_USER, lParam);
         OnInit(hwnd, *reinterpret_cast<Dialog*>(lParam));
         return FALSE; // the focus is set
+    case WM_CTLCOLORSTATIC: {
+        const LRESULT brush = Theme::ColorText(wParam);
+        // Windows would draw the text of a disabled control embossed, which is too bright in dark mode.
+        if (dialog && !dialog->choice && GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == IDC_UNITS_GROUP_TEXT) {
+            SetTextColor(reinterpret_cast<HDC>(wParam), Theme::Colors().grayText);
+        }
+        return brush;
+    }
     case WM_CTLCOLORDLG:
-    case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORBTN:
     case WM_CTLCOLOREDIT:
         return Theme::ColorText(wParam);
@@ -266,7 +288,7 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             Fill(hwnd, *dialog);
             return TRUE;
         case IDC_UNITS_GROUP_TEXT: // on its own, as a check box draws its text black in dark mode
-            if (HIWORD(wParam) == STN_CLICKED) {
+            if (HIWORD(wParam) == STN_CLICKED && dialog->choice) {
                 SendDlgItemMessageW(hwnd, IDC_UNITS_GROUP, BM_CLICK, 0, 0);
             }
             return TRUE;
