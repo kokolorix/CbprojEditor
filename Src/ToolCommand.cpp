@@ -601,16 +601,19 @@ std::wstring Resolve(const Tool& tool, const Values& values)
     return cmd ? CmdLine(tool, values, nullptr) : PowerShellLine(tool, values, nullptr);
 }
 
-std::wstring Start(HWND owner, const Call& call)
+std::wstring Start(HWND owner, const Call& call, HANDLE* process)
 {
+    if (process) {
+        *process = nullptr;
+    }
     if (call.console) {
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
-        std::wstring error = StartConsole(call, call.hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE, startup, process);
+        PROCESS_INFORMATION console{};
+        std::wstring error = StartConsole(call, call.hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE, startup, console);
         if (error.empty()) {
-            CloseHandle(process.hThread);
-            CloseHandle(process.hProcess);
+            CloseHandle(console.hThread);
+            CloseHandle(console.hProcess);
         }
         return error;
     }
@@ -624,13 +627,19 @@ std::wstring Start(HWND owner, const Call& call)
     }
     SHELLEXECUTEINFOW info{};
     info.cbSize       = sizeof(info);
-    info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.fMask        = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | (process ? SEE_MASK_NOCLOSEPROCESS : 0);
     info.hwnd         = owner;
     info.lpFile       = call.program.c_str();
     info.lpParameters = call.parameters.c_str();
     info.lpDirectory  = folder;
     info.nShow        = call.hidden ? SW_HIDE : SW_SHOWNORMAL;
-    if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED) { // the user did not allow it
+    if (ShellExecuteExW(&info)) {
+        if (process) {
+            *process = info.hProcess;
+        }
+        return {};
+    }
+    if (GetLastError() == ERROR_CANCELLED) { // the user did not allow it
         return {};
     }
     return call.program + L"\n\n" + ErrorText(GetLastError());

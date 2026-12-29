@@ -329,6 +329,7 @@
 #define IDM_LIST_PLATFORM     41216
 #define IDM_LIST_START        41217
 #define IDM_TOOLBAR_BUTTONS   41218 // in the toolbar only
+#define IDM_PROGRAMS_END      41219
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

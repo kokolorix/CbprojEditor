@@ -97,6 +97,8 @@ constexpr UINT kDropInterval   = 100;  // ms; the tree scrolls by one line each 
 constexpr ULONGLONG kDropExpandDelay = 700; // ms that the mouse has to stay on a closed node, which then opens
 constexpr UINT_PTR kSearchTimer = 6;
 constexpr UINT kSearchDelay    = 5000; // ms that a search has to stay as it is, so that it is saved automatically
+constexpr UINT_PTR kProgramsTimer = 7; // while a program runs that was started with Run
+constexpr UINT kProgramsInterval = 500; // ms
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
 
 /// For the commands from IDM_HISTORY_LENGTH_FIRST on.
@@ -302,6 +304,15 @@ std::vector<Tool> LoadTools(const Project* project)
     return tools;
 }
 
+std::wstring JoinNames(const std::vector<std::wstring>& names)
+{
+    std::wstring text;
+    for (const std::wstring& name : names) {
+        text += (text.empty() ? L"" : L", ") + name;
+    }
+    return text;
+}
+
 /// For a text in a menu, where a single ampersand would underline the next character.
 std::wstring MenuText(std::wstring_view text)
 {
@@ -491,6 +502,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (wParam == kSearchTimer) {
             KeepSearch();
+            return 0;
+        }
+        if (wParam == kProgramsTimer) {
+            CheckPrograms();
             return 0;
         }
         if (wParam == kZoomMenuTimer) {
@@ -899,6 +914,7 @@ void MainWindow::UpdateIcons()
                                    {IDM_FORM_CREATION_ORDER, Icon::CreationOrder},
                                    {IDM_FORM_FLIP_ALL, Icon::Flip},
                                    {IDM_PROJECT_RUN, Icon::Run},
+                                   {IDM_PROGRAMS_END, Icon::Stop},
                                    {IDM_BUILD_PROJECT, Icon::Build},
                                    {IDM_REBUILD_PROJECT, Icon::Rebuild},
                                    {IDM_CLEAN_PROJECT, Icon::Clean},
@@ -1318,6 +1334,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PROJECT_RUN:
         RunProject();
+        break;
+    case IDM_PROGRAMS_END:
+        EndPrograms();
         break;
     case IDM_PROJECT_START:
         if (const Project* project = StartProject()) {
@@ -4551,7 +4570,13 @@ void MainWindow::RunProject()
     try {
         const tools::Call call = tools::PrepareRun(*project, EvaluatedProperties(*project));
         name  = std::filesystem::path(call.program).filename().wstring();
-        error = tools::Start(hwnd_, call);
+        HANDLE process = nullptr;
+        error = tools::Start(hwnd_, call, &process);
+        if (process) {
+            programs_.Add(name, process);
+            SetTimer(hwnd_, kProgramsTimer, kProgramsInterval, nullptr);
+            UpdateEndCommand();
+        }
         if (error.empty()) {
             SetStatus(L"Started " + name + (call.parameters.empty() ? L"" : L" " + call.parameters));
         }
@@ -4561,6 +4586,65 @@ void MainWindow::RunProject()
     if (!error.empty()) {
         MessageBoxW(hwnd_, (L"Cannot run \"" + name + L"\"\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }
+}
+
+/// The first time it asks the programs to close, the second time it ends them by force.
+void MainWindow::EndPrograms()
+{
+    const StartedPrograms::Result result = programs_.End();
+    std::wstring text;
+    const auto add = [&text](const std::vector<std::wstring>& names, const wchar_t* what) {
+        if (!names.empty()) {
+            text += (text.empty() ? L"" : L". ") + JoinNames(names) + what;
+        }
+    };
+    add(result.forced, L" ended by force");
+    add(result.asked, L" asked to close");
+    add(result.silent, L" cannot be asked to close, as there is no window that takes it");
+    if (!result.asked.empty() || !result.silent.empty()) {
+        text += L" (Ctrl+F2 again ends by force)";
+    }
+    if (!text.empty()) {
+        SetStatus(text);
+    }
+    UpdateEndCommand();
+    if (!result.error.empty()) {
+        MessageBoxW(hwnd_, (L"Cannot end " + result.error).c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+}
+
+void MainWindow::CheckPrograms()
+{
+    const bool asked = !programs_.Asked().empty();
+    const std::vector<std::wstring> ended = programs_.TakeEnded();
+    if (asked && !ended.empty()) {
+        SetStatus(JoinNames(ended) + (ended.size() == 1 ? L" has ended" : L" have ended"));
+    }
+    if (programs_.Running().empty()) {
+        KillTimer(hwnd_, kProgramsTimer);
+    }
+    UpdateEndCommand();
+}
+
+/// The text tells what the command would do now, also as the tooltip of the button.
+void MainWindow::UpdateEndCommand()
+{
+    const std::vector<std::wstring> running = programs_.Running();
+    const std::vector<std::wstring> asked   = programs_.Asked();
+    const std::vector<std::wstring>& names  = asked.empty() ? running : asked;
+    std::wstring text = L"Close Started Programs";
+    if (!names.empty()) {
+        text = (asked.empty() ? L"Close " : L"End by Force ") +
+               (names.size() == 1 ? L"\"" + MenuText(names.front()) + L"\"" : std::format(L"{} Started Programs", names.size()));
+    }
+    text += L"\tCtrl+F2";
+    if (text == endText_) { // the timer comes here often
+        return;
+    }
+    endText_ = text;
+    SetMenuText(GetMenu(hwnd_), IDM_PROGRAMS_END, text.c_str());
+    EnableMenuItem(GetMenu(hwnd_), IDM_PROGRAMS_END, MF_BYCOMMAND | (running.empty() ? MF_GRAYED : MF_ENABLED));
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROGRAMS_END, MAKELPARAM(!running.empty(), 0));
 }
 
 /// Run and the commands for building. Their texts name the file, as that can be one of the active project instead of the
@@ -4573,6 +4657,7 @@ void MainWindow::UpdateRunCommands()
     SetMenuText(GetMenu(hwnd_), IDM_PROJECT_RUN, (L"R&un" + name + L"\tF9").c_str());
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
+    UpdateEndCommand();
     UpdateLists();
 
     const bool busy = generator_.Running() || build_ || !building_.empty();

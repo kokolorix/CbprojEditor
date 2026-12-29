@@ -207,6 +207,7 @@
     <ClCompile Include="Src\OutputColors.cpp" />
     <ClCompile Include="Src\OutputColorsDialog.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
+    <ClCompile Include="Src\StartedPrograms.cpp" />
     <ClCompile Include="Src\SavedSearches.cpp" />
     <ClCompile Include="Src\ScriptDialog.cpp" />
     <ClCompile Include="Src\EventScript.cpp" />
@@ -312,6 +313,7 @@
     <ClInclude Include="Src\OutputColors.h" />
     <ClInclude Include="Src\OutputColorsDialog.h" />
     <ClInclude Include="Src\ScriptRun.h" />
+    <ClInclude Include="Src\StartedPrograms.h" />
     <ClInclude Include="Src\SavedSearches.h" />
     <ClInclude Include="Src\ScriptDialog.h" />
     <ClInclude Include="Src\EventScript.h" />

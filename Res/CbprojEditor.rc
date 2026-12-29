@@ -106,6 +106,7 @@ BEGIN
         MENUITEM "Clean Project",             IDM_CLEAN_PROJECT
         MENUITEM "Stop Build\tCtrl+Break",    IDM_BUILD_STOP
         MENUITEM "R&un\tF9",                  IDM_PROJECT_RUN // the text names the program
+        MENUITEM "Close Started Programs\tCtrl+F2", IDM_PROGRAMS_END // likewise
         MENUITEM "Start Parameters...",       IDM_PROJECT_START
         POPUP "Act&ive Configuration"
         BEGIN
@@ -215,6 +216,7 @@ BEGIN
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F9, IDM_PROJECT_RUN,    VIRTKEY
+    VK_F2, IDM_PROGRAMS_END,   VIRTKEY, CONTROL
     VK_F9, IDM_BUILD_PROJECT,  VIRTKEY, CONTROL
     VK_F9, IDM_REBUILD_PROJECT, VIRTKEY, SHIFT
     VK_F9, IDM_BUILD_GROUP,    VIRTKEY, CONTROL, SHIFT
