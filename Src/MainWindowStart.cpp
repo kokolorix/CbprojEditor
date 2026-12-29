@@ -75,8 +75,8 @@ const Project* MainWindow::ActiveProject() const
     return group.projects.size() == 1 ? &group.projects.front() : nullptr;
 }
 
-/// The one that the lists in the toolbar show and that Run starts: that of the selected node as long as the project tree
-/// has the focus, otherwise the active one.
+/// The one that the lists in the toolbar show and that Run and Build take: that of the selected node as long as
+/// the project tree has the focus, otherwise the active one.
 const Project* MainWindow::StartProject() const
 {
     if (treeFocused_ && !view_.filesystem && !view_.searches) {

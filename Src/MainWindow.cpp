@@ -914,6 +914,7 @@ void MainWindow::UpdateIcons()
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
     // Only a font makes the toolbar measure its buttons again; larger icons alone would cut off the texts.
     SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+    LayoutLists(); // that gives them the width of their texts
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
     if (icons_) {
@@ -3707,13 +3708,13 @@ bool MainWindow::ShowGenerated(const vs::Report& report, bool building)
 // --- Building with Visual Studio ---
 
 /// The project whose configuration and platform count: for the group its active one or else the first, otherwise the
-/// selected one. nullptr if that cannot be built.
+/// one that the toolbar shows. nullptr if that cannot be built.
 const Project* MainWindow::BuildProject(bool group) const
 {
     const ProjectGroup& content = tree_.Content();
     const Project* project = nullptr;
     if (!group) {
-        project = ToolProject();
+        project = StartProject();
     } else if (content.kind == ProjectGroup::Kind::File && !content.projects.empty()) { // others have no solution
         project = &content.projects[content.active < content.projects.size() ? content.active : 0];
     }
@@ -4596,10 +4597,9 @@ void MainWindow::UpdateRunCommands()
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
     UpdateLists();
 
-    const Project* project = ToolProject();
     const bool busy = generator_.Running() || build_ || !building_.empty();
     const std::filesystem::path& group = tree_.Content().path;
-    const std::filesystem::path& own = project ? project->path : group;
+    const std::filesystem::path& own = started ? started->path : group;
     const auto update = [&](int id, const wchar_t* action, bool ofGroup, const wchar_t* keys) {
         const Project* target = BuildProject(ofGroup);
         std::wstring text = action + std::wstring(ofGroup ? L" all Projects" : L" Project");
