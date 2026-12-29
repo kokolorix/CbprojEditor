@@ -205,17 +205,31 @@ void FilterBar::SetOptions(bool contents, bool references)
     references_ = references;
 }
 
+void FilterBar::Set(const std::wstring& text, bool contents, bool references)
+{
+    SetOptions(contents, references);
+    SetWindowTextW(edit_, text.c_str());
+    KillTimer(hwnd_, kApplyTimer);
+    owner_->OnFilterChanged();
+}
+
 void FilterBar::ShowOptions()
 {
-    enum : UINT { kContents = 1, kReferences };
+    enum : UINT { kContents = 1, kReferences, kSave };
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING | (contents_ ? MF_CHECKED : 0u), kContents, L"Search within file &contents");
     AppendMenuW(menu, MF_STRING | (references_ ? MF_CHECKED : 0u), kReferences, L"Search within &Requires");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | (Text().empty() ? MF_GRAYED : MF_ENABLED), kSave, L"&Save This Search...");
     RECT button{};
     GetWindowRect(GetDlgItem(hwnd_, kOptions), &button);
     const auto command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY,
                                                           button.right, button.bottom, 0, hwnd_, nullptr));
     DestroyMenu(menu);
+    if (command == kSave) {
+        owner_->OnSaveSearch();
+        return;
+    }
     if (command == kContents) {
         contents_ = !contents_;
     } else if (command == kReferences) {

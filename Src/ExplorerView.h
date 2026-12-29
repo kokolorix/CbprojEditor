@@ -14,6 +14,7 @@
 
 #include "ExplorerScan.h"
 #include "Project.h"
+#include "SavedSearches.h"
 #include "Settings.h"
 #include "TextFile.h"
 #include "ZipArchive.h"
@@ -49,6 +50,10 @@ public:
         /// Another item is selected, a moment ago; with @p focus the file is to get the focus.
         virtual void OnExplorerSelection(bool focus) = 0;
         virtual void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) = 0;
+        /// Other items match now, or there is nothing to match any more, see Search().
+        virtual void OnExplorerSearch() = 0;
+        /// The user wants to keep the search.
+        virtual void OnSaveSearch() = 0;
 
     protected:
         ~Owner() = default;
@@ -78,6 +83,10 @@ public:
 
     void FocusFilter() const;
     void FocusSearch() const;
+    /// What the fields and buttons say now; nothing if both fields are empty.
+    std::optional<SearchParameters> Search() const;
+    /// Sets them and shows what matches. Without folders of its own the search is in those of the projects.
+    void SetSearch(const SearchParameters& search);
     /// Clears the field with the focus. Returns false if there was nothing to clear.
     bool ClearField();
 

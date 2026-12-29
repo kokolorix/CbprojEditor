@@ -101,7 +101,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 
     const bool registered = FileView::Register(hInstance) && FilterBar::Register(hInstance) &&
                             ExplorerView::Register(hInstance) && TabStrip::Register(hInstance) &&
-                            FormDesigner::Register(hInstance) && BuildMonitor::Register(hInstance);
+                            SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
+                            BuildMonitor::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 
