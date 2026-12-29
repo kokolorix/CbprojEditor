@@ -46,7 +46,10 @@ public:
 
     /// The tree keeps the content. It adds the nodes below a project when that is first expanded,
     /// since a large group has more than a hundred thousand of them.
-    void Show(ProjectGroup group);
+    ///
+    /// @param again  The same as before was read again. Of the state of the tree only a selection that the filter hides
+    ///               is kept, since the caller cannot restore that.
+    void Show(ProjectGroup group, bool again = false);
     /// Adds the projects that are not there yet. Anything but a temporary group becomes one first.
     /// Returns how many were new.
     size_t Add(ProjectGroup more);
@@ -78,6 +81,9 @@ public:
     const std::wstring& SelectedFile() const;
     /// The project that the selected node belongs to, nullptr if it is none.
     const Project* SelectedProject() const;
+    /// The same, but while the filter hides the selected node that of this node, which is selected again without the
+    /// filter.
+    const Project* LastSelectedProject() const;
     /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
     const SourceFile* SelectedSource() const;
     /// The configuration or the platform that is selected, otherwise nullptr. Without a selected project it is one
@@ -119,6 +125,9 @@ public:
     std::optional<TextPosition> SelectedPosition() const;
     /// True while the nodes are replaced; the selection changes on the way mean nothing.
     bool Updating() const { return updating_; }
+    /// For TVN_SELCHANGING: true while the tree gets the focus. Without a selection it would take the first node by itself,
+    /// and what the filter hides would no longer be the selected one.
+    bool GettingFocus() const { return gettingFocus_; }
 
     /// For TVN_ITEMEXPANDING: adds the nodes below a project.
     void OnItemExpanding(const NMTREEVIEWW& change);
@@ -190,8 +199,11 @@ private:
     HTREEITEM FindBelow(HTREEITEM parent, const std::function<bool(const Node&)>& wanted) const;
     void SelectInProject(const std::function<bool(const Node&)>& wanted);
 
+    static LRESULT CALLBACK TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);
+
     HWND tree_ = nullptr;
     bool updating_ = false;
+    bool gettingFocus_ = false;
     HTREEITEM dropTarget_ = nullptr; ///< Of a file that is dragged.
     ProjectGroup content_;
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
@@ -202,5 +214,6 @@ private:
     size_t matches_ = 0;
     bool limited_ = false;
     std::vector<Key> selected_;        ///< The last selected node with those above it, from the top.
+    std::wstring selectedProject_;     ///< The path of its project; empty if it has none.
     std::unordered_set<Key> expanded_; ///< From the last time without a filter.
 };

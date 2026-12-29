@@ -73,7 +73,6 @@ int Run(HINSTANCE hInstance, int nCmdShow)
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        window.FollowFocus();
     }
     if (window.RestartWanted()) {
         if (const std::wstring error = Updater::StartAgain(window.OpenFiles()); !error.empty()) {

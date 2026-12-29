@@ -79,9 +79,6 @@ public:
     /// another process. Returns false if there is none.
     static bool HandOver(const CommandLine& line);
 
-    /// After each message: the lists in the toolbar depend on what has the focus.
-    void FollowFocus();
-
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -312,8 +309,6 @@ private:
     HWND toolbar_ = nullptr;
     std::vector<int> buttonWidths_; ///< Of all buttons in pixels, also of the hidden ones.
     std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
-    HWND focus_ = nullptr;     ///< The last control of the window that had the focus.
-    bool treeFocused_ = true;  ///< It was the project tree or its filter.
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
     ExplorerView explorer_; ///< In place of these two while its tab is active.

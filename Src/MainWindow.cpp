@@ -575,6 +575,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             tree_.OnGetInfoTip(*reinterpret_cast<NMTVGETINFOTIPW*>(lParam));
             return 0;
         }
+        if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGINGW && tree_.GettingFocus()) {
+            return TRUE; // prevents it
+        }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
             loose_.clear();
             ShowSelection();
@@ -1713,7 +1716,6 @@ void MainWindow::ShowTreeMenu(POINT point)
         }
     }
     SetFocus(tree); // a click with the right button does not move it
-    FollowFocus();
     FinishEditing();
     UpdateEditCommands();
     HMENU menu = CreatePopupMenu();
@@ -1957,7 +1959,7 @@ void MainWindow::OnLoaded(WPARAM run)
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
         edited_.Clear();
-        tree_.Show(std::move(result->group));
+        tree_.Show(std::move(result->group), reload);
         open_ = std::move(request);
         open_.reload = false;
     }
@@ -2839,7 +2841,11 @@ void MainWindow::OnFilterChanged()
 void MainWindow::FilterProjects(ContentHits contents)
 {
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    if (tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)})) {
+    const bool hidden  = tree_.SelectedKind() == ProjectTree::Kind::None;
+    const bool another = tree_.SetFilter({NamePattern(filter_.Text()), filter_.References(), std::move(contents)});
+    // One that is back again may no longer be shown, or only as a file that is not in the tree.
+    const bool back = hidden && tree_.SelectedKind() != ProjectTree::Kind::None;
+    if (another || (back && (loose_.empty() || SamePath(tree_.SelectedFile(), loose_)))) {
         loose_.clear();
         ShowSelection();
     }
@@ -4598,10 +4604,9 @@ const Project* MainWindow::ToolProject() const
 {
     const ProjectGroup& group = tree_.Content();
     if (!view_.filesystem) {
-        if (const Project* project = tree_.SelectedProject()) {
-            return project;
-        }
-    } else if (file_.Visible()) {
+        return StartProject();
+    }
+    if (file_.Visible()) {
         const auto shown = [this](const SourceFile& file) { return EqualNoCase(file.path, file_.Path()); };
         for (const Project& project : group.projects) {
             if (EqualNoCase(project.path.native(), file_.Path()) ||

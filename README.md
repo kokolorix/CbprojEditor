@@ -305,9 +305,10 @@ In a narrow window the lists get narrower first. Then buttons at the end are lef
 the three dots are always there.
 
 ## Lists in the toolbar
-Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. As
-long as the project tree or its filter has the focus, they are for the project of the selected node, otherwise for the active
-project. *Run* starts the same one, and *Build*, *Rebuild* and *Clean* for a single project take it as well.
+Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. They
+are for the project of the node that is selected in the project tree, wherever the focus is, also while the filter hides it.
+Only if that is the group, or a configuration or platform of it, they are for the active project. *Run* starts the same one,
+and *Build*, *Rebuild* and *Clean* for a single project take it as well.
 
 - **Project** makes another project the active one, as *Activate Project* does. In a temporary group that lasts until it is
   closed.
@@ -318,8 +319,8 @@ project. *Run* starts the same one, and *Build*, *Rebuild* and *Clean* for a sin
 The debugger options of a project can refer to environment variables of C++Builder (Tools → Options → IDE → Environment
 Variables), such as `$(Sample_Parameter)` as the parameters. CbprojEditor reads them from the registry,
 `HKCU\Software\Embarcadero\BDS\<version>\Environment Variables`, resolves the variables in them, and writes a change back
-there. So C++Builder debugs with the same values. One that is running already may keep the former values until it is started
-again.
+there. So C++Builder debugs with the same values. One that is running already takes them over when its Options dialog is
+opened.
 
 An entry of the list stands for all variables that the project uses for the parameters, the host application and the working
 directory. Choosing one writes them to the registry. *Edit*, also as Project → Start Parameters, changes them and removes
