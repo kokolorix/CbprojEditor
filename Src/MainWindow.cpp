@@ -405,6 +405,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
         ShowPage(view_.filesystem, view_.searches);
         UpdateState();
+        UpdateHistoryCommands();
         Updater::Start(view_.checkForUpdates, [this] { ShowUpdateState(); });
         ShowUpdateState();
         return 0;
