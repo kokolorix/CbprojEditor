@@ -3758,7 +3758,9 @@ void MainWindow::RunBuild(const Build& build, const vs::Report& report)
     buildAction_  = build.action;
     buildStopped_ = false;
     buildStart_   = GetTickCount64();
-    monitor_.Start();
+    monitor_.Start(build.action == BuildAction::Build     ? L"Build"
+                   : build.action == BuildAction::Rebuild ? L"Rebuild"
+                                                          : L"Clean");
     ShowOutput(true);
     const std::wstring doing = build.action == BuildAction::Build     ? L"Building "
                                : build.action == BuildAction::Rebuild ? L"Rebuilding "

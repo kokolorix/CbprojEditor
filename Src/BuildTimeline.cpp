@@ -24,18 +24,18 @@ constexpr wchar_t kTargetsFile[]     = L"CbprojEditor.Build.targets";
 constexpr wchar_t kTargetsVariable[] = L"ForceImportAfterCppTargets"; // Visual C++ imports this file into each project
 constexpr wchar_t kNextVariable[]    = L"CbprojEditorNextTargets";    // the one that was there before
 
-/// To rebuild runs all three targets, and then the last line counts.
+/// To rebuild runs all three targets, and then only the last line counts, as an error can come after the others.
 constexpr std::string_view kTargets = R"xml(<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- Written by CbprojEditor. Tells its build monitor when a project has ended. -->
   <Import Project="$(CbprojEditorNextTargets)" Condition="'$(CbprojEditorNextTargets)' != '' And Exists('$(CbprojEditorNextTargets)')" />
   <Target Name="CbprojEditorAfterClean" AfterTargets="Clean">
-    <Message Importance="high" Text="CbprojEditor: ended $([System.DateTime]::UtcNow.Ticks)" />
+    <Message Importance="high" Text="CbprojEditor: ended Clean $([System.DateTime]::UtcNow.Ticks)" />
   </Target>
   <Target Name="CbprojEditorAfterBuild" AfterTargets="Build">
-    <Message Importance="high" Text="CbprojEditor: ended $([System.DateTime]::UtcNow.Ticks)" />
+    <Message Importance="high" Text="CbprojEditor: ended Build $([System.DateTime]::UtcNow.Ticks)" />
   </Target>
   <Target Name="CbprojEditorAfterRebuild" AfterTargets="Rebuild">
-    <Message Importance="high" Text="CbprojEditor: ended $([System.DateTime]::UtcNow.Ticks)" />
+    <Message Importance="high" Text="CbprojEditor: ended Rebuild $([System.DateTime]::UtcNow.Ticks)" />
   </Target>
 </Project>
 )xml";
@@ -122,9 +122,10 @@ std::vector<std::pair<std::wstring, std::wstring>> BuildTimeline::Variables(cons
     return variables;
 }
 
-void BuildTimeline::Start()
+void BuildTimeline::Start(std::wstring target)
 {
     *this   = {};
+    target_ = std::move(target);
     result_ = Result::Running;
 }
 
@@ -144,7 +145,11 @@ bool BuildTimeline::Add(std::wstring_view line, double time, uint64_t now)
         return false;
     }
     if (line.starts_with(kEnded)) { // it can be the last one of many lines, so the time in it is better
-        const uint64_t ticks = Number(line.substr(kEnded.size()));
+        line = line.substr(kEnded.size());
+        if (!line.starts_with(target_ + L' ')) {
+            return true;
+        }
+        const uint64_t ticks = Number(line.substr(target_.size() + 1));
         const uint64_t ended = ticks > kTicksTo1601 ? ticks - kTicksTo1601 : now;
         const double ago     = ended < now ? static_cast<double>(now - ended) / 10'000'000 : 0;
         Finish(number, State::Succeeded, std::max(project->start, time - ago));

@@ -24,7 +24,8 @@ public:
     void ApplyTheme();
     void Move(const RECT& area);
 
-    void Start();
+    /// @param target  See BuildTimeline::Start().
+    void Start(const std::wstring& target);
     /// @param text  Complete lines that the build has just written.
     /// @return  Those that are for the user.
     std::wstring Add(const std::wstring& text);

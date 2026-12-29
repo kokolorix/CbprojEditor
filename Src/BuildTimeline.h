@@ -30,7 +30,8 @@ public:
     /// known only roughly.
     static std::vector<std::pair<std::wstring, std::wstring>> Variables(const std::filesystem::path& folder);
 
-    void Start();
+    /// @param target  What each project does: Build, Rebuild or Clean.
+    void Start(std::wstring target);
     /// @param line  Without its line end.
     /// @param time  When it came, in seconds since the start.
     /// @param now   The same as the clock tells it, in units of 100 ns since 1601.
@@ -53,6 +54,7 @@ private:
     void Finish(const std::wstring& number, State state, double time);
 
     std::vector<Project> projects_;
+    std::wstring target_;
     size_t ended_ = 0; ///< So many at the front.
     size_t maxParallel_ = 0;
     Result result_ = Result::None;

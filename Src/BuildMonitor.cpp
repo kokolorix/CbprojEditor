@@ -160,10 +160,10 @@ double BuildMonitor::Now() const
     return static_cast<double>(GetTickCount64() - start_) / 1000;
 }
 
-void BuildMonitor::Start()
+void BuildMonitor::Start(const std::wstring& target)
 {
     start_ = GetTickCount64();
-    timeline_.Start();
+    timeline_.Start(target);
     samples_.clear();
     selected_.clear();
     scroll_ = 0;
