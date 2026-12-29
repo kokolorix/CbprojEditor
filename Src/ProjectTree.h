@@ -15,6 +15,9 @@
 #include "NamePattern.h"
 #include "Project.h"
 
+/// By the extension.
+Icon FileIcon(const std::wstring& path);
+
 /// The tree view on the left, laid out like the Projects window of C++Builder.
 ///
 /// With a filter it shows only the projects and files that match, and what leads to them, as the

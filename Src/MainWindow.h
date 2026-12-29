@@ -179,6 +179,7 @@ private:
     void RecordPlace();
     void GoHistory(bool back);
     void ShowHistoryList();
+    void SearchUnits();
     void UpdateHistoryCommands();
     bool FormShown() const;
     bool Designing() const { return view_.designer && FormShown(); }

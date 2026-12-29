@@ -94,6 +94,13 @@ with matches* (Alt+L); with the last one a double click in the text switches
 between these lines and all of them. The search goes on in the next file that is
 selected. Escape closes the bar.
 
+Edit → Search for Units (Ctrl+F12), or the two pages in the toolbar, goes to a file by its name, as in
+C++Builder. A part of the name is enough, `*` and `?` stand for any characters or for one, and names that begin with
+the text come first. The arrow keys move through the list from the field above it, and Enter or a double click opens
+the file and selects it in the project tree. A unit is listed once, with its source; its header or form appears
+when only that one matches, as with `main.h` or `*.dfm`. The list has the files of the project that the toolbar shows, see
+*Lists in the toolbar*, and with *All files in project group* those of all projects.
+
 The minimap on the right shows the file in tiny print, with the visible lines
 shaded and the matches marked. Dragging the shaded part goes through the whole
 file, as in Visual Studio Code, and a click elsewhere goes there. Dragging its

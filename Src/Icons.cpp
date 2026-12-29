@@ -289,6 +289,13 @@ void Draw(Graphics& g, Icon icon)
         g.DrawEllipse(&ring, 2.0f, 2.0f, 9.0f, 9.0f);
         break;
     }
+    case Icon::Units:
+        Box(g, ink, paper, 1.5f, 1.5f, 8.0f, 10.5f);
+        Box(g, kBlue, paper, 5.5f, 4.0f, 9.0f, 10.5f);
+        for (const REAL y : {7.0f, 9.3f, 11.6f}) {
+            Line(g, kBlue, 1.0f, 7.5f, y, 12.5f, y);
+        }
+        break;
     case Icon::Properties:
         Window(g, ink, 1.5f, 2.5f, 13.0f, 11.0f);
         Box(g, kBlue, Color(255, 200, 225, 245), 9.5f, 5.5f, 5.0f, 8.0f);
