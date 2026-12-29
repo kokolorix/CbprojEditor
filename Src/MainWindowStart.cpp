@@ -76,10 +76,11 @@ const Project* MainWindow::ActiveProject() const
 }
 
 /// The one that the lists in the toolbar show and that Run and Build take: that of the selected node, wherever
-/// the focus is. The active one if that is the group or one of its configurations and platforms.
+/// the focus is and also while the filter hides it. The active one if that is the group or one of
+/// its configurations and platforms.
 const Project* MainWindow::StartProject() const
 {
-    const Project* project = tree_.SelectedProject();
+    const Project* project = tree_.LastSelectedProject();
     return project ? project : ActiveProject();
 }
 
@@ -254,7 +255,7 @@ void MainWindow::ShowList(int id)
         }
         if (const int chosen = choose(); chosen != kNoCommand) {
             const std::filesystem::path& file = paths[static_cast<size_t>(chosen - 1)];
-            const bool follow = tree_.SelectedProject() != nullptr;
+            const bool follow = tree_.LastSelectedProject() != nullptr;
             ActivateProject(file);
             if (follow) { // the lists show the selected one
                 if (!tree_.Select(file, {})) { // the filter hides it

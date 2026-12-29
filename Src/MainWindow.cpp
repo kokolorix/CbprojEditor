@@ -4624,10 +4624,9 @@ const Project* MainWindow::ToolProject() const
 {
     const ProjectGroup& group = tree_.Content();
     if (!view_.filesystem) {
-        if (const Project* project = tree_.SelectedProject()) {
-            return project;
-        }
-    } else if (file_.Visible()) {
+        return StartProject();
+    }
+    if (file_.Visible()) {
         const auto shown = [this](const SourceFile& file) { return EqualNoCase(file.path, file_.Path()); };
         for (const Project& project : group.projects) {
             if (EqualNoCase(project.path.native(), file_.Path()) ||

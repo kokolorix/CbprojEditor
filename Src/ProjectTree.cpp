@@ -548,6 +548,8 @@ void ProjectTree::Remember()
 {
     if (const HTREEITEM item = TreeView_GetSelection(tree_)) {
         selected_ = PathOf(item);
+        const Project* project = SelectedProject();
+        selectedProject_       = project ? project->path.native() : std::wstring();
     }
     if (showsAll_) {
         expanded_.clear();
@@ -735,6 +737,7 @@ void ProjectTree::Clear()
     nodes_.clear();
     content_ = {};
     selected_.clear();
+    selectedProject_.clear();
     expanded_.clear();
     filter_.contents.clear();
     matches_  = 0;
@@ -782,6 +785,17 @@ const Project* ProjectTree::SelectedProject() const
         }
     }
     return nullptr;
+}
+
+const Project* ProjectTree::LastSelectedProject() const
+{
+    if (TreeView_GetSelection(tree_)) {
+        return SelectedProject();
+    }
+    const auto found = std::ranges::find_if(content_.projects, [this](const Project& project) {
+        return EqualNoCase(project.path.native(), selectedProject_);
+    });
+    return found == content_.projects.end() ? nullptr : &*found;
 }
 
 const SourceFile* ProjectTree::SelectedSource() const

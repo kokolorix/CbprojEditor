@@ -78,6 +78,9 @@ public:
     const std::wstring& SelectedFile() const;
     /// The project that the selected node belongs to, nullptr if it is none.
     const Project* SelectedProject() const;
+    /// The same, but while the filter hides the selected node that of this node, which is selected again without the
+    /// filter.
+    const Project* LastSelectedProject() const;
     /// The file of a project that is selected, with a header or a form the unit; otherwise nullptr.
     const SourceFile* SelectedSource() const;
     /// The configuration or the platform that is selected, otherwise nullptr. Without a selected project it is one
@@ -202,5 +205,6 @@ private:
     size_t matches_ = 0;
     bool limited_ = false;
     std::vector<Key> selected_;        ///< The last selected node with those above it, from the top.
+    std::wstring selectedProject_;     ///< The path of its project; empty if it has none.
     std::unordered_set<Key> expanded_; ///< From the last time without a filter.
 };

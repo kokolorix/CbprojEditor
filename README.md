@@ -298,9 +298,9 @@ title that is an expression instead of a plain text is only shown.
 
 ## Lists in the toolbar
 Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. They
-are for the project of the node that is selected in the project tree, wherever the focus is. Only if that is the group, or a
-configuration or platform of it, they are for the active project. *Run* starts the same one, and *Build*, *Rebuild* and
-*Clean* for a single project take it as well.
+are for the project of the node that is selected in the project tree, wherever the focus is, also while the filter hides it.
+Only if that is the group, or a configuration or platform of it, they are for the active project. *Run* starts the same one,
+and *Build*, *Rebuild* and *Clean* for a single project take it as well.
 
 - **Project** makes another project the active one, as *Activate Project* does. In a temporary group that lasts until it is
   closed.
