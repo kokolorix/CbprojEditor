@@ -56,6 +56,16 @@ folders. Ctrl and Shift select several items, and Ctrl+C copies them as files.
 A double click on a `.cbproj` or `.groupproj` opens it. F5 reads the folders
 again while they are shown.
 
+The third tab, *Saved Searches* (Ctrl+Shift+S), keeps searches of both tabs with all
+their parameters: the texts, the options and the folders chosen for the explorer, like the
+sessions of Beyond Compare. *Save Current Search* there, or Edit → Save This Search,
+saves the present one and lets you type its name. New folders are made in the context menu,
+also within each other, and searches and folders are dragged from one to the other. A
+double click or Enter shows the results in the tab the search is from; F2 renames and Del
+deletes. *Auto-saved* has the last 100 searches by day. A search gets there once it has
+stayed for five seconds, unless it is saved already; dragging it to a folder keeps it. A search
+without chosen folders goes through those of the projects that are open then.
+
 Several files opened at once, in the dialog or on the command line, are shown
 in a temporary group, which exists in memory only. File → Add Projects
 (Ctrl+Shift+O) adds more projects to it, one after the other or several at
@@ -661,7 +671,9 @@ updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited
 by hand while CbprojEditor is not running; without it everything has its
 default. `Src/Settings.h` lists the keys. In the same folder, `CbprojEditor.colors` has
-the colors of the build output, see *Output colors*, `History.txt` the visited places and `LastPlaces.txt` the last one in each project or group, see
+the colors of the build output, see *Output colors*, `CbprojEditor.searches` the saved
+searches as XML with the folders nested as in the tab, `History.txt` the visited places
+and `LastPlaces.txt` the last one in each project or group, see
 `Src/NavigationHistory.h`.
 
 The library folder is the one of the newest C++Builder in the registry, unless

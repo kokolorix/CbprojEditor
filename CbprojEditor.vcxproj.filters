@@ -177,6 +177,9 @@
     <ClCompile Include="Src\ScriptRun.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\SavedSearches.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ScriptDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -256,6 +259,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyPanel.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SearchesView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Settings.cpp">
@@ -487,6 +493,9 @@
     <ClInclude Include="Src\ScriptRun.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\SavedSearches.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\ScriptDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -581,6 +590,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyPanel.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SearchesView.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Settings.h">

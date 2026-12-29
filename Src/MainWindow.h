@@ -23,7 +23,9 @@
 #include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
+#include "SavedSearches.h"
 #include "ScriptRun.h"
+#include "SearchesView.h"
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "TabStrip.h"
@@ -31,9 +33,12 @@
 #include "Unit.h"
 #include "VisualStudio.h"
 
-/// The application window: menu, toolbar, on the left the project tree or the explorer, then the file
+/// The application window: menu, toolbar, on the left the project tree, the explorer or the saved searches, then the file
 /// and the properties, and the status bar.
-class MainWindow : private FilterBar::Owner, private ExplorerView::Owner, private FormDesigner::Owner {
+class MainWindow : private FilterBar::Owner,
+                   private ExplorerView::Owner,
+                   private SearchesView::Owner,
+                   private FormDesigner::Owner {
 public:
     MainWindow() = default;
     ~MainWindow();
@@ -79,6 +84,9 @@ private:
     void OnLeaveFilter() override;
     void OnExplorerSelection(bool focus) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
+    void OnExplorerSearch() override;
+    void OnRunSearch(const SearchParameters& search) override;
+    void OnSaveSearch() override; ///< Of the filter and of the explorer.
     bool OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
                     const std::vector<FormDesigner::FormFile>& others) override;
     std::vector<std::filesystem::path> ProjectFiles() const;
@@ -133,7 +141,9 @@ private:
     void ShowSelection();
     void ShowProjectSelection();
     void ShowExplorerSelection();
-    void ShowPage(bool filesystem);
+    void ShowPage(bool filesystem, bool searches = false);
+    std::optional<SearchParameters> CurrentSearch() const;
+    void KeepSearch();
     void FilterProjects(ContentHits contents);
     void SearchContents();
     void OnContentsSearched(WPARAM run);
@@ -270,6 +280,7 @@ private:
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
     ExplorerView explorer_; ///< In place of these two while its tab is active.
+    SearchesView searches_; ///< In place of all of them while its tab is active.
     TabStrip tabs_;         ///< Below them.
     FileView file_; ///< In the middle; empty while the selected node has no file.
     TabStrip fileTabs_;     ///< Below a form file: the designer or the text.
@@ -320,6 +331,7 @@ private:
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
+    std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.
     SettingsPage settingsPage_;
     HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.
     std::vector<std::wstring> moveTargets_; ///< The IDs of the folders in it, read when it opens.

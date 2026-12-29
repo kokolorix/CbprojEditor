@@ -36,6 +36,7 @@ BEGIN
         MENUITEM "Find &Next\tF3",             IDM_EDIT_FIND_NEXT
         MENUITEM "Find &Previous\tShift+F3",   IDM_EDIT_FIND_PREVIOUS
         MENUITEM "Find in F&iles\tCtrl+Shift+F", IDM_EDIT_FIND_IN_FILES
+        MENUITEM "Save &This Search...",       IDM_EDIT_SAVE_SEARCH
         MENUITEM SEPARATOR
         MENUITEM "Align to &Grid",             IDM_FORM_ALIGN_GRID
         MENUITEM "Bring to F&ront",            IDM_FORM_FRONT
@@ -131,6 +132,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Pro&jects\tCtrl+Shift+P",   IDM_VIEW_PROJECTS
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
+        MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
         POPUP "S&ort Projects"
         BEGIN
             MENUITEM "By &Build Order", IDM_SORT_BUILD_ORDER
@@ -205,6 +207,7 @@ BEGIN
     "F",   IDM_EDIT_FIND_IN_FILES, VIRTKEY, CONTROL, SHIFT
     "P",   IDM_VIEW_PROJECTS,  VIRTKEY, CONTROL, SHIFT
     "E",   IDM_VIEW_FILESYSTEM, VIRTKEY, CONTROL, SHIFT
+    "S",   IDM_VIEW_SEARCHES,  VIRTKEY, CONTROL, SHIFT
     VK_F1, IDM_HELP_TOPIC,     VIRTKEY
     VK_F3, IDM_EDIT_FIND_NEXT, VIRTKEY
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
