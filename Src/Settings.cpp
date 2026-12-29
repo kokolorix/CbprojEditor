@@ -319,6 +319,11 @@ std::filesystem::path SearchesFile()
     return File().replace_extension(L".searches");
 }
 
+std::filesystem::path StartsFile()
+{
+    return File().replace_extension(L".starts");
+}
+
 std::filesystem::path ToolsFile()
 {
     return File().replace_extension(L".tools");

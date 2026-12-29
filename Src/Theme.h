@@ -84,7 +84,7 @@ void ApplyToDialog(HWND hwnd);
 void ApplyToCheckBoxes(HWND list);
 
 /// For NM_CUSTOMDRAW of a toolbar and of a list view. Both return false if the control draws
-/// itself, as it always does in light mode.
+/// itself, as it does in light mode but for the lists in a toolbar, which are buttons with BTNS_WHOLEDROPDOWN.
 bool DrawToolbar(LPARAM lParam, LRESULT& result);
 bool DrawListView(LPARAM lParam, LRESULT& result);
 /// Paints the menu bar in dark mode; returns true if the message is done.

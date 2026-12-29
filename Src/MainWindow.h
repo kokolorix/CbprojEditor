@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <array>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -29,6 +30,7 @@
 #include "SearchesView.h"
 #include "Settings.h"
 #include "SettingsPage.h"
+#include "StartHistory.h"
 #include "TabStrip.h"
 #include "ToolCommand.h"
 #include "Unit.h"
@@ -76,6 +78,9 @@ public:
     /// Lets a window that has the group and the projects open already go to the file, also one of
     /// another process. Returns false if there is none.
     static bool HandOver(const CommandLine& line);
+
+    /// After each message: the lists in the toolbar depend on what has the focus.
+    void FollowFocus();
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -217,6 +222,25 @@ private:
     void RunTool(const Tool& tool);
     void RunProject();
     void UpdateRunCommands();
+
+    // The lists in the toolbar, see MainWindowStart.cpp
+    const Project* ActiveProject() const;
+    const Project* StartProject() const;
+    void AddLists();
+    void LayoutLists();
+    void UpdateLists();
+    std::wstring ListTip(int id) const;
+    void ShowList(int id);
+    bool ActivateProject(const std::filesystem::path& path);
+    struct ReadAgain {
+        size_t count = 0;
+        std::wstring error; ///< Of the first project that could not be read.
+    };
+    ReadAgain ReadProjectsAgain(const std::vector<std::filesystem::path>& files);
+    void ReloadVariables();
+    void ChangeStart(const std::filesystem::path& path, const StartValues& values);
+    void EditStartParameters(const std::filesystem::path& path);
+
     const Project* ToolProject() const;
     std::vector<Property> EvaluatedProperties(const Project& project) const;
     tools::Values ToolValues() const;
@@ -280,6 +304,9 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND toolbar_ = nullptr;
+    std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
+    HWND focus_ = nullptr;     ///< The last control of the window that had the focus.
+    bool treeFocused_ = true;  ///< It was the project tree or its filter.
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
     ExplorerView explorer_; ///< In place of these two while its tab is active.

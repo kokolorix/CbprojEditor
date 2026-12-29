@@ -74,6 +74,23 @@ struct TargetPlatform {
     std::vector<PropertySection> sections; ///< What is set for this platform only, by configuration.
 };
 
+/// One of the options with which the debugger starts a program.
+struct StartOption {
+    std::wstring text;     ///< As the project has it, such as "$(Sample_Parameter)".
+    std::wstring value;    ///< Without macros.
+    std::wstring variable; ///< The one of C++Builder that it consists of, see StudioVariables.h; empty if it does not.
+
+    bool operator==(const StartOption&) const = default;
+};
+
+struct StartOptions {
+    StartOption host;
+    StartOption parameters;
+    StartOption folder; ///< The working directory.
+
+    bool operator==(const StartOptions&) const = default;
+};
+
 struct Project {
     std::filesystem::path path;
     std::wstring name;                   ///< The target, such as "BcbWindow.exe".
@@ -93,6 +110,8 @@ struct Project {
     std::vector<OptionSet> baseOptionSets;
     std::vector<PropertySection> platformSections; ///< Which platforms are enabled.
     std::filesystem::path program;       ///< See ProgramPath(), for what is active.
+    StartOptions start;                  ///< Likewise for what is active.
+    std::vector<std::wstring> variables; ///< The macros in its options that it does not set itself, each one once.
     bool package = false;                ///< Only a package lists what it requires.
     size_t hash = 0;                     ///< Of the text it was read from, see TextHash().
     bool modified = false;               ///< Differs from the file on the disk.
@@ -161,6 +180,8 @@ std::filesystem::path TargetPath(const Project& project, const std::vector<Prope
 /// What the debugger of C++Builder starts: the host application of the options, otherwise the program that the project
 /// builds. Empty if there is neither, as for a library, or if it is for another system than Windows.
 std::filesystem::path ProgramPath(const Project& project, const std::vector<Property>& evaluated);
+/// The text of an option of the debugger. C++Builder escapes some characters in it, such as the quotation marks as "&quot;".
+std::wstring DebuggerText(std::wstring_view value);
 /// Never throws; the error is in the project.
 Project LoadProjectOrError(const std::filesystem::path& file);
 

@@ -144,6 +144,9 @@
     <ClCompile Include="Src\MainWindow.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowStart.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\MiniMap.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -247,6 +250,15 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\StartCode.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\StartDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\StartHistory.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\StudioVariables.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\PropertyDialog.cpp">
@@ -587,6 +599,15 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\StartCode.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StartDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StartHistory.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StudioVariables.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PropertyDialog.h">
