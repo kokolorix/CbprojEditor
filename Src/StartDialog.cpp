@@ -17,8 +17,10 @@ struct Dialog {
     const StartOptions& options;
     const std::vector<StartValues>& all;
     const std::wstring& note;
+    const StartValues& present;
     std::vector<StartValues> history; ///< What the list shows.
     StartEdit edit;
+    StartValues own; ///< The present ones, or what was typed since; not what was selected in the list.
     bool filling = false; ///< The fields change by the program.
 };
 
@@ -129,9 +131,12 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         }
         break;
     case IDC_START_REMOVE:
-        if (valid) { // the fields keep the values
+        if (valid) { // OK must not set what was removed, so that the fields go back to the values before it was selected
             dialog.edit.removed.push_back(dialog.history[static_cast<size_t>(selected)]);
             dialog.history.erase(dialog.history.begin() + selected);
+            dialog.edit.values = dialog.edit.removed.back() == dialog.own ? dialog.present : dialog.own;
+            dialog.own         = dialog.edit.values;
+            FillFields(hwnd, dialog);
             FillList(hwnd, dialog);
         }
         break;
@@ -147,6 +152,7 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
                     value = FieldText(GetDlgItem(hwnd, id));
                 }
             }
+            dialog.own = dialog.edit.values;
             SelectPresent(hwnd, dialog);
         }
         break;
@@ -191,8 +197,13 @@ std::wstring Trimmed(const std::wstring& text)
 
 std::wstring StartText(const StartOptions& options, const StartValues& start, const std::vector<StartValues>& all)
 {
+    // One variable can refer to another, which had another value then as well.
+    studio::Variables variables = *studio::Present();
+    for (const auto& [name, value] : start.variables) {
+        variables.insert_or_assign(name, value);
+    }
     const std::wstring* parameters = start.Find(options.parameters.variable);
-    std::wstring text = Trimmed(parameters ? studio::Resolve(*parameters) : options.parameters.value);
+    std::wstring text = Trimmed(parameters ? studio::Resolve(*parameters, variables) : options.parameters.value);
     if (text.empty()) {
         text = L"(no parameters)";
     }
@@ -202,7 +213,7 @@ std::wstring StartText(const StartOptions& options, const StartValues& start, co
                 const std::wstring* its = other.Find(option->variable);
                 return its && *its != *value;
             })) {
-            const std::wstring resolved = Trimmed(studio::Resolve(*value));
+            const std::wstring resolved = Trimmed(studio::Resolve(*value, variables));
             text += L"  -  " + (resolved.empty() ? L"(none)" : resolved);
         }
     }
@@ -213,7 +224,7 @@ std::optional<StartEdit> EditStart(HWND owner, const std::wstring& project, cons
                                    const StartValues& present, const std::vector<StartValues>& history,
                                    const std::wstring& note)
 {
-    Dialog dialog{project, options, history, note, history, {present, {}}};
+    Dialog dialog{project, options, history, note, present, history, {present, {}}, present};
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_START), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;

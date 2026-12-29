@@ -143,14 +143,14 @@ void MainWindow::LayoutLists()
     GetClientRect(hwnd_, &client);
     const int more = std::clamp<int>(client.right - buttons - Scale(8) - least, 0, full - least);
     for (const auto& list : kLists) {
-        TBBUTTONINFOW info{};
-        info.cbSize = sizeof(info);
-        info.dwMask = TBIF_SIZE;
-        SendMessageW(toolbar_, TB_GETBUTTONINFOW, static_cast<WPARAM>(list.id), reinterpret_cast<LPARAM>(&info));
-        const auto width =
-            static_cast<WORD>(Scale(list.least) + MulDiv(more, Scale(list.width) - Scale(list.least), full - least));
-        if (info.cx != width) {
-            info.cx = width;
+        RECT area{};
+        SendMessageW(toolbar_, TB_GETRECT, static_cast<WPARAM>(list.id), reinterpret_cast<LPARAM>(&area));
+        const int width = Scale(list.least) + MulDiv(more, Scale(list.width) - Scale(list.least), full - least);
+        if (area.right - area.left != width) {
+            TBBUTTONINFOW info{};
+            info.cbSize = sizeof(info);
+            info.dwMask = TBIF_SIZE;
+            info.cx     = static_cast<WORD>(width);
             SendMessageW(toolbar_, TB_SETBUTTONINFOW, static_cast<WPARAM>(list.id), reinterpret_cast<LPARAM>(&info));
         }
     }
@@ -160,7 +160,8 @@ void MainWindow::UpdateLists()
 {
     const Project* project = StartProject();
     const bool readable    = project && project->error.empty();
-    const auto show = [this](int id, std::wstring text, bool enabled) {
+    bool changed           = false;
+    const auto show = [this, &changed](int id, std::wstring text, bool enabled) {
         std::wstring& shown = listTexts_[static_cast<size_t>(id - IDM_LIST_PROJECT)];
         if (text != shown) { // otherwise it would flicker
             TBBUTTONINFOW info{};
@@ -168,7 +169,8 @@ void MainWindow::UpdateLists()
             info.dwMask  = TBIF_TEXT;
             info.pszText = text.data();
             SendMessageW(toolbar_, TB_SETBUTTONINFOW, static_cast<WPARAM>(id), reinterpret_cast<LPARAM>(&info));
-            shown = std::move(text);
+            shown   = std::move(text);
+            changed = true;
         }
         SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
     };
@@ -181,6 +183,9 @@ void MainWindow::UpdateLists()
     parameters.erase(0, std::min(parameters.find_first_not_of(L" \t"), parameters.size()));
     show(IDM_LIST_START, !parameters.empty() ? Shortened(parameters, 500) : readable ? L"No parameters" : L"",
          readable && project->start != StartOptions{});
+    if (changed) { // a new text gives a button the width of the text, even if the same message has another one
+        LayoutLists();
+    }
     const bool changeable = readable && !PresentValues(*project).variables.empty();
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_START, MF_BYCOMMAND | (changeable ? MF_ENABLED : MF_GRAYED));
 }
@@ -329,7 +334,8 @@ bool MainWindow::ActivateProject(const std::filesystem::path& path)
                                   [&path](const std::string& text) { return ProjectEdit::SetActiveProject(text, path); });
         ShowActiveProject(); // also if another program has done it already
         if (changed) {
-            SetStatus(path.filename().wstring() + L" is the active project now (Ctrl+Z undoes it)");
+            SetStatus(path.filename().wstring() + L" is the active project now " +
+                      (GetFocus() == tree_.Handle() ? L"(Ctrl+Z undoes it)" : L"(Ctrl+Z in the project tree undoes it)"));
         }
         return changed;
     }

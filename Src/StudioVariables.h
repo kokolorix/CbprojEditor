@@ -30,6 +30,8 @@ std::vector<std::wstring> Reload();
 /// Replaces the variables in a value, each one by its value here, otherwise in Windows. One that refers to itself, as PATH
 /// does, gets that of Windows there. An unknown one is empty.
 std::wstring Resolve(const std::wstring& text);
+/// The same with other values than the present ones.
+std::wstring Resolve(const std::wstring& text, const Variables& variables);
 
 /// The resolved value of a variable; empty if there is none.
 std::wstring ValueOf(const std::wstring& name);

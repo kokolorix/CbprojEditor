@@ -150,6 +150,12 @@ std::wstring Resolve(const std::wstring& text)
     return Resolve(*Present(), text, open);
 }
 
+std::wstring Resolve(const std::wstring& text, const Variables& variables)
+{
+    std::vector<std::wstring> open;
+    return Resolve(variables, text, open);
+}
+
 std::wstring ValueOf(const std::wstring& name)
 {
     return ValueIn(*Present(), name);
