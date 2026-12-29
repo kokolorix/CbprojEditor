@@ -202,6 +202,7 @@
     <ClCompile Include="Src\BuildMonitor.cpp" />
     <ClCompile Include="Src\BuildTimeline.cpp" />
     <ClCompile Include="Src\LoadMeter.cpp" />
+    <ClCompile Include="Src\TextSearch.cpp" />
     <ClCompile Include="Src\OutputColors.cpp" />
     <ClCompile Include="Src\OutputColorsDialog.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
@@ -306,6 +307,7 @@
     <ClInclude Include="Src\BuildMonitor.h" />
     <ClInclude Include="Src\BuildTimeline.h" />
     <ClInclude Include="Src\LoadMeter.h" />
+    <ClInclude Include="Src\TextSearch.h" />
     <ClInclude Include="Src\OutputColors.h" />
     <ClInclude Include="Src\OutputColorsDialog.h" />
     <ClInclude Include="Src\ScriptRun.h" />

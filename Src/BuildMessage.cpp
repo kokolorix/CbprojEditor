@@ -95,3 +95,9 @@ std::wstring_view BuildNumber(std::wstring_view line)
     const size_t end = std::min(line.find_first_not_of(L"0123456789"), line.size());
     return end > 0 && end < line.size() && line[end] == L'>' ? line.substr(0, end) : std::wstring_view();
 }
+
+bool IsBuildError(std::wstring_view line)
+{
+    return line.find(L": error ") != std::wstring_view::npos || line.find(L": fatal error ") != std::wstring_view::npos ||
+           line.find(L" Error] ") != std::wstring_view::npos;
+}

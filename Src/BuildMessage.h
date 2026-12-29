@@ -19,3 +19,6 @@ std::optional<BuildMessage> ParseBuildMessage(std::wstring_view line);
 
 /// Which project of the solution the line is about, as in "3>..."; empty if it does not say so.
 std::wstring_view BuildNumber(std::wstring_view line);
+
+/// Such as "File.cpp(5,14): error C2065: ..." or "[bcc64x Error] ...". The word is the same in all languages.
+bool IsBuildError(std::wstring_view line);

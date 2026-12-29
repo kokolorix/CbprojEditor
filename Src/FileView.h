@@ -11,6 +11,7 @@
 #include "FindBar.h"
 #include "MiniMap.h"
 #include "TextFile.h"
+#include "TextSearch.h"
 
 /// Shows the content of a file with Scintilla and lets the user change it, or shows the reason why
 /// there is none. It writes nothing: the parent takes the changed text, in the encoding of the file,
@@ -122,8 +123,6 @@ public:
     void FindNext(bool forward);
 
 private:
-    using Range = std::pair<sptr_t, sptr_t>; ///< Positions of the start and the end.
-
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
                                        DWORD_PTR self);
@@ -152,13 +151,10 @@ private:
 
     void Search();
     void ClearSearch();
-    void SelectMatch(size_t index);
     void UpdateFindStatus();
     void UpdateLineFilter();
     void ToggleFilter(sptr_t line);
-    void HideUnmatchedLines();
-    std::string TextOf(sptr_t start, sptr_t end) const;
-    void CopyVisibleLines() const;
+    std::string TextOf(sptr_t start, sptr_t end) const { return ::TextOf(sci_, start, end); }
 
     bool OnMiniMapEdge(POINT point) const;
     void DragMiniMapEdge(int x);
@@ -187,12 +183,10 @@ private:
     Language language_ = Language::None;
 
     bool findVisible_ = false;
-    bool invalidRegex_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.
     bool linesFiltered_ = false; ///< Lines without a match are hidden.
     bool filterPaused_ = false;  ///< All lines are shown after a double click, although the filter is on.
-    std::vector<Range> matches_; ///< In the order of the text.
-    size_t current_ = 0;         ///< The selected match, or one that does not exist.
+    TextSearch search_;
     sptr_t shownLines_ = 0;      ///< Left by the filter.
 
     bool miniMapVisible_ = true;

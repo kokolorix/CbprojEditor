@@ -57,13 +57,6 @@ uint64_t Number(std::wstring_view text)
     return number;
 }
 
-/// "File.cpp(5,14): error C2065: ..." or "[bcc64x Error] ...". The word is the same in all languages.
-bool IsError(std::wstring_view line)
-{
-    return line.find(L": error ") != std::wstring_view::npos || line.find(L": fatal error ") != std::wstring_view::npos ||
-           line.find(L" Error] ") != std::wstring_view::npos;
-}
-
 /// A project that the solution leaves out for this configuration has a line like that of a start.
 bool IsSkipped(std::wstring_view action)
 {
@@ -157,7 +150,7 @@ bool BuildTimeline::Add(std::wstring_view line, double time, uint64_t now)
     }
     project->last = time;
     // While more of its lines come, a failed one has not ended yet.
-    if (project->state == State::Failed || (project->state == State::Running && IsError(line))) {
+    if (project->state == State::Failed || (project->state == State::Running && IsBuildError(line))) {
         Finish(number, State::Failed, time);
     }
     return false;
