@@ -51,6 +51,7 @@
 ///     SearchRequires=1
 ///     CheckForUpdates=1
 ///     HistoryLength=200
+///     HiddenButtons=Save,CleanAll
 ///     [Explorer]
 ///     Root1=C:\Projects
 ///     FilterMatchCase=0
@@ -68,6 +69,7 @@
 /// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent, like MonitorShare, the part of the output that the build monitor takes. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
+/// HiddenButtons are those that the user has removed from the toolbar, see MainWindowToolbar.cpp for the names.
 /// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects,
 /// and Searches if the saved ones are shown instead of both; they are in CbprojEditor.searches, see SavedSearches.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
@@ -112,6 +114,7 @@ struct View {
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool checkForUpdates = true; ///< By itself, see Updater.
     int historyLength = NavigationHistory::kDefaultLength;
+    std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.
 };
 
 /// The tab with the folders, see ExplorerView.

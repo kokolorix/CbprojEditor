@@ -296,6 +296,14 @@ The title, the help file, the default style and the forms are not in the project
 main source, for all configurations and platforms. Only the lines concerned change there. A
 title that is an expression instead of a plain text is only shown.
 
+## Buttons in the toolbar
+The three dots at the end of the toolbar open a menu with all its buttons and lists. A click there shows or hides one of
+them, and the menu stays open for the next one; *Show All* brings all of them back. The choice is saved at once. A hidden
+button is still in the menu bar, and its shortcut works.
+
+In a narrow window the lists get narrower first. Then buttons at the end are left out until there is room for them again;
+the three dots are always there.
+
 ## Lists in the toolbar
 Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. As
 long as the project tree or its filter has the focus, they are for the project of the selected node, otherwise for the active
@@ -340,6 +348,9 @@ project that the toolbar shows, see *Lists in the toolbar*.
 
 *Rebuild* (Shift+F9 for the project) and *Clean* are next to them: the first one compiles everything again, the second one
 only deletes what a build has made. They work in the same way.
+
+All six are in the toolbar as well. The icons for the whole group have two small windows in the corner, and the tooltips
+name the file, the configuration and the platform.
 
 All changed files are saved first. Then the files for Visual Studio are generated, but only if they are out of date: a
 `.vcxproj` if it is missing or older than its `.cbproj`, the `.slnx` if it is missing or older than the `.groupproj`, or

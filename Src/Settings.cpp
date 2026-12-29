@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -205,6 +206,12 @@ View LoadView()
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
+    std::wistringstream buttons(Read(kView, L"HiddenButtons"));
+    for (std::wstring button; std::getline(buttons, button, L',');) {
+        if (!button.empty()) {
+            view.hiddenButtons.push_back(button);
+        }
+    }
     return view;
 }
 
@@ -240,6 +247,11 @@ void SaveView(const View& view)
     WriteInt(kView, L"SearchRequires", view.searchRequires);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
     WriteInt(kView, L"HistoryLength", view.historyLength);
+    std::wstring buttons;
+    for (const std::wstring& button : view.hiddenButtons) {
+        buttons += (buttons.empty() ? L"" : L",") + button;
+    }
+    Write(kView, L"HiddenButtons", buttons);
 }
 
 Explorer LoadExplorer()
