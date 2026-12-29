@@ -482,7 +482,7 @@ void BuildOutput::UpdateFilter()
 
 void BuildOutput::UpdateStatus()
 {
-    std::wstring status = project_.empty() ? std::wstring() : project_ + L"> " + projectName_;
+    std::wstring status; // what matters most comes first, as the end is cut off in a narrow pane
     const auto add = [&status](const std::wstring& text) {
         if (!text.empty()) {
             status += (status.empty() ? L"" : L" \u00B7 ") + text;
@@ -494,6 +494,7 @@ void BuildOutput::UpdateStatus()
                             return project_.empty() || line.project == project_;
                         })));
     }
+    add(project_.empty() ? std::wstring() : project_ + L"> " + projectName_);
     find_.SetStatus(status, search_.Problem(find_));
 }
 

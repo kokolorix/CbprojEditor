@@ -13,7 +13,8 @@ constexpr wchar_t kClassName[] = L"CbprojEditorFindBar";
 // Sizes at 96 DPI
 constexpr int kPadding      = 4; // around the row
 constexpr int kGap          = 2; // between the buttons
-constexpr int kMinEditWidth = 40;
+constexpr int kMinEditWidth   = 80; // with all buttons
+constexpr int kMinStatusWidth = 40;
 
 } // namespace
 
@@ -299,12 +300,21 @@ void FindBar::Layout()
     };
 
     // The buttons stay at the right. The status takes what its text needs, but no more than half of
-    // the rest, and the field everything else.
+    // the rest, and the field everything else. In a narrow bar previous and next are left out, which
+    // have keys, and the status if hardly anything of it would be there.
+    const auto rest = [&](int buttons) {
+        return width - 2 * pad - buttons * (height + gap) - 5 * gap - height - 2 * gap;
+    };
+    constexpr int kOptions = kFilterLines - kMatchCase + 1;
     constexpr int kButtons = kNext - kMatchCase + 1;
-    const int buttons   = kButtons * (height + gap) + 5 * gap;
-    const int free      = std::max(width - 2 * pad - buttons - height - 2 * gap, Scale(kMinEditWidth));
+    const bool steps    = rest(kButtons) >= Scale(kMinEditWidth);
+    const int free      = std::max(rest(steps ? kButtons : kOptions), 0);
     const int text      = StatusWidth();
-    const int status    = text > 0 ? std::min(text + 4 * gap, free / 2) : 0;
+    const int most      = free / 2 >= Scale(kMinStatusWidth) ? free / 2 : 0;
+    const int status    = text > 0 ? std::min(text + 4 * gap, most) : 0;
+    for (const int id : {kPrevious, kNext}) {
+        ShowWindow(GetDlgItem(hwnd_, id), steps ? SW_SHOWNA : SW_HIDE);
+    }
     const int editWidth = free - status;
 
     int x = pad;
