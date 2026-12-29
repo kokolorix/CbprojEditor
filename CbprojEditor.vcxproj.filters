@@ -168,6 +168,15 @@
     <ClCompile Include="Src\BuildOutput.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\BuildMonitor.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\BuildTimeline.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\LoadMeter.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\OutputColors.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -482,6 +491,15 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\BuildOutput.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\BuildMonitor.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\BuildTimeline.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\LoadMeter.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\OutputColors.h">

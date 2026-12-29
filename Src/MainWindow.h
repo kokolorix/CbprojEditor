@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "BuildMonitor.h"
 #include "BuildOutput.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
@@ -253,6 +254,7 @@ private:
     void StopBuild();
     void RemoveBuildSolution();
     void ShowOutput(bool show);
+    void ShowMonitor(bool show);
     void GoToMessage();
     bool CanActivateSelected() const;
     void ActivateSelected();
@@ -271,6 +273,7 @@ private:
     RECT TreeSplitterRect() const;
     RECT PropertiesSplitterRect() const;
     RECT OutputSplitterRect() const;
+    RECT MonitorSplitterRect() const;
     void StartDragging(POINT point);
     void Drag(POINT point);
 
@@ -289,6 +292,7 @@ private:
     std::wstring revealed_;     ///< The place that the designer has selected last because of the tree.
     PropertyPanel properties_;
     BuildOutput output_; ///< Below the file.
+    BuildMonitor monitor_; ///< On the left of the output.
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
@@ -298,7 +302,7 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     Settings::View view_; ///< The widths are at 96 DPI, so they survive a change of monitor.
-    enum class Splitter { None, Tree, Properties, Output };
+    enum class Splitter { None, Tree, Properties, Output, Monitor };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
     bool dropping_ = false;         ///< The selected file is dragged to a virtual folder.

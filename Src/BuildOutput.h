@@ -29,6 +29,9 @@ public:
     /// Shows the end, unless the user has gone up to read something.
     void Append(const std::wstring& text);
 
+    /// Moves the caret to the first line of a project, which begins with its number as in "3>".
+    void ShowProject(const std::wstring& number);
+
     /// What the line with the caret is about.
     std::optional<BuildMessage> MessageAtCaret() const;
 

@@ -338,6 +338,22 @@ compiled.
 The pane below the file shows the output. A double click or Enter on a line goes to the place that it
 names. Escape in the pane or View → Output hides it. Project → Stop Build (Ctrl+Break) ends the build.
 
+### Build monitor
+Beside the output is a chart like that of the extension Parallel Builds Monitor for Visual Studio, with a bar for each
+project of the build: blue while it runs, green or red once it has succeeded or failed, gray if the build was stopped
+before its end. Those that have ended come first. Below are the load of the processors and of the disks, and the last
+line has the most projects that ran at the same time, their average and the time of the whole build.
+
+A double click or Enter on a project shows where its output begins. The splitter changes the width; Escape in the chart
+or View → Build Monitor hides it. It is only there together with the output.
+
+- `devenv.com` does not tell when a project ends. So during the build the environment variable
+  `ForceImportAfterCppTargets` names `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.Build.targets`, with which each project
+  writes the time of its end. The output does not show that line. A file that the variable named before is imported as well.
+- Visual Studio does not name projects that are up to date, except those with the toolset `CppBuilder` and makefile
+  projects, so the others are missing in the chart.
+- With the verbosity *Quiet* in the options of Visual Studio, the ends are only known when the whole build is done.
+
 ### Output colors
 The lines of the output have colors, as with the extension VSColorOutput for Visual Studio. View → Configure Output
 Colors, also on the settings page, changes them:
