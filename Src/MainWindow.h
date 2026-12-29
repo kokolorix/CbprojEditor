@@ -31,6 +31,7 @@
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "StartHistory.h"
+#include "StartedPrograms.h"
 #include "TabStrip.h"
 #include "ToolCommand.h"
 #include "Unit.h"
@@ -220,6 +221,9 @@ private:
     void RunTool(const Tool& tool);
     void RunProject();
     void UpdateRunCommands();
+    void EndPrograms();
+    void CheckPrograms();
+    void UpdateEndCommand();
 
     // The buttons of the toolbar, see MainWindowToolbar.cpp
     bool AddButtons();
@@ -374,6 +378,8 @@ private:
     HMENU platformMenu_ = nullptr;      ///< Project > Active Platform.
     std::vector<std::wstring> configurations_; ///< Their entries.
     std::vector<std::wstring> platforms_;
+    std::wstring endText_;       ///< Of the command that ends them.
+    StartedPrograms programs_;   ///< With Run; they go on when this window closes.
     std::vector<Tool> tools_;    ///< The entries of the menu, read when it opens.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.

@@ -49,6 +49,7 @@ enum class Icon {
     Back,
     Forward,
     Run,
+    Stop,
     Build,
     Rebuild,
     Clean,

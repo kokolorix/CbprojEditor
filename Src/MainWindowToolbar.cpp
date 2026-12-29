@@ -50,6 +50,7 @@ constexpr Entry kEntries[]{
     List(IDM_LIST_START, L"StartList", L"Start Parameters", 400, 100),
     // The tooltips of these name the file, see ButtonTip().
     {IDM_PROJECT_RUN, Icon::Run, BTNS_AUTOSIZE, L"Run (F9)", L"Run", L"Run"},
+    {IDM_PROGRAMS_END, Icon::Stop, BTNS_AUTOSIZE, L"Close Started Programs (Ctrl+F2)", L"EndPrograms", L"Close Started Programs"},
     {IDM_BUILD_PROJECT, Icon::Build, BTNS_AUTOSIZE, L"Build Project (Ctrl+F9)", L"Build", L"Build Project"},
     {IDM_REBUILD_PROJECT, Icon::Rebuild, BTNS_AUTOSIZE, L"Rebuild Project (Shift+F9)", L"Rebuild", L"Rebuild Project"},
     {IDM_CLEAN_PROJECT, Icon::Clean, BTNS_AUTOSIZE, L"Clean Project", L"Clean", L"Clean Project"},
@@ -221,6 +222,7 @@ std::wstring MainWindow::ButtonTip(int id) const
 {
     switch (id) {
     case IDM_PROJECT_RUN:
+    case IDM_PROGRAMS_END:
     case IDM_BUILD_PROJECT:
     case IDM_REBUILD_PROJECT:
     case IDM_CLEAN_PROJECT:

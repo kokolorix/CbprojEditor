@@ -195,6 +195,9 @@
     <ClCompile Include="Src\ScriptRun.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\StartedPrograms.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\SavedSearches.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -533,6 +536,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ScriptRun.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\StartedPrograms.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SavedSearches.h">

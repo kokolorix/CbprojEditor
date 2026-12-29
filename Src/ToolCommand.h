@@ -85,7 +85,10 @@ Call PrepareBatch(const std::wstring& script, const std::wstring& folder);
 std::wstring Resolve(const Tool& tool, const Values& values);
 
 /// Returns the reason if that fails, otherwise an empty string. It does not wait for the end.
-std::wstring Start(HWND owner, const Call& call);
+///
+/// @param process  Gets the handle of the program, which the caller closes, or nullptr if there is none, as when the user
+///                 did not allow the start. Not for a console.
+std::wstring Start(HWND owner, const Call& call, HANDLE* process = nullptr);
 
 /// Likewise for a console, with a say in how it is started. The caller closes the handles.
 std::wstring StartConsole(const Call& call, DWORD flags, STARTUPINFOW& startup, PROCESS_INFORMATION& process);
