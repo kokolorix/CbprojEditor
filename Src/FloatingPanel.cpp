@@ -39,6 +39,7 @@ bool FloatingPanel::Create(HWND main, Panel panel, const wchar_t* title, const R
                          GetModuleHandleW(nullptr), this)) {
         return false;
     }
+    SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, static_cast<LPARAM>(GetClassLongPtrW(main, GCLP_HICONSM)));
     const HMENU menu = GetSystemMenu(hwnd_, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kDock, L"&Dock");
