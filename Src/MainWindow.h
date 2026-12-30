@@ -329,7 +329,8 @@ private:
     // From name to name in the C++ files, see MainWindowSymbols.cpp
     void UpdateSymbolProjects();
     void UpdateSymbolSources();
-    void GoToSymbol();
+    void GoToSymbol(bool exact = false);
+    std::optional<std::pair<size_t, size_t>> OperatorAt(size_t position) const;
     void FindSymbol();
     symbols::Unsaved UnsavedSymbols(bool all) const;
     void FindReferences();

@@ -1015,6 +1015,7 @@ bool MainWindow::CreateControls()
         !title_.Create(hwnd_, kTitleId)) {
         return false;
     }
+    file_.SetFindOperator([this](size_t position) { return OperatorAt(position); });
     tabs_.AllowDragging();
     rightTabs_.AllowDragging();
     for (TabStrip* tabs : {&tabs_, &rightTabs_, &bottomTabs_}) {
@@ -4152,7 +4153,7 @@ void MainWindow::OnFileCommand(int code)
         SetStatus(file_.ReadOnlyReason());
         break;
     case FileView::kFollow:
-        GoToSymbol();
+        GoToSymbol(true);
         break;
     case FileView::kSymbolChosen:
         RecordPlace(); // for the way back

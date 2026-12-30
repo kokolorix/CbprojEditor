@@ -124,7 +124,15 @@ In C++ files, Ctrl+click or Alt+G goes from a name to its definition, from the d
 back again. While Ctrl is held, the name under the mouse is underlined. This works for classes, methods, properties,
 variables, types and macros, also through the ancestors of a class and with overloads, and on an `#include` it opens
 the header. If it is not clear which one is meant, a menu lists them, and otherwise the status bar tells why there is
-nowhere to go. Dragging with Ctrl still adds a selection, and a click next to a name another caret.
+nowhere to go.
+
+Operators work in the same way. Where `operator()` or `operator==` is declared, it leads to the definition with the same
+parameters. Where one is used, it is the operator itself that leads there: the `==` in `a == b`, the bracket in `log(msg)` or
+`list[i]`. The types of the operands choose among the overloads, and the menu appears only if they do not tell enough.
+Under the mouse an operator is underlined only if there is a function for it. With the caret between `log` and the bracket,
+Alt+G takes the name.
+
+Dragging with Ctrl still adds a selection, and a click beside all these another caret.
 Alt+O switches between header and source, also from a form to its source. F12 switches between a form and its source, as
 in C++Builder; from a header it goes to the form as well. Back returns to
 where you were.
