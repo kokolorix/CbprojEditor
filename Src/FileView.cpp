@@ -12,6 +12,7 @@
 #include <string>
 
 #include "CommentCode.h"
+#include "SymbolSearch.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -21,9 +22,13 @@ constexpr wchar_t kClassName[] = L"CbprojEditorFileView";
 constexpr int kEditorId  = 100;
 constexpr int kMiniMapId = 101;
 constexpr int kFindId    = 102;
+constexpr int kSymbolsId = 103;
 constexpr UINT kToggleFilterMessage = WM_APP; // the line in wParam
 constexpr UINT_PTR kSearchTimer = 1;
 constexpr UINT kSearchDelay = 200; // ms after a change
+constexpr UINT_PTR kSymbolTimer = 2;
+constexpr UINT kSymbolDelay = 400;
+constexpr sptr_t kMaxSymbolText = 4 * 1024 * 1024; // larger files have no list of symbols
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
@@ -71,7 +76,7 @@ bool FileView::Register(HINSTANCE instance)
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kClassName;
     return Scintilla_RegisterClasses(instance) != 0 && RegisterClassExW(&wc) != 0 &&
-           FindBar::Register(instance) && MiniMap::Register(instance);
+           SymbolBar::Register(instance) && FindBar::Register(instance) && MiniMap::Register(instance);
 }
 
 void FileView::Unregister()
@@ -89,7 +94,7 @@ bool FileView::Create(HWND parent, int id)
 bool FileView::CreateControls()
 {
     HINSTANCE instance = GetModuleHandleW(nullptr);
-    if (!find_.Create(hwnd_, kFindId, *this)) {
+    if (!symbolBar_.Create(hwnd_, kSymbolsId, *this) || !find_.Create(hwnd_, kFindId, *this)) {
         return false;
     }
     editor_ = CreateWindowExW(0, L"Scintilla", L"File", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN, 0, 0, 0, 0, hwnd_,
@@ -145,6 +150,8 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             if (findVisible_ && searchStale_ && HasText()) {
                 Search();
             }
+        } else if (wParam == kSymbolTimer) {
+            UpdateSymbols();
         }
         return 0;
     case WM_CTLCOLORSTATIC: // the message
@@ -373,6 +380,7 @@ void FileView::SetText()
     sci_(SCI_SETFIRSTVISIBLELINE, 0);
     sci_(SCI_SETXOFFSET, 0);
     UpdateMargins();
+    UpdateSymbols();
     if (findVisible_) {
         Search();
     }
@@ -1072,6 +1080,7 @@ void FileView::SetFont(HFONT font, UINT dpi)
     SendMessageW(editor_, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
     ApplyStyles(sci_, language_, pointSize_);
     miniMap_.Reset();
+    symbolBar_.SetFont(font, dpi);
     find_.SetFont(font, dpi);
     UpdateMargins();
     Layout();
@@ -1088,6 +1097,7 @@ void FileView::ApplyTheme()
     ApplyStyles(sci_, language_, pointSize_);
     miniMap_.Reset();
     Theme::ApplyToControl(editor_); // the scroll bars
+    symbolBar_.ApplyTheme();
     find_.ApplyTheme();
     InvalidateRect(message_, nullptr, TRUE);
 }
@@ -1103,10 +1113,14 @@ void FileView::Layout()
     RECT client{};
     GetClientRect(hwnd_, &client);
     const int width  = client.right;
-    const int top    = findVisible_ ? find_.Height() : 0;
+    const int bar    = symbolsVisible_ ? symbolBar_.Height() : 0;
+    const int top    = bar + (findVisible_ ? find_.Height() : 0);
     const int height = std::max(0L, client.bottom - top);
+    if (symbolsVisible_) {
+        MoveWindow(symbolBar_.Handle(), 0, 0, width, bar, TRUE);
+    }
     if (findVisible_) {
-        MoveWindow(find_.Handle(), 0, 0, width, top, TRUE);
+        MoveWindow(find_.Handle(), 0, bar, width, top - bar, TRUE);
     }
     MoveWindow(message_, 0, top, width, height, TRUE);
     if (!miniMapVisible_) {
@@ -1131,6 +1145,7 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
             HighlightBraces();
             HighlightSelectedWord();
+            UpdateSymbolCaret();
             Notify(kStatusChanged);
         }
         if (notification.updated & SC_UPDATE_CONTENT) {
@@ -1144,6 +1159,8 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
             miniMap_.Reset();
             searchStale_ = true;
+            symbolsStale_ = true;
+            SetTimer(hwnd_, kSymbolTimer, kSymbolDelay, nullptr);
             if (!setting_) {
                 OnTyped(notification);
             }
@@ -1234,6 +1251,61 @@ void FileView::HighlightSelectedWord()
         position = sci_(SCI_GETTARGETEND);
         sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(from), position - from);
     }
+}
+
+// --- Symbols ---
+
+/// Reads them from the text as it is now. The bar is there only if there are some.
+void FileView::UpdateSymbols()
+{
+    KillTimer(hwnd_, kSymbolTimer);
+    symbolsStale_ = false;
+    const bool possible = HasText() && symbols::IsCppFile(path_) && sci_(SCI_GETLENGTH) <= kMaxSymbolText;
+    symbolBar_.SetSymbols(possible ? symbols::Parse(path_, Text()) : nullptr);
+    UpdateSymbolCaret();
+    if (const bool show = !symbolBar_.Empty(); show != symbolsVisible_) {
+        if (!show && symbolBar_.HasFocus()) {
+            OnLeaveSymbols();
+        }
+        symbolsVisible_ = show;
+        ShowWindow(symbolBar_.Handle(), show ? SW_SHOWNA : SW_HIDE);
+        Layout();
+    }
+}
+
+/// After a change of the text this waits until the symbols are read again.
+void FileView::UpdateSymbolCaret()
+{
+    if (!symbolsStale_) {
+        const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+        symbolBar_.SetCaret(static_cast<size_t>(caret),
+                            static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret))));
+    }
+}
+
+void FileView::ShowSymbols()
+{
+    if (symbolsVisible_) {
+        symbolBar_.Focus();
+    }
+}
+
+void FileView::OnListSymbols()
+{
+    if (symbolsStale_) {
+        UpdateSymbols();
+    }
+}
+
+void FileView::OnLeaveSymbols()
+{
+    SetFocus(HasText() ? editor_ : GetParent(hwnd_));
+}
+
+void FileView::OnSymbolChosen(const TextPosition& position)
+{
+    chosenSymbol_ = position;
+    Notify(kSymbolChosen);
 }
 
 // --- Search ---

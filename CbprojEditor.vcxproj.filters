@@ -102,6 +102,9 @@
     <ClCompile Include="Src\FindBar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FindSymbolDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FormArrange.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -154,6 +157,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\SymbolIndex.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SymbolList.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\SymbolSearch.cpp">
@@ -301,6 +307,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\StringsDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SymbolBar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Unit.cpp">
@@ -476,6 +485,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FindBar.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FindSymbolDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FormArrange.h">
@@ -679,6 +691,9 @@
     <ClInclude Include="Src\StringsDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\SymbolBar.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Unit.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -713,6 +728,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SymbolIndex.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SymbolList.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SymbolSearch.h">

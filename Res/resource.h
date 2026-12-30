@@ -269,6 +269,13 @@
 #define IDC_UNITS_GROUP            1703
 #define IDC_UNITS_GROUP_TEXT       1704
 
+#define IDD_SYMBOLS                135
+#define IDC_SYMBOLS_NAME           1801
+#define IDC_SYMBOLS_LIST           1802
+#define IDC_SYMBOLS_PROJECTS       1803
+#define IDC_SYMBOLS_FUZZY          1804
+#define IDC_SYMBOLS_CLASSES        1805
+
 #define IDM_FILE_OPEN         40001
 #define IDM_FILE_RELOAD       40002
 #define IDM_FILE_CLOSE        40003
@@ -342,6 +349,8 @@
 #define IDM_PROGRAMS_END      41219
 #define IDM_GO_TO_SYMBOL      41601
 #define IDM_GO_TO_OTHER_FILE  41602
+#define IDM_FIND_SYMBOL       41603
+#define IDM_LIST_SYMBOLS      41604
 #define IDM_DOCUMENT_CLOSE    41301
 #define IDM_DOCUMENT_CLOSE_OTHERS 41302
 #define IDM_DOCUMENT_CLOSE_ALL 41303

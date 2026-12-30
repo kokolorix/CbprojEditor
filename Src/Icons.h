@@ -57,6 +57,15 @@ enum class Icon {
     RebuildAll,
     CleanAll,
     More,
+    History,
+    Symbols,
+    SymbolClass, ///< This and the next ones are for the kinds of symbols, see symbols::IconOf().
+    SymbolEnum,
+    SymbolEnumerator,
+    SymbolFunction,
+    SymbolVariable,
+    SymbolType,
+    SymbolMacro,
     Check, ///< For a menu, see CreateIconBitmap().
     Count
 };
