@@ -16,6 +16,7 @@
 
 #include "BuildMonitor.h"
 #include "BuildOutput.h"
+#include "ChangesView.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
 #include "DocumentTabs.h"
@@ -39,11 +40,13 @@
 #include "SettingsPage.h"
 #include "StartHistory.h"
 #include "StartedPrograms.h"
+#include "Subversion.h"
 #include "SymbolIndex.h"
 #include "SymbolSearch.h"
 #include "TabStrip.h"
 #include "ToolCommand.h"
 #include "Unit.h"
+#include "VersionControl.h"
 #include "VisualStudio.h"
 #include "WorkingFilesView.h"
 
@@ -54,6 +57,7 @@ class MainWindow : private FilterBar::Owner,
                    private SearchesView::Owner,
                    private DocumentTabs::Owner,
                    private WorkingFilesView::Owner,
+                   private ChangesView::Owner,
                    private FormDesigner::Owner,
                    private FloatingPanel::Owner {
 public:
@@ -103,6 +107,8 @@ private:
     /// See OnReferencesFound(). The other messages are in MainWindow.cpp.
     static constexpr UINT kReferencesMessage = WM_APP + 11;
     static constexpr UINT kClosedMessage = WM_APP + 12; ///< See UpdateEditors().
+    static constexpr UINT kStatusMessage   = WM_APP + 13; ///< See OnStatusRead().
+    static constexpr UINT kTortoiseMessage = WM_APP + 14; ///< See OnTortoiseClosed().
     static constexpr UINT_PTR kReferencesTimer = 9; ///< See CompleteReferences(). The others are there as well.
     static constexpr UINT kReferencesInterval  = 500; ///< ms
     // The controls of each Editor. The other ones are in MainWindow.cpp.
@@ -128,6 +134,10 @@ private:
     void OnWorkingFile(const std::filesystem::path& path, bool focus) override;
     void OnCloseWorkingFile(const std::filesystem::path& path) override;
     void OnWorkingFileMenu(const std::filesystem::path& path, POINT point) override;
+    void OnChange(const std::filesystem::path& path) override;
+    void OnChangesCommand(int id) override;
+    bool CanRunChangesCommand(int id) const override;
+    void OnChangesMenu(POINT point) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
     void OnExplorerSearch() override;
     void OnRunSearch(const SearchParameters& search) override;
@@ -209,6 +219,7 @@ private:
     void NextDocument(bool forward);
     void EndCycle();
     void FocusFile() { FocusEditor(*editor_); }
+    void ReadFilesAgain();
     bool SelectNode(const Document& document);
     std::wstring ProjectName(const std::filesystem::path& file, const std::filesystem::path& preferred) const;
     std::vector<std::filesystem::path> ChangedFiles() const;
@@ -389,6 +400,28 @@ private:
     std::wstring NoTargetText(const symbols::Found& found) const;
     void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep);
 
+    // Version control, see MainWindowSubversion.cpp
+    /// What a command is for.
+    struct SvnTarget {
+        std::wstring name; ///< For the menu.
+        std::vector<std::pair<std::filesystem::path, vc::State>> files; ///< Or a whole working copy or folder.
+        std::filesystem::path folder; ///< Has them all, for the log and an update; of a single file that one.
+        bool single = false;          ///< It is one file, or those of one unit.
+    };
+    void RefreshChanges(bool another = false);
+    void OnStatusRead(WPARAM run);
+    std::filesystem::path MainWorkingCopy() const;
+    SvnTarget FileTarget(const std::filesystem::path& path) const;
+    SvnTarget SelectedTarget() const;
+    SvnTarget ChangesTarget() const;
+    std::vector<std::filesystem::path> SvnPaths(int id, const SvnTarget& target) const;
+    void RunSvn(int id, const SvnTarget& target);
+    HMENU SvnMenu(const SvnTarget& target) const;
+    void AppendSvnMenu(HMENU menu, const SvnTarget& target) const;
+    void UpdateSvnCommands();
+    void OnTortoiseClosed();
+    std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> FileTimes() const;
+
     // The lists in the toolbar, see MainWindowStart.cpp
     const Project* ActiveProject() const;
     const Project* StartProject() const;
@@ -490,6 +523,7 @@ private:
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
     WorkingFilesView working_;
+    ChangesView changes_;
     ExplorerView explorer_;
     SearchesView searches_;
     TabStrip tabs_;         ///< Below the pages on the left.
@@ -536,6 +570,8 @@ private:
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
+    HIMAGELIST stateDots_ = nullptr;  ///< For the project tree, see CreateStateIcons().
+    HIMAGELIST stateSigns_ = nullptr; ///< For the pending changes.
     std::vector<HBITMAP> menuBitmaps_;
     bool iconsHidden_ = false; ///< The components that are not visual, in the designer; not kept.
     HFONT font_ = nullptr;
@@ -582,6 +618,12 @@ private:
     ReferenceSearch referenceSearch_;
     bool referencesComplete_ = true; ///< The index had read all files when the search began.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
+    vc::Snapshot states_;         ///< Of the files, in version control.
+    svn::StatusReader statusReader_;
+    bool statusAgain_ = false;    ///< Something may have changed since it began.
+    int tortoises_ = 0;           ///< The dialogs of TortoiseSVN that are open.
+    bool tortoiseClosed_ = false; ///< One was closed while a dialog of this window was open.
+    std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> fileTimes_; ///< Before the first one.
     std::wstring synchronized_;   ///< The file that the explorer has selected last because it was shown.
     std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.
     SettingsPage settingsPage_;

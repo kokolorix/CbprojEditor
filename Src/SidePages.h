@@ -7,12 +7,12 @@
 
 /// What can be beside the file: the project tree on the left, and the other pages on the side that the user has
 /// chosen for each of them. The pages of a side lie on each other, with tabs below.
-enum class Page { Projects, WorkingFiles, Filesystem, Searches, Properties };
-constexpr size_t kPages = 5;
+enum class Page { Projects, WorkingFiles, Changes, Filesystem, Searches, Properties };
+constexpr size_t kPages = 6;
 
 /// All that can be around the file, or in a window of its own: the pages, in their order, and what is below the file.
-enum class Panel { Projects, WorkingFiles, Filesystem, Searches, Properties, Output, References };
-constexpr size_t kPanels = 7;
+enum class Panel { Projects, WorkingFiles, Changes, Filesystem, Searches, Properties, Output, References };
+constexpr size_t kPanels = 8;
 
 constexpr Panel PanelOf(Page page) { return static_cast<Panel>(page); }
 constexpr bool IsPage(Panel panel) { return static_cast<size_t>(panel) < kPages; }
@@ -108,7 +108,7 @@ private:
         }
     }
 
-    std::array<bool, kPages> right_{false, true, false, false, true};
+    std::array<bool, kPages> right_{false, true, true, false, false, true};
     std::array<bool, kPages> floating_{};
     std::array<bool, kPages> open_{}; ///< The windows.
     Page activeLeft_   = Page::Projects;

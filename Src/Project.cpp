@@ -1239,6 +1239,22 @@ void DescribeGroup(ProjectGroup& group)
     group.sections = {std::move(file), std::move(general)};
 }
 
+bool UsesOptionSet(const Project& project, const std::filesystem::path& file)
+{
+    if (!EqualNoCase(file.extension().native(), L".optset")) {
+        return false;
+    }
+    const auto among = [&file](const std::vector<OptionSet>& sets) {
+        return std::ranges::any_of(sets, [&file](const OptionSet& set) { return EqualNoCase(set.path.native(), file.native()); });
+    };
+    const auto below = [&among](const auto& self, const std::vector<BuildConfiguration>& configurations) -> bool {
+        return std::ranges::any_of(configurations, [&](const BuildConfiguration& configuration) {
+            return among(configuration.optionSets) || self(self, configuration.children);
+        });
+    };
+    return among(project.baseOptionSets) || below(below, project.configurations);
+}
+
 size_t FailedProjects(const ProjectGroup& group)
 {
     return static_cast<size_t>(

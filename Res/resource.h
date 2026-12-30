@@ -375,6 +375,22 @@
 #define IDM_RIGHT_PROPERTIES  41316
 #define IDM_VIEW_LEFT         41317
 #define IDM_VIEW_BOTTOM       41318
+#define IDM_VIEW_CHANGES      41319
+#define IDM_RIGHT_CHANGES     41320
+#define IDM_SVN_REFRESH       41701 // this and the next ones up to IDM_SVN_CLEANUP are for the working copy
+#define IDM_SVN_COMMIT        41702
+#define IDM_SVN_UPDATE        41703
+#define IDM_SVN_CHECK         41704
+#define IDM_SVN_BROWSE        41705
+#define IDM_SVN_CLEANUP       41706
+#define IDM_SVN_ITEM_COMMIT   41711 // the others are for what is selected
+#define IDM_SVN_ITEM_UPDATE   41712
+#define IDM_SVN_ITEM_DIFF     41713
+#define IDM_SVN_ITEM_LOG      41714
+#define IDM_SVN_ITEM_BLAME    41715
+#define IDM_SVN_ITEM_ADD      41716
+#define IDM_SVN_ITEM_RESOLVE  41717
+#define IDM_SVN_ITEM_REVERT   41718
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

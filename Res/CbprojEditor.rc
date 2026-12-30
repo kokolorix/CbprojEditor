@@ -151,6 +151,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Pro&jects\tCtrl+Shift+P",   IDM_VIEW_PROJECTS
         MENUITEM "Wor&king Files\tCtrl+Shift+W", IDM_VIEW_WORKING_FILES
+        MENUITEM "Pending Changes\tCtrl+Shift+G", IDM_VIEW_CHANGES
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
         MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
         MENUITEM "Left Side\tCtrl+B",         IDM_VIEW_LEFT
@@ -159,6 +160,7 @@ BEGIN
         POPUP "P&ages on the Right"
         BEGIN
             MENUITEM "&Working Files",  IDM_RIGHT_WORKING_FILES
+            MENUITEM "Pending &Changes", IDM_RIGHT_CHANGES
             MENUITEM "&Filesystem",     IDM_RIGHT_FILESYSTEM
             MENUITEM "&Saved Searches", IDM_RIGHT_SEARCHES
             MENUITEM "&Properties",     IDM_RIGHT_PROPERTIES
@@ -213,6 +215,25 @@ BEGIN
     BEGIN
         MENUITEM "&Configure Tools...",  IDM_TOOLS_CONFIGURE // the tools are added when it opens
     END
+    POPUP "&Subversion"
+    BEGIN
+        MENUITEM "&Update Working Copy...",     IDM_SVN_UPDATE
+        MENUITEM "Commit &Working Copy...",     IDM_SVN_COMMIT
+        MENUITEM "Check for &Modifications...", IDM_SVN_CHECK
+        MENUITEM "Reposi&tory Browser...",      IDM_SVN_BROWSE
+        MENUITEM "Clea&n Up...",                IDM_SVN_CLEANUP
+        MENUITEM SEPARATOR
+        MENUITEM "&Commit...",                  IDM_SVN_ITEM_COMMIT // these name what is selected
+        MENUITEM "U&pdate...",                  IDM_SVN_ITEM_UPDATE
+        MENUITEM "Show &Differences...",        IDM_SVN_ITEM_DIFF
+        MENUITEM "Show &Log...",                IDM_SVN_ITEM_LOG
+        MENUITEM "&Blame...",                   IDM_SVN_ITEM_BLAME
+        MENUITEM "&Add...",                     IDM_SVN_ITEM_ADD
+        MENUITEM "Re&solve...",                 IDM_SVN_ITEM_RESOLVE
+        MENUITEM "&Revert...",                  IDM_SVN_ITEM_REVERT
+        MENUITEM SEPARATOR
+        MENUITEM "R&efresh the State",          IDM_SVN_REFRESH
+    END
     POPUP "&Window"
     BEGIN
         MENUITEM "&Next Document\tCtrl+Tab",           IDM_DOCUMENT_NEXT
@@ -253,6 +274,7 @@ BEGIN
     "E",   IDM_VIEW_FILESYSTEM, VIRTKEY, CONTROL, SHIFT
     "S",   IDM_VIEW_SEARCHES,  VIRTKEY, CONTROL, SHIFT
     "W",   IDM_VIEW_WORKING_FILES, VIRTKEY, CONTROL, SHIFT
+    "G",   IDM_VIEW_CHANGES,   VIRTKEY, CONTROL, SHIFT
     "B",   IDM_VIEW_LEFT,      VIRTKEY, CONTROL
     "J",   IDM_VIEW_BOTTOM,    VIRTKEY, CONTROL
     "B",   IDM_VIEW_RIGHT,     VIRTKEY, CONTROL, ALT
