@@ -48,6 +48,14 @@ std::vector<std::wstring> Words(std::wstring_view text)
     return words;
 }
 
+bool SameFile(const ReferenceSearch::File& a, const ReferenceSearch::File& b)
+{
+    return a.path == b.path && a.project == b.project &&
+           std::ranges::equal(a.references, b.references, [](const Reference& x, const Reference& y) {
+               return x.at == y.at && x.kind == y.kind && x.certain == y.certain && x.line == y.line;
+           });
+}
+
 std::wstring Count(size_t count, const wchar_t* one)
 {
     return std::format(L"{} {}{}", count, one, count == 1 ? L"" : L"s");
@@ -464,14 +472,16 @@ void ReferencesView::Copy() const
 
 // --- The content ---
 
-void ReferencesView::ShowSearching(const symbols::Subject& subject)
+void ReferencesView::ShowSearching(const symbols::Subject& subject, bool keep)
 {
-    Clear();
-    files_.clear();
-    subject_  = subject;
-    searched_ = false;
-    SetWindowTextW(edit_, L"");
-    KillTimer(hwnd_, kFilterTimer);
+    if (!keep) {
+        Clear();
+        files_.clear();
+        searched_ = false;
+        SetWindowTextW(edit_, L"");
+        KillTimer(hwnd_, kFilterTimer);
+    }
+    subject_ = subject;
     SetStatus(L"Searching for " + FromUtf8(subject.label) + L"...", false);
 }
 
@@ -485,11 +495,15 @@ void ReferencesView::ShowProblem(const std::wstring& text)
 
 void ReferencesView::Show(std::vector<ReferenceSearch::File> files, bool complete)
 {
-    Clear(); // the nodes point into the files
-    files_    = std::move(files);
+    const bool same = searched_ && std::ranges::equal(files, files_, SameFile);
     complete_ = complete;
     searched_ = true;
-    Fill();
+    if (same) { // so the list does not move
+        ShowCount();
+        return;
+    }
+    std::vector<ReferenceSearch::File> before = std::exchange(files_, std::move(files));
+    Fill(); // still looks into what was there
 }
 
 void ReferencesView::Clear()
@@ -509,6 +523,7 @@ void ReferencesView::Fill()
         return;
     }
     const std::optional<Selection> before = Selected();
+    const std::optional<size_t> place = before ? std::optional(before->reference->at) : std::nullopt;
     Clear();
     SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
     const std::vector<std::wstring> words = Words(FilterText());
@@ -530,9 +545,7 @@ void ReferencesView::Fill()
     kind.kind = subject_.kind;
     const Icon symbol = symbols::IconOf(kind);
 
-    size_t all = 0;
-    size_t shown = 0;
-    size_t files = 0;
+    all_ = shown_ = shownFiles_ = 0;
     HTREEITEM project = nullptr;
     const std::wstring* projectName = nullptr;
     HTREEITEM selected = nullptr;
@@ -541,7 +554,7 @@ void ReferencesView::Fill()
         const std::wstring path = ToLower(file.path.native());
         HTREEITEM parent = nullptr;
         for (const Reference& reference : file.references) {
-            ++all;
+            ++all_;
             const std::wstring line = words.empty() ? std::wstring() : ToLower(reference.line);
             if ((!options_.uncertain && !reference.certain) || (!options_.texts && reference.kind == Reference::Kind::Text) ||
                 !std::ranges::all_of(words, [&](const std::wstring& word) {
@@ -561,14 +574,14 @@ void ReferencesView::Fill()
                                                                                                              : Icon::Cpp;
                 parent = insert(project, file.path.wstring(), icon, {&file, nullptr});
                 parents.push_back(parent);
-                ++files;
+                ++shownFiles_;
             }
             const bool declares = reference.kind == Reference::Kind::Declaration || reference.kind == Reference::Kind::Definition;
             const HTREEITEM item = insert(parent, Number(reference) + reference.line, declares ? symbol : Icon::Reference,
                                           {&file, &reference});
             lines_.push_back(item);
-            ++shown;
-            if (before && before->reference == &reference) {
+            ++shown_;
+            if (before && place == reference.at && before->path == file.path) {
                 selected = item;
             }
         }
@@ -583,17 +596,23 @@ void ReferencesView::Fill()
         TreeView_EnsureVisible(tree_, parents.front());
     }
     InvalidateRect(tree_, nullptr, TRUE);
+    ShowCount();
+}
 
-    std::wstring status = shown == 0 && all == 0 ? std::wstring(L"No references")
-                                                 : std::format(L"{}{}", Count(shown, L"reference"), all > shown ? std::format(L" (+{} hidden)", all - shown) : L"");
-    if (files > 0) {
-        status += L" in " + Count(files, L"file");
+void ReferencesView::ShowCount()
+{
+    std::wstring status = all_ == 0 ? std::wstring(L"No references") : Count(shown_, L"reference");
+    if (all_ > shown_) {
+        status += std::format(L" (+{} hidden)", all_ - shown_);
+    }
+    if (shownFiles_ > 0) {
+        status += L" in " + Count(shownFiles_, L"file");
     }
     status += L" to " + FromUtf8(subject_.label);
-    if (!complete_) {
-        status += L"; the files are still being read, so there can be more";
+    if (!complete_) { // at the front, as the end may be cut off
+        status = L"Still reading files, so far: " + status;
     }
-    SetStatus(status, shown == 0);
+    SetStatus(status, shown_ == 0);
 }
 
 std::optional<ReferencesView::Selection> ReferencesView::Selected() const

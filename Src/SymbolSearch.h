@@ -44,17 +44,6 @@ Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const std::filesyst
 /// the nearest one. Without one it stays where it was.
 TextPosition PlaceIn(const FileSymbols& present, const Target& target);
 
-/// A symbol whose uses are to be found.
-struct Subject {
-    std::string word;  ///< As it is used, in UTF-8; empty if there is nothing to look for.
-    std::string label; ///< With its scope and parameters.
-    Symbol::Kind kind = Symbol::Kind::Variable;
-    std::unordered_set<std::string> keys; ///< Its declarations and definitions; none if nobody knows it.
-    std::vector<std::filesystem::path> files; ///< Where these are.
-    std::optional<size_t> local; ///< Where a variable of a function is declared, in the only one of the files.
-    bool member = false;         ///< Of a class.
-};
-
 struct Reference {
     enum class Kind {
         Use,
@@ -71,11 +60,29 @@ struct Reference {
     size_t start = 0;    ///< Of the name in it.
 };
 
+/// A symbol whose uses are to be found.
+struct Subject {
+    std::string word;  ///< As it is used, in UTF-8; empty if there is nothing to look for.
+    std::string label; ///< With its scope and parameters.
+    Symbol::Kind kind = Symbol::Kind::Variable;
+    std::unordered_set<std::string> keys; ///< Its declarations and definitions; none if nobody knows it.
+    std::vector<std::filesystem::path> files; ///< Where these are.
+    std::optional<size_t> local; ///< Where a variable of a function is declared, in the only one of the files.
+    bool member = false;         ///< Of a class.
+    std::filesystem::path from;  ///< Where the user has asked for it, see Again().
+    Reference origin;
+};
+
 /// What the place in a C++ file is about, see Find(). For a constructor or a destructor that is the class.
 Subject SubjectAt(const Snapshot& snapshot, const Unsaved& unsaved, const std::filesystem::path& path,
                   std::string_view text, size_t position);
 /// Likewise for a symbol of the file with this text.
 Subject SubjectOf(const Snapshot& snapshot, const Unsaved& unsaved, const Target& target, std::string_view text);
+
+/// The subject as the index knows it now, or as it is after changes to the files.
+///
+/// @param text  Of the file that it is from.
+Subject Again(const Snapshot& snapshot, const Unsaved& unsaved, const Subject& subject, std::string_view text);
 
 /// Where the text of a C++ file or of a form names the subject, in the order of the text. Something else with the same name
 /// is left out. Any thread can call this.

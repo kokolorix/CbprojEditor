@@ -94,6 +94,8 @@ public:
 private:
     /// See OnReferencesFound(). The other messages are in MainWindow.cpp.
     static constexpr UINT kReferencesMessage = WM_APP + 11;
+    static constexpr UINT_PTR kReferencesTimer = 9; ///< See CompleteReferences(). The others are there as well.
+    static constexpr UINT kReferencesInterval  = 500; ///< ms
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -294,9 +296,10 @@ private:
     void FindSymbol();
     symbols::Unsaved UnsavedSymbols(bool all) const;
     void FindReferences();
-    void SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved);
+    void SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again = false);
     void SearchReferencesAgain();
     void OnReferencesFound(WPARAM run);
+    void CompleteReferences();
     void GoToReference();
     void GoToOtherFile();
     void GoToForm();

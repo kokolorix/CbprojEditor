@@ -153,12 +153,16 @@ void MainWindow::FindReferences()
 }
 
 /// In the files of all projects and in the headers that these include, but not in those of C++Builder.
-void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved)
+///
+/// @param again  What is shown stays until the result is there, and so does the focus.
+void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again)
 {
     if (subject.word.empty()) {
         SetStatus(L"The symbol is not there any more");
         return;
     }
+    KillTimer(hwnd_, kReferencesTimer);
+    referencesComplete_ = !symbols_.Busy(); // before the snapshot is taken, which may be the last but one otherwise
     ReferenceSearch::Job job;
     job.snapshot = symbols_.Get();
     std::unordered_set<std::wstring> known;
@@ -205,38 +209,45 @@ void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved uns
     }
     job.unsaved = std::move(unsaved);
     job.subject = std::move(subject);
-    referencesComplete_ = !symbols_.Busy();
-    referencesView_.ShowSearching(job.subject);
-    ShowReferences(true);
-    SetFocus(referencesView_.Handle());
+    referencesView_.ShowSearching(job.subject, again);
+    if (!again) {
+        ShowReferences(true);
+        SetFocus(referencesView_.Handle());
+    }
     referenceSearch_.Start(std::move(job), hwnd_, kReferencesMessage);
 }
 
-/// For the same symbol, after files have changed.
+/// For the same symbol, after files have changed or the index has read more of them.
 void MainWindow::SearchReferencesAgain()
 {
     CommitText();
-    symbols::Subject subject = referencesView_.Subject();
     symbols::Unsaved unsaved = UnsavedSymbols(true);
-    if (subject.local) { // whose place may be another one now
-        std::string bytes;
-        const std::filesystem::path file = subject.files.front();
-        const std::string word = std::exchange(subject.word, {});
-        if (OnReadForm(file, bytes)) {
-            symbols::Subject present =
-                symbols::SubjectAt(*symbols_.Get(), unsaved, file, DecodeTextFile(bytes).text, *subject.local);
-            if (present.word == word && present.local) {
-                subject = std::move(present);
-            }
-        }
+    symbols::Subject subject;
+    if (std::string bytes; OnReadForm(referencesView_.Subject().from, bytes)) {
+        subject = symbols::Again(*symbols_.Get(), unsaved, referencesView_.Subject(), DecodeTextFile(bytes).text);
     }
-    SearchReferences(std::move(subject), std::move(unsaved));
+    SearchReferences(std::move(subject), std::move(unsaved), true);
 }
 
 void MainWindow::OnReferencesFound(WPARAM run)
 {
     if (std::vector<ReferenceSearch::File> files; referenceSearch_.Take(run, files)) {
         referencesView_.Show(std::move(files), referencesComplete_);
+        if (!referencesComplete_) {
+            SetTimer(hwnd_, kReferencesTimer, kReferencesInterval, nullptr);
+        }
+    }
+}
+
+/// Completes a list that was made before all files were read.
+void MainWindow::CompleteReferences()
+{
+    if (symbols_.Busy() && references_) {
+        return;
+    }
+    KillTimer(hwnd_, kReferencesTimer);
+    if (references_ && !referencesComplete_ && !referenceSearch_.Running()) {
+        SearchReferencesAgain();
     }
 }
 

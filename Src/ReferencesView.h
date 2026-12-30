@@ -34,8 +34,10 @@ public:
     void Move(const RECT& area);
     const ReferenceOptions& Options() const { return options_; }
 
-    /// While a search runs; what was there before goes.
-    void ShowSearching(const symbols::Subject& subject);
+    /// While a search runs.
+    ///
+    /// @param keep  What was there before stays until the result comes.
+    void ShowSearching(const symbols::Subject& subject, bool keep);
     /// @param complete  Otherwise the index has not read all files yet.
     void Show(std::vector<ReferenceSearch::File> files, bool complete);
     /// In place of a result.
@@ -75,6 +77,7 @@ private:
     void Notify(int code) const;
 
     void Fill();
+    void ShowCount();
     void Clear();
     void SetStatus(const std::wstring& text, bool problem);
     std::wstring FilterText() const;
@@ -94,6 +97,9 @@ private:
     std::vector<ReferenceSearch::File> files_;
     std::vector<Node> nodes_;       ///< lParam of an item is the index.
     std::vector<HTREEITEM> lines_;  ///< The items with a reference, from top to bottom.
+    size_t all_ = 0;
+    size_t shown_ = 0;
+    size_t shownFiles_ = 0;
     bool complete_ = true;
     bool searched_ = false; ///< There is a result.
     bool problem_ = false;

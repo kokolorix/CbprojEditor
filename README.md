@@ -137,7 +137,8 @@ function only that function counts. The search covers the files of all open proj
 components are named, and the headers they include, but not those of C++Builder. Declarations and definitions have the icon of
 the symbol. Where the type of an object is not known, the line has a question mark, which *Uncertain* hides, and
 *Comments* also shows the name in comments and strings; the bar tells how many are hidden. The filter keeps the lines that
-contain all its words, in their text or in the path of the file. Enter or a double click goes to the place, F8 and
+contain all its words, in their text or in the path of the file. While the files are still being read, the list is completed
+as soon as that is done. Enter or a double click goes to the place, F8 and
 Shift+F8 go to the next and the previous one, also from the text, and Ctrl+C copies the lines. Escape closes the list. If the
 output of a build is open as well, tabs below switch between the two.
 

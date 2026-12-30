@@ -530,6 +530,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             UpdateTree();
             return 0;
         }
+        if (wParam == kReferencesTimer) {
+            CompleteReferences();
+            return 0;
+        }
         if (wParam == kProgressTimer) {
             ShowProgress();
             return 0;

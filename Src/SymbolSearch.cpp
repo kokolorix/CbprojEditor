@@ -1348,6 +1348,26 @@ void Locate(std::string_view text, size_t length, std::vector<Reference>& refere
     }
 }
 
+/// The nearest place with the same line.
+std::optional<Reference> NearestPlace(std::string_view text, const Subject& subject, const Reference& reference)
+{
+    std::vector<Reference> places;
+    Finder::ForEachWord(text, subject.word, [&places](size_t at) { places.push_back({.at = at}); });
+    Locate(text, reference.position.length, places);
+    std::optional<Reference> nearest;
+    const auto distance = [&reference](const Reference& place) {
+        return place.position.line > reference.position.line ? place.position.line - reference.position.line
+                                                             : reference.position.line - place.position.line;
+    };
+    for (Reference& place : places) {
+        if (place.line == reference.line && place.start == reference.start &&
+            (!nearest || distance(place) < distance(*nearest))) {
+            nearest = std::move(place);
+        }
+    }
+    return nearest;
+}
+
 const Symbol* Nearest(const FileSymbols& present, const Target& target)
 {
     const Symbol* nearest = nullptr;
@@ -1380,7 +1400,26 @@ TextPosition PlaceIn(const FileSymbols& present, const Target& target)
 Subject SubjectAt(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text,
                   size_t position)
 {
-    return Finder(snapshot, unsaved, path, text).SubjectAt(position);
+    Subject subject = Finder(snapshot, unsaved, path, text).SubjectAt(position);
+    size_t begin = std::min(position, text.size());
+    while (begin > 0 && cpp::IsWord(text[begin - 1])) {
+        --begin;
+    }
+    std::vector<Reference> origin{{.at = begin}};
+    Locate(text, FromUtf8(subject.word).size(), origin);
+    subject.from   = path;
+    subject.origin = std::move(origin.front());
+    return subject;
+}
+
+Subject Again(const Snapshot& snapshot, const Unsaved& unsaved, const Subject& subject, std::string_view text)
+{
+    const std::optional<Reference> origin = NearestPlace(text, subject, subject.origin);
+    Subject present = origin ? SubjectAt(snapshot, unsaved, subject.from, text, origin->at) : Subject();
+    if (present.word == subject.word && present.local.has_value() == subject.local.has_value()) {
+        return present;
+    }
+    return subject.local ? Subject() : subject; // the line is gone, but not what it was about
 }
 
 Subject SubjectOf(const Snapshot& snapshot, const Unsaved& unsaved, const Target& target, std::string_view text)
@@ -1405,21 +1444,8 @@ std::vector<Reference> ReferencesIn(const Snapshot& snapshot, const Unsaved& uns
 
 TextPosition PlaceIn(std::string_view text, const Subject& subject, const Reference& reference)
 {
-    std::vector<Reference> places;
-    Finder::ForEachWord(text, subject.word, [&places](size_t at) { places.push_back({.at = at}); });
-    Locate(text, reference.position.length, places);
-    const Reference* nearest = nullptr;
-    const auto distance = [&reference](const Reference& place) {
-        return place.position.line > reference.position.line ? place.position.line - reference.position.line
-                                                             : reference.position.line - place.position.line;
-    };
-    for (const Reference& place : places) {
-        if (place.line == reference.line && place.start == reference.start &&
-            (!nearest || distance(place) < distance(*nearest))) {
-            nearest = &place;
-        }
-    }
-    return nearest ? nearest->position : reference.position;
+    const std::optional<Reference> place = NearestPlace(text, subject, reference);
+    return place ? place->position : reference.position;
 }
 
 bool IsFormFile(const fs::path& path)
