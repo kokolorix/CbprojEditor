@@ -1605,8 +1605,9 @@ LRESULT ExplorerView::OnNotify(NMHDR& header)
             owner_->OnOpenProjects({item.file}, false);
         } else {
             NotifySelection(true);
+            return TRUE; // no sound, and the tree does not take the focus back
         }
-        return header.code == NM_RETURN; // no sound
+        return header.code == NM_RETURN;
     }
     default:
         return 0;

@@ -1175,8 +1175,12 @@ RECT MainWindow::RightSplitterRect() const
     const int width = Scale(kSplitterWidth);
     // In a narrow window these pages give way first, but not completely.
     const int properties = view_.properties ? width + Scale(view_.propertiesWidth) : 0;
-    const int widest = std::max<int>(client.right - tree.right - width - Scale(kMinFileWidth) - properties,
-                                     Scale(kMinRightWidth));
+    const int rest = client.right - tree.right - width;
+    int widest = std::max(rest - Scale(kMinFileWidth) - properties, Scale(kMinRightWidth));
+    const int least = view_.properties ? width + Scale(kMinPropertiesWidth) : 0;
+    if (rest - widest - least < Scale(kMinFileWidth) / 2) { // the file would be gone
+        widest = 0;
+    }
     const int left   = std::max<int>(client.right - std::min(Scale(view_.rightWidth), widest) - width, tree.right);
     return {left, tree.top, left + width, tree.bottom};
 }
@@ -1365,6 +1369,12 @@ void MainWindow::Layout()
         const RECT panel{right.right, splitter.top, side, splitter.bottom};
         properties_.Move(panel);
         designer_.MovePanel(panel);
+    }
+    // These have moved over each other, which leaves remains of one on the other.
+    if (const LONG edge = view_.properties ? right.left : side; edge != edges_[0] || side != edges_[1]) {
+        const RECT moved{std::min(edge, edges_[0]), splitter.top, client.right, splitter.bottom};
+        RedrawWindow(hwnd_, &moved, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        edges_ = {edge, side};
     }
 
     LayoutStatus();
@@ -3308,7 +3318,7 @@ void MainWindow::ShowPage(Page page)
     UpdatePages();
     focusPage_ = page;
     if (page == Page::Projects || page == Page::Filesystem) {
-        FollowPage(page == Page::Filesystem);
+        FollowPage(page == Page::Filesystem, true);
     }
     if (focused && !shown) {
         SetFocus(hwnd_); // which passes it on to the page
@@ -3372,7 +3382,6 @@ void MainWindow::UpdatePages()
         tabs.SetCaptions(std::move(captions));
         tabs.SetActive(static_cast<int>(std::ranges::find(pages, view_.pages.Active(right)) - pages.begin()));
     }
-    const bool wide = !(GetWindowLongPtrW(rightTabs_.Handle(), GWL_STYLE) & WS_VISIBLE);
     ShowWindow(rightTabs_.Handle(), view_.pages.RightVisible() ? SW_SHOWNA : SW_HIDE);
 
     for (size_t i = 0; i < kPages; ++i) {
@@ -3404,20 +3413,19 @@ void MainWindow::UpdatePages()
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
     }
     Layout();
-    if (wide == view_.pages.RightVisible()) { // the panes in the middle have moved over each other
-        RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-    }
     // The commands are for what can be seen, if possible.
     if (!SourceVisible() && view_.pages.Visible(view_.filesystem ? Page::Projects : Page::Filesystem)) {
-        FollowPage(!view_.filesystem);
+        FollowPage(!view_.filesystem, true);
     } else {
         UpdateTitle();
     }
 }
 
-/// Lets the commands and the properties be for the explorer or for the project tree. The open file stays. The explorer
-/// also selects that file, unless it has done so already.
-void MainWindow::FollowPage(bool filesystem)
+/// Lets the commands and the properties be for the explorer or for the project tree. The open file stays.
+///
+/// @param select  Whether the explorer also selects that file, unless it has done so already. Not if the user has just
+///                clicked something else there.
+void MainWindow::FollowPage(bool filesystem, bool select)
 {
     if (view_.filesystem == filesystem) {
         return;
@@ -3426,7 +3434,8 @@ void MainWindow::FollowPage(bool filesystem)
     loose_.clear();
     if (filesystem) {
         if (const Document* document = documents_.Active();
-            document && document->editable && document->path.native() != synchronized_ && explorer_.Select(document->path)) {
+            select && document && document->editable &&
+            document->path.native() != synchronized_ && explorer_.Select(document->path)) {
             synchronized_ = document->path.native();
         }
         // What is selected there was opened then, or closed since.

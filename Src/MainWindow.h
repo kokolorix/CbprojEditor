@@ -183,7 +183,7 @@ private:
     void MovePage(Page page, bool right);
     void ShowRight(bool show);
     void UpdatePages();
-    void FollowPage(bool filesystem);
+    void FollowPage(bool filesystem, bool select = false);
     HWND PageHandle(Page page) const;
     void OnPageTabs(bool right, int code);
     void FocusPage(Page page);
@@ -366,6 +366,7 @@ private:
     TabStrip tabs_;         ///< Below the pages on the left.
     TabStrip rightTabs_;    ///< Below those on the right.
     std::array<bool, kPages> shownPages_{};
+    std::array<LONG, 2> edges_{}; ///< Where the properties and the pages on the right began at the last layout.
     Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
     Documents documents_;
     DocumentTabs documentTabs_; ///< Above the file.
