@@ -479,6 +479,25 @@ void Draw(Graphics& g, Icon icon)
         g.DrawEllipse(&ring, 7.5f, 7.5f, 6.0f, 6.0f);
         break;
     }
+    case Icon::References: {
+        SolidBrush dot(kBlue);
+        Pen thin(ink, 1.2f);
+        g.DrawEllipse(&thin, 1.0f, 1.0f, 8.0f, 8.0f);
+        g.FillEllipse(&dot, 3.2f, 3.2f, 3.6f, 3.6f);
+        Pen ring(ink, 1.4f);
+        SolidBrush fill(Color(255, 200, 225, 245));
+        Line(g, ink, 2.2f, 12.6f, 12.6f, 15.0f, 15.0f);
+        g.FillEllipse(&fill, 7.5f, 7.5f, 6.0f, 6.0f);
+        g.DrawEllipse(&ring, 7.5f, 7.5f, 6.0f, 6.0f);
+        break;
+    }
+    case Icon::Reference: {
+        SolidBrush dot(kBlue);
+        Pen ring(ink, 1.2f);
+        g.DrawEllipse(&ring, 4.0f, 4.0f, 8.0f, 8.0f);
+        g.FillEllipse(&dot, 6.0f, 6.0f, 4.0f, 4.0f);
+        break;
+    }
     case Icon::SymbolClass:
         Line(g, ink, 1.0f, 5.0f, 5.0f, 11.0f, 5.0f);
         Line(g, ink, 1.0f, 8.0f, 5.0f, 8.0f, 12.0f);

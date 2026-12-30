@@ -65,6 +65,7 @@ constexpr Entry kEntries[]{
     kSeparator,
     {IDM_SEARCH_UNITS, Icon::Units, BTNS_AUTOSIZE, L"Search for units (Ctrl+F12)", L"SearchUnits", L"Search for Units"},
     {IDM_FIND_SYMBOL, Icon::Symbols, BTNS_AUTOSIZE, L"Find symbol (Shift+Alt+S)", L"FindSymbol", L"Find Symbol"},
+    {IDM_FIND_REFERENCES, Icon::References, BTNS_AUTOSIZE, L"Find references (Shift+Alt+F)", L"FindReferences", L"Find References"},
     {IDM_EDIT_FIND, Icon::Find, BTNS_AUTOSIZE | BTNS_CHECK, L"Find in the file (Ctrl+F)", L"Find", L"Find"},
     kSeparator,
     {IDM_VIEW_PROPERTIES, Icon::Properties, BTNS_AUTOSIZE | BTNS_CHECK, L"Show properties (F4)", L"Properties", L"Properties"},

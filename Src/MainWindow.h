@@ -29,6 +29,8 @@
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
 #include "SavedSearches.h"
+#include "ReferenceSearch.h"
+#include "ReferencesView.h"
 #include "ScriptRun.h"
 #include "SearchesView.h"
 #include "Settings.h"
@@ -90,6 +92,9 @@ public:
     static bool HandOver(const CommandLine& line);
 
 private:
+    /// See OnReferencesFound(). The other messages are in MainWindow.cpp.
+    static constexpr UINT kReferencesMessage = WM_APP + 11;
+
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -286,6 +291,11 @@ private:
     void GoToSymbol();
     void FindSymbol();
     symbols::Unsaved UnsavedSymbols(bool all) const;
+    void FindReferences();
+    void SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved);
+    void SearchReferencesAgain();
+    void OnReferencesFound(WPARAM run);
+    void GoToReference();
     void GoToOtherFile();
     void GoToTarget(const symbols::Target& target);
     std::optional<symbols::Target> ChooseTarget(const std::vector<symbols::Target>& targets);
@@ -346,6 +356,12 @@ private:
     void RemoveBuildSolution();
     void ShowOutput(bool show);
     void ShowMonitor(bool show);
+    void ShowReferences(bool show);
+    void ShowBottom();
+    /// Below the file there is the output or the list of references, or both with tabs.
+    bool BottomVisible() const { return view_.output || references_; }
+    bool OutputOnTop() const { return view_.output && !(references_ && referencesOnTop_); }
+    void LeaveBottom();
     void GoToMessage();
     bool CanActivateSelected() const;
     void ActivateSelected();
@@ -396,6 +412,10 @@ private:
     PropertyPanel properties_;
     BuildOutput output_; ///< Below the file.
     BuildMonitor monitor_; ///< On the left of the output.
+    ReferencesView referencesView_; ///< In the place of these two.
+    TabStrip bottomTabs_;    ///< Below them, if there is both.
+    bool references_ = false; ///< The list of references is open.
+    bool referencesOnTop_ = false;
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
@@ -442,6 +462,8 @@ private:
     symbols::Index symbols_;      ///< Of the C++ files, read in the background.
     symbols::Sources symbolSources_; ///< Only the projects.
     std::unordered_set<std::wstring> symbolFiles_; ///< Their files, see symbols::KeyOf().
+    ReferenceSearch referenceSearch_;
+    bool referencesComplete_ = true; ///< The index had read all files when the search began.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file that the explorer has selected last because it was shown.
     std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.

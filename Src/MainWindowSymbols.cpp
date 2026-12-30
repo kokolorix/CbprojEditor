@@ -116,13 +116,143 @@ void MainWindow::FindSymbol()
         text.clear();
     }
     const SymbolOptions before = view_.symbols;
-    const std::optional<symbols::Target> target = ShowFindSymbol(hwnd_, symbols_, UnsavedSymbols(true), text, view_.symbols);
+    bool references = false;
+    const std::optional<symbols::Target> target =
+        ShowFindSymbol(hwnd_, symbols_, UnsavedSymbols(true), text, view_.symbols, references);
     if (view_.symbols != before) {
         SaveView();
     }
-    if (target) {
+    if (target && references) {
+        if (std::string bytes; OnReadForm(target->path, bytes)) {
+            symbols::Unsaved unsaved = UnsavedSymbols(true);
+            symbols::Subject subject = symbols::SubjectOf(*symbols_.Get(), unsaved, *target, DecodeTextFile(bytes).text);
+            SearchReferences(std::move(subject), std::move(unsaved));
+        }
+    } else if (target) {
         GoToTarget(*target);
     }
+}
+
+// --- References ---
+
+/// Lists where the symbol at the caret is used.
+void MainWindow::FindReferences()
+{
+    if (Designing() || !file_.HasText() || !symbols::IsCppFile(file_.Path())) {
+        return;
+    }
+    ShowUsualStatus();
+    CommitText();
+    symbols::Unsaved unsaved = UnsavedSymbols(true);
+    symbols::Subject subject = symbols::SubjectAt(*symbols_.Get(), unsaved, file_.Path(), file_.Text(), file_.CaretPosition());
+    if (subject.word.empty()) {
+        SetStatus(L"There is no name at the caret");
+        return;
+    }
+    SearchReferences(std::move(subject), std::move(unsaved));
+}
+
+/// In the files of all projects and in the headers that these include, but not in those of C++Builder.
+void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved)
+{
+    if (subject.word.empty()) {
+        SetStatus(L"The symbol is not there any more");
+        return;
+    }
+    ReferenceSearch::Job job;
+    job.snapshot = symbols_.Get();
+    std::unordered_set<std::wstring> known;
+    const auto add = [&](const std::filesystem::path& path, const std::wstring& project) {
+        if ((symbols::IsCppFile(path) || symbols::IsFormFile(path)) && known.insert(symbols::KeyOf(path)).second) {
+            job.files.push_back({path, project, {}});
+        }
+    };
+    if (subject.local) {
+        const std::filesystem::path& file = subject.files.front();
+        add(file, ProjectName(file, {}));
+    } else {
+        for (const Project& project : tree_.Content().projects) {
+            for (const SourceFile& file : project.files) {
+                add(file.path, project.name);
+                for (const SourceFile& member : file.members) {
+                    add(member.path, project.name);
+                }
+            }
+        }
+        std::vector<std::filesystem::path> others = subject.files; // also a header of C++Builder, if it is declared there
+        std::vector<std::wstring> system;
+        for (const std::filesystem::path& folder : symbolSources_.systemFolders) {
+            system.push_back(symbols::KeyOf(folder) + L'\\');
+        }
+        for (const auto& [key, file] : job.snapshot->Files()) {
+            if (file.symbols &&
+                std::ranges::none_of(system, [&key](const std::wstring& folder) { return key.starts_with(folder); })) {
+                others.push_back(file.symbols->path);
+            }
+        }
+        for (const auto& file : unsaved) {
+            others.push_back(file->path);
+        }
+        std::ranges::sort(others);
+        for (const std::filesystem::path& file : others) {
+            add(file, {});
+        }
+    }
+    for (const std::filesystem::path& path : edited_.Modified()) {
+        if (const std::string* bytes = edited_.Text(path)) {
+            job.texts.emplace(symbols::KeyOf(path), DecodeTextFile(*bytes).text);
+        }
+    }
+    job.unsaved = std::move(unsaved);
+    job.subject = std::move(subject);
+    referencesComplete_ = !symbols_.Busy();
+    referencesView_.ShowSearching(job.subject);
+    ShowReferences(true);
+    SetFocus(referencesView_.Handle());
+    referenceSearch_.Start(std::move(job), hwnd_, kReferencesMessage);
+}
+
+/// For the same symbol, after files have changed.
+void MainWindow::SearchReferencesAgain()
+{
+    CommitText();
+    symbols::Subject subject = referencesView_.Subject();
+    symbols::Unsaved unsaved = UnsavedSymbols(true);
+    if (subject.local) { // whose place may be another one now
+        std::string bytes;
+        const std::filesystem::path file = subject.files.front();
+        const std::string word = std::exchange(subject.word, {});
+        if (OnReadForm(file, bytes)) {
+            symbols::Subject present =
+                symbols::SubjectAt(*symbols_.Get(), unsaved, file, DecodeTextFile(bytes).text, *subject.local);
+            if (present.word == word && present.local) {
+                subject = std::move(present);
+            }
+        }
+    }
+    SearchReferences(std::move(subject), std::move(unsaved));
+}
+
+void MainWindow::OnReferencesFound(WPARAM run)
+{
+    if (std::vector<ReferenceSearch::File> files; referenceSearch_.Take(run, files)) {
+        referencesView_.Show(std::move(files), referencesComplete_);
+    }
+}
+
+void MainWindow::GoToReference()
+{
+    const std::optional<ReferencesView::Selection> selected = referencesView_.Selected();
+    if (!selected) {
+        return;
+    }
+    // The file may have changed since the search.
+    CommitText();
+    TextPosition position = selected->reference->position;
+    if (std::string bytes; OnReadForm(selected->path, bytes)) {
+        position = symbols::PlaceIn(DecodeTextFile(bytes).text, referencesView_.Subject(), *selected->reference);
+    }
+    GoFrom(selected->path, position, false);
 }
 
 /// From the name at the caret to its definition, or from there to the declaration and back.
@@ -246,5 +376,8 @@ void MainWindow::GoFrom(const std::filesystem::path& file, std::optional<TextPos
         place.filesystem = document->filesystem;
     }
     place.position = position;
+    if (position && symbols::IsFormFile(file)) {
+        place.designer = false; // the place is in the text
+    }
     GoTo(place, true, keep);
 }

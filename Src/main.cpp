@@ -110,7 +110,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
                             ExplorerView::Register(hInstance) && TabStrip::Register(hInstance) &&
                             DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
-                            BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance);
+                            BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
+                            ReferencesView::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 

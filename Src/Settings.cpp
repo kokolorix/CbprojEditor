@@ -240,6 +240,8 @@ View LoadView()
     view.symbols.projects = ReadInt(kView, L"SymbolsOfProjects", view.symbols.projects, 0, 1) != 0;
     view.symbols.fuzzy    = ReadInt(kView, L"SymbolsFuzzy", view.symbols.fuzzy, 0, 1) != 0;
     view.symbols.classes  = ReadInt(kView, L"SymbolsClasses", view.symbols.classes, 0, 1) != 0;
+    view.references.uncertain = ReadInt(kView, L"ReferencesUncertain", view.references.uncertain, 0, 1) != 0;
+    view.references.texts     = ReadInt(kView, L"ReferencesTexts", view.references.texts, 0, 1) != 0;
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
@@ -294,6 +296,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"SymbolsOfProjects", view.symbols.projects);
     WriteInt(kView, L"SymbolsFuzzy", view.symbols.fuzzy);
     WriteInt(kView, L"SymbolsClasses", view.symbols.classes);
+    WriteInt(kView, L"ReferencesUncertain", view.references.uncertain);
+    WriteInt(kView, L"ReferencesTexts", view.references.texts);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
     WriteInt(kView, L"HistoryLength", view.historyLength);
     std::wstring buttons;

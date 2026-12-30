@@ -66,6 +66,8 @@ enum class Icon {
     SymbolVariable,
     SymbolType,
     SymbolMacro,
+    References,
+    Reference, ///< A place that uses a symbol.
     Check, ///< For a menu, see CreateIconBitmap().
     Count
 };

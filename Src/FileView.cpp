@@ -668,6 +668,7 @@ void FileView::ShowEditMenu(POINT point)
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (language_ == Language::Cpp) {
         add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tF12", true);
+        add(IDM_FIND_REFERENCES, L"&Find References\tShift+Alt+F", true);
         add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
@@ -676,7 +677,7 @@ void FileView::ShowEditMenu(POINT point)
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
     if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
-        command == IDM_GO_TO_SYMBOL || command == IDM_GO_TO_OTHER_FILE) {
+        command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
