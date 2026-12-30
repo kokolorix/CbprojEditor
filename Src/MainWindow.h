@@ -15,6 +15,8 @@
 #include "BuildOutput.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
+#include "DocumentTabs.h"
+#include "Documents.h"
 #include "EditedFiles.h"
 #include "ExplorerView.h"
 #include "FileView.h"
@@ -36,12 +38,15 @@
 #include "ToolCommand.h"
 #include "Unit.h"
 #include "VisualStudio.h"
+#include "WorkingFilesView.h"
 
-/// The application window: menu, toolbar, on the left the project tree, the explorer or the saved searches, then the file
-/// and the properties, and the status bar.
+/// The application window: menu, toolbar, on the left the project tree, then the open files with their tabs and the
+/// properties, and the status bar. The other pages, see SidePages, are on the left as well or on the right.
 class MainWindow : private FilterBar::Owner,
                    private ExplorerView::Owner,
                    private SearchesView::Owner,
+                   private DocumentTabs::Owner,
+                   private WorkingFilesView::Owner,
                    private FormDesigner::Owner {
 public:
     MainWindow() = default;
@@ -71,8 +76,9 @@ public:
     /// as well.
     ///
     /// @param focus  Whether the file gets the focus.
+    /// @param keep   Whether the file stays open when another one is selected.
     /// @return False if the file is not there; the status bar says so then.
-    bool GoTo(const Place& place, bool focus = true);
+    bool GoTo(const Place& place, bool focus = true, bool keep = true);
 
     /// What the program was started with.
     void Open(const CommandLine& line);
@@ -86,7 +92,17 @@ private:
 
     void OnFilterChanged() override;
     void OnLeaveFilter() override;
+    void OnFilterFocus() override;
     void OnExplorerSelection(bool focus) override;
+    void OnExplorerFocus() override { OnFilterFocus(); }
+    void OnTabSelected(size_t index) override { ActivateDocument(index, true); }
+    void OnTabClosed(size_t index) override { CloseDocument(index); }
+    void OnTabKept(size_t index) override;
+    void OnTabMoved(size_t from, size_t to) override;
+    void OnTabMenu(size_t index, POINT point) override;
+    void OnWorkingFile(const std::filesystem::path& path, bool focus) override;
+    void OnCloseWorkingFile(const std::filesystem::path& path) override;
+    void OnWorkingFileMenu(const std::filesystem::path& path, POINT point) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
     void OnExplorerSearch() override;
     void OnRunSearch(const SearchParameters& search) override;
@@ -142,10 +158,37 @@ private:
     void ShowFileStatus();
     void OnStatusClick(const NMMOUSE& mouse);
     void UpdateState();
-    void ShowSelection();
-    void ShowProjectSelection();
-    void ShowExplorerSelection();
-    void ShowPage(bool filesystem, bool searches = false);
+    void ShowSelection(bool open = false);
+    void ShowProjectSelection(bool open);
+    void ShowExplorerSelection(bool open);
+
+    // The open files
+    void OpenDocument(Document document);
+    bool ShowDocument();
+    void KeepState();
+    void ShowDocuments();
+    void ActivateDocument(size_t index, bool focus, bool use = true);
+    void CloseDocument(size_t index);
+    void CloseOtherDocuments(size_t index);
+    void CloseAllDocuments();
+    void NextDocument(bool forward);
+    void EndCycle();
+    void FocusFile();
+    bool SelectNode(const Document& document);
+    std::wstring ProjectName(const std::filesystem::path& file, const std::filesystem::path& preferred) const;
+    std::vector<std::filesystem::path> ChangedFiles() const;
+
+    // The pages beside the file
+    void ShowPage(Page page);
+    void MovePage(Page page, bool right);
+    void ShowRight(bool show);
+    void UpdatePages();
+    void FollowPage(bool filesystem);
+    HWND PageHandle(Page page) const;
+    void OnPageTabs(bool right, int code);
+    void FocusPage(Page page);
+    bool SourceVisible() const { return view_.pages.Visible(view_.filesystem ? Page::Filesystem : Page::Projects); }
+    bool SearchesMeant() const;
     std::optional<SearchParameters> CurrentSearch() const;
     void KeepSearch();
     void FilterProjects(ContentHits contents);
@@ -303,6 +346,7 @@ private:
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;
+    RECT RightSplitterRect() const;
     RECT PropertiesSplitterRect() const;
     RECT OutputSplitterRect() const;
     RECT MonitorSplitterRect() const;
@@ -316,10 +360,18 @@ private:
     std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
-    ExplorerView explorer_; ///< In place of these two while its tab is active.
-    SearchesView searches_; ///< In place of all of them while its tab is active.
-    TabStrip tabs_;         ///< Below them.
-    FileView file_; ///< In the middle; empty while the selected node has no file.
+    WorkingFilesView working_;
+    ExplorerView explorer_;
+    SearchesView searches_;
+    TabStrip tabs_;         ///< Below the pages on the left.
+    TabStrip rightTabs_;    ///< Below those on the right.
+    std::array<bool, kPages> shownPages_{};
+    Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
+    Documents documents_;
+    DocumentTabs documentTabs_; ///< Above the file.
+    std::vector<std::filesystem::path> cycle_; ///< The order of Ctrl+Tab, until Ctrl is released.
+    size_t cyclePlace_ = 0;
+    FileView file_; ///< In the middle; empty while no document is open.
     TabStrip fileTabs_;     ///< Below a form file: the designer or the text.
     FormDesigner designer_; ///< In place of the text and of the properties.
     bool fileEditable_ = true;  ///< The file shown can be changed.
@@ -336,7 +388,7 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     Settings::View view_; ///< The widths are at 96 DPI, so they survive a change of monitor.
-    enum class Splitter { None, Tree, Properties, Output, Monitor };
+    enum class Splitter { None, Tree, Right, Properties, Output, Monitor };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
     bool dropping_ = false;         ///< The selected file is dragged to a virtual folder.
@@ -347,7 +399,10 @@ private:
     std::filesystem::path stale_; ///< Its text has changed, but the tree does not show that yet.
     NavigationHistory history_{Settings::File().parent_path()};
     bool looseNamed_ = false;     ///< The status bar names the file in loose_.
-    std::filesystem::path loose_; ///< The file shown instead of the selected one, as the page on the left does not have it.
+    std::filesystem::path loose_; ///< The file that is shown, if the page it should be selected on does not have it.
+    std::wstring followedNode_;   ///< The file of the node that was selected last; only another one gets opened.
+    std::wstring followedItem_;   ///< Likewise in the explorer, with the place in the file.
+    bool selecting_ = false;      ///< The selection in the tree follows the file, not the other way round.
     std::wstring marked_;         ///< The file in the editor that is known to be changed.
     LoadRequest open_;           ///< What is open, for reading it again; no files if there is nothing.
     std::wstring summary_;       ///< The status text while nothing is loading.
@@ -368,7 +423,7 @@ private:
     ScriptRun buildRun_;
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     ContentSearch contentSearch_; ///< For the filter of the project tree.
-    std::wstring synchronized_;   ///< The file of the project tree that the explorer has selected last.
+    std::wstring synchronized_;   ///< The file that the explorer has selected last because it was shown.
     std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.
     SettingsPage settingsPage_;
     HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.

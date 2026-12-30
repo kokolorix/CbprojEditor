@@ -16,6 +16,8 @@ public:
         virtual void OnFilterChanged() = 0;
         /// The focus is to go to the tree.
         virtual void OnLeaveFilter() = 0;
+        /// The field has got the focus.
+        virtual void OnFilterFocus() = 0;
         /// The user wants to keep the filter.
         virtual void OnSaveSearch() = 0;
 

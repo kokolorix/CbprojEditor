@@ -16,6 +16,7 @@ using std::min;
 #include <gdiplus.h>
 
 #include "CommandLine.h"
+#include "DocumentTabs.h"
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
@@ -26,6 +27,7 @@ using std::min;
 #include "TabStrip.h"
 #include "Theme.h"
 #include "Updater.h"
+#include "WorkingFilesView.h"
 #include "ZipArchive.h"
 #include "resource.h"
 
@@ -106,6 +108,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 
     const bool registered = FileView::Register(hInstance) && FilterBar::Register(hInstance) &&
                             ExplorerView::Register(hInstance) && TabStrip::Register(hInstance) &&
+                            DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;

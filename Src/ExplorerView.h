@@ -49,6 +49,8 @@ public:
     public:
         /// Another item is selected, a moment ago; with @p focus the file is to get the focus.
         virtual void OnExplorerSelection(bool focus) = 0;
+        /// A field or the tree has got the focus.
+        virtual void OnExplorerFocus() = 0;
         virtual void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) = 0;
         /// Other items match now, or there is nothing to match any more, see Search().
         virtual void OnExplorerSearch() = 0;

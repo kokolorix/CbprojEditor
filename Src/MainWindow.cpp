@@ -65,6 +65,9 @@ constexpr int kFormPanelId     = 111;
 constexpr int kOutputId        = 112;
 constexpr int kSearchesId      = 113;
 constexpr int kMonitorId       = 114;
+constexpr int kWorkingId       = 115;
+constexpr int kRightTabsId     = 116;
+constexpr int kDocumentTabsId  = 117;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -72,7 +75,8 @@ constexpr UINT_PTR kProgressTimer = 1;
 constexpr UINT kProgressInterval  = 100; // ms; a file that loads faster shows no progress at all
 constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
-constexpr int kMinFileWidth    = 200; // at 96 DPI
+constexpr int kMinFileWidth    = 320; // at 96 DPI
+constexpr int kMinRightWidth   = 160; // at 96 DPI
 constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kMinFileHeight   = 100; // at 96 DPI
 constexpr int kMinOutputHeight = 60;  // at 96 DPI
@@ -87,6 +91,7 @@ constexpr UINT kHandOverMessage = WM_APP + 5; // see GoToHandedOver()
 constexpr UINT kGeneratedMessage = WM_APP + 6;
 constexpr UINT kBuildMessage   = WM_APP + 7; // see OnBuildNews()
 constexpr UINT kVariablesMessage = WM_APP + 8; // see ReloadVariables()
+constexpr UINT kFocusMessage   = WM_APP + 9; // the project tree or the explorer has got the focus
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -100,6 +105,8 @@ constexpr UINT_PTR kSearchTimer = 6;
 constexpr UINT kSearchDelay    = 5000; // ms that a search has to stay as it is, so that it is saved automatically
 constexpr UINT_PTR kProgramsTimer = 7; // while a program runs that was started with Run
 constexpr UINT kProgramsInterval = 500; // ms
+constexpr UINT_PTR kCycleTimer = 8; // while Ctrl is held after Ctrl+Tab
+constexpr UINT kCycleInterval  = 50; // ms
 constexpr UINT_PTR kZoomMenuTimer = 2; // until it is clear that a click is not the first of two
 
 /// For the commands from IDM_HISTORY_LENGTH_FIRST on.
@@ -324,6 +331,19 @@ std::wstring MenuText(std::wstring_view text)
     return result;
 }
 
+/// Whether the selection has moved up only because the node that contains it was collapsed.
+bool Collapsed(const NMTREEVIEWW& change)
+{
+    if (change.action != TVC_UNKNOWN || !change.itemOld.hItem) {
+        return false;
+    }
+    HTREEITEM item = change.itemOld.hItem;
+    while (item && item != change.itemNew.hItem) {
+        item = TreeView_GetParent(change.hdr.hwndFrom, item);
+    }
+    return item && change.itemNew.hItem != change.itemOld.hItem;
+}
+
 } // namespace
 
 MainWindow::~MainWindow()
@@ -415,7 +435,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         output_.SetFindVisible(view_.outputFind);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
-        ShowPage(view_.filesystem, view_.searches);
+        focusPage_ = view_.pages.Active(false);
+        UpdatePages();
         UpdateState();
         UpdateHistoryCommands();
         Updater::Start(view_.checkForUpdates, [this] { ShowUpdateState(); });
@@ -460,6 +481,17 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         CommitText();
         UpdateTree();
         return 0;
+    case kFocusMessage: {
+        const HWND focus = GetFocus();
+        if (IsChild(explorer_.Handle(), focus)) {
+            focusPage_ = Page::Filesystem;
+            FollowPage(true);
+        } else if (focus == tree_.Handle() || IsChild(filter_.Handle(), focus)) {
+            focusPage_ = Page::Projects;
+            FollowPage(false);
+        }
+        return 0;
+    }
     case WM_COPYDATA:
         return OnHandedOver(*reinterpret_cast<const COPYDATASTRUCT*>(lParam));
     case kHandOverMessage:
@@ -505,6 +537,12 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             KeepSearch();
             return 0;
         }
+        if (wParam == kCycleTimer) {
+            if (GetAsyncKeyState(VK_CONTROL) >= 0) {
+                EndCycle();
+            }
+            return 0;
+        }
         if (wParam == kProgramsTimer) {
             CheckPrograms();
             return 0;
@@ -524,13 +562,15 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_SETFOCUS:
-        SetFocus(view_.searches     ? searches_.Handle()
-                 : view_.filesystem ? explorer_.Handle()
-                                    : tree_.Handle());
+        SetFocus(PageHandle(view_.pages.Visible(focusPage_) ? focusPage_ : view_.pages.Active(false)));
         return 0;
     case WM_COMMAND:
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
             FinishEditing();
+            return 0;
+        }
+        if (LOWORD(wParam) == kTabsId || LOWORD(wParam) == kRightTabsId) {
+            OnPageTabs(LOWORD(wParam) == kRightTabsId, HIWORD(wParam));
             return 0;
         }
         if (LOWORD(wParam) == kValueId) { // a notification of the edit control, not a command
@@ -595,8 +635,33 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return TRUE; // prevents it
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_SELCHANGEDW && !tree_.Updating()) {
-            loose_.clear();
-            ShowSelection();
+            if (!selecting_) {
+                loose_.clear();
+                FollowPage(false);
+                const bool collapsed = Collapsed(reinterpret_cast<const NMTREEVIEWW&>(*header));
+                if (collapsed) { // the user did not mean to open another file
+                    followedNode_ = tree_.SelectedFile();
+                }
+                ShowSelection(!collapsed);
+            }
+            return 0;
+        }
+        if (header->hwndFrom == tree_.Handle() && header->code == NM_SETFOCUS) {
+            PostMessageW(hwnd_, kFocusMessage, 0, 0);
+            return 0;
+        }
+        if (header->hwndFrom == tree_.Handle() && header->code == NM_CLICK) {
+            // On the node that is selected already nothing else would tell, but another file may be shown by now.
+            TVHITTESTINFO hit{{GET_X_LPARAM(GetMessagePos()), GET_Y_LPARAM(GetMessagePos())}};
+            ScreenToClient(tree_.Handle(), &hit.pt);
+            const Document* shown = documents_.Active();
+            if (TreeView_HitTest(tree_.Handle(), &hit) && (hit.flags & TVHT_ONITEM) &&
+                hit.hItem == TreeView_GetSelection(tree_.Handle()) && !tree_.SelectedFile().empty() &&
+                (!shown || !SamePath(shown->path, tree_.SelectedFile()))) {
+                loose_.clear();
+                FollowPage(false);
+                ShowSelection(true);
+            }
             return 0;
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_ITEMEXPANDINGW) {
@@ -622,6 +687,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             TVHITTESTINFO hit{{GET_X_LPARAM(GetMessagePos()), GET_Y_LPARAM(GetMessagePos())}};
             ScreenToClient(tree_.Handle(), &hit.pt);
             const bool onNode = TreeView_HitTest(tree_.Handle(), &hit) && (hit.flags & TVHT_ONITEM);
+            if (onNode && tree_.SelectedSource() && documents_.Active() &&
+                SamePath(documents_.Active()->path, tree_.SelectedFile())) {
+                OnTabKept(documents_.ActiveIndex());
+                break;
+            }
             if (!onNode || (!tree_.SelectedConfiguration() && !tree_.SelectedPlatform())) {
                 break;
             }
@@ -724,8 +794,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        for (const RECT& splitter : {TreeSplitterRect(), PropertiesSplitterRect(), OutputSplitterRect(),
-                                     MonitorSplitterRect()}) {
+        for (const RECT& splitter : {TreeSplitterRect(), RightSplitterRect(), PropertiesSplitterRect(),
+                                     OutputSplitterRect(), MonitorSplitterRect()}) {
             FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
         }
         EndPaint(hwnd_, &ps);
@@ -736,10 +806,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         GetCursorPos(&point);
         ScreenToClient(hwnd_, &point);
         const RECT treeSplitter = TreeSplitterRect();
+        const RECT rightSplitter = RightSplitterRect();
         const RECT propertiesSplitter = PropertiesSplitterRect();
         const RECT monitorSplitter = MonitorSplitterRect();
-        if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&propertiesSplitter, point) ||
-                                           PtInRect(&monitorSplitter, point))) {
+        if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&rightSplitter, point) ||
+                                           PtInRect(&propertiesSplitter, point) || PtInRect(&monitorSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return TRUE;
         }
@@ -829,14 +900,16 @@ bool MainWindow::CreateControls()
     if (!toolbar_ || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
-        !tabs_.Create(hwnd_, kTabsId, {L"Projects", L"Filesystem", L"Saved Searches"}) ||
-        !file_.Create(hwnd_, kFileId) ||
+        !working_.Create(hwnd_, kWorkingId, *this) || !tabs_.Create(hwnd_, kTabsId, {}) ||
+        !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !file_.Create(hwnd_, kFileId) ||
         !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
         !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
-        !monitor_.Create(hwnd_, kMonitorId)) {
+        !monitor_.Create(hwnd_, kMonitorId) || !rightTabs_.Create(hwnd_, kRightTabsId, {})) {
         return false;
     }
+    tabs_.AllowDragging();
+    rightTabs_.AllowDragging();
     output_.SetColors(Settings::LoadOutputColors());
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
@@ -874,7 +947,10 @@ void MainWindow::ApplyDpi()
     filter_.SetFont(font, dpi_);
     explorer_.SetFont(font, dpi_);
     searches_.SetFont(font, dpi_);
+    working_.SetFont(font, dpi_);
     tabs_.SetFont(font, dpi_);
+    rightTabs_.SetFont(font, dpi_);
+    documentTabs_.SetFont(font, dpi_);
     file_.SetFont(font, dpi_);
     fileTabs_.SetFont(font, dpi_);
     designer_.SetFont(font, dpi_);
@@ -899,6 +975,7 @@ void MainWindow::UpdateIcons()
     MeasureButtons();
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
+    working_.SetIcons(icons);
     if (icons_) {
         ImageList_Destroy(icons_);
     }
@@ -939,7 +1016,10 @@ void MainWindow::ApplyTheme()
     filter_.ApplyTheme();
     explorer_.ApplyTheme();
     searches_.ApplyTheme();
+    working_.ApplyTheme();
     tabs_.ApplyTheme();
+    rightTabs_.ApplyTheme();
+    documentTabs_.ApplyTheme();
     file_.ApplyTheme();
     fileTabs_.ApplyTheme();
     designer_.ApplyTheme();
@@ -1083,6 +1163,24 @@ RECT MainWindow::TreeSplitterRect() const
             client.bottom - (status.bottom - status.top)};
 }
 
+/// Between the file, or the properties, and the pages on the right; empty while these are hidden.
+RECT MainWindow::RightSplitterRect() const
+{
+    if (!view_.pages.RightVisible()) {
+        return {};
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const RECT tree = TreeSplitterRect();
+    const int width = Scale(kSplitterWidth);
+    // In a narrow window these pages give way first, but not completely.
+    const int properties = view_.properties ? width + Scale(view_.propertiesWidth) : 0;
+    const int widest = std::max<int>(client.right - tree.right - width - Scale(kMinFileWidth) - properties,
+                                     Scale(kMinRightWidth));
+    const int left   = std::max<int>(client.right - std::min(Scale(view_.rightWidth), widest) - width, tree.right);
+    return {left, tree.top, left + width, tree.bottom};
+}
+
 /// Between the file and the properties; empty while these are hidden.
 RECT MainWindow::PropertiesSplitterRect() const
 {
@@ -1093,10 +1191,10 @@ RECT MainWindow::PropertiesSplitterRect() const
     GetClientRect(hwnd_, &client);
     const RECT tree = TreeSplitterRect();
     const int width = Scale(kSplitterWidth);
+    const int right = view_.pages.RightVisible() ? RightSplitterRect().left : client.right;
     // In a narrow window the properties give way to the file, but not completely.
-    const int widest = std::max<int>(client.right - tree.right - width - Scale(kMinFileWidth),
-                                     Scale(kMinPropertiesWidth));
-    const int left   = std::max<int>(client.right - std::min(Scale(view_.propertiesWidth), widest) - width, tree.right);
+    const int widest = std::max<int>(right - tree.right - width - Scale(kMinFileWidth), Scale(kMinPropertiesWidth));
+    const int left   = std::max<int>(right - std::min(Scale(view_.propertiesWidth), widest) - width, tree.right);
     return {left, tree.top, left + width, tree.bottom};
 }
 
@@ -1110,7 +1208,9 @@ RECT MainWindow::OutputSplitterRect() const
     GetClientRect(hwnd_, &client);
     const RECT tree  = TreeSplitterRect();
     const int width  = Scale(kSplitterWidth);
-    const int right  = view_.properties ? PropertiesSplitterRect().left : client.right;
+    const int right  = view_.properties             ? PropertiesSplitterRect().left
+                       : view_.pages.RightVisible() ? RightSplitterRect().left
+                                                    : client.right;
     // In a low window the output gives way to the file, but not completely.
     const int highest = std::max<int>(tree.bottom - tree.top - width - Scale(kMinFileHeight), Scale(kMinOutputHeight));
     const int top     = std::max<int>(tree.bottom - std::min(Scale(view_.outputHeight), highest) - width, tree.top);
@@ -1146,8 +1246,13 @@ void MainWindow::StartDragging(POINT point)
         return;
     }
     const RECT treeSplitter = TreeSplitterRect();
+    const RECT rightSplitter = RightSplitterRect();
     const RECT propertiesSplitter = PropertiesSplitterRect();
-    if (PtInRect(&treeSplitter, point)) {
+    if (PtInRect(&rightSplitter, point)) {
+        SetCapture(hwnd_);
+        dragging_   = Splitter::Right;
+        dragOffset_ = point.x - rightSplitter.left;
+    } else if (PtInRect(&treeSplitter, point)) {
         SetCapture(hwnd_);
         dragging_   = Splitter::Tree;
         dragOffset_ = point.x - treeSplitter.left;
@@ -1166,15 +1271,25 @@ void MainWindow::Drag(POINT point)
     if (dragging_ == Splitter::Tree) {
         RECT client{};
         GetClientRect(hwnd_, &client);
-        const int right = view_.properties ? kSplitterWidth + view_.propertiesWidth : 0;
+        const int right = (view_.properties ? kSplitterWidth + view_.propertiesWidth : 0) +
+                          (view_.pages.RightVisible() ? kSplitterWidth + view_.rightWidth : 0);
         const int limit = unscale(client.right) - kSplitterWidth - kMinFileWidth - right;
         view_.treeWidth = std::max(kMinTreeWidth, std::min(unscale(point.x - dragOffset_), limit));
+        Layout();
+    } else if (dragging_ == Splitter::Right) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        const int properties = view_.properties ? kSplitterWidth + view_.propertiesWidth : 0;
+        const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth - properties;
+        const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
+        view_.rightWidth = std::max(kMinRightWidth, std::min(width, limit));
         Layout();
     } else if (dragging_ == Splitter::Properties) {
         RECT client{};
         GetClientRect(hwnd_, &client);
-        const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
-        const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
+        const LONG right = view_.pages.RightVisible() ? RightSplitterRect().left : client.right;
+        const int limit = unscale(right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
+        const int width = unscale(right - (point.x - dragOffset_)) - kSplitterWidth;
         view_.propertiesWidth = std::max(kMinPropertiesWidth, std::min(width, limit));
         Layout();
     } else if (dragging_ == Splitter::Output) {
@@ -1206,12 +1321,22 @@ void MainWindow::Layout()
     MoveWindow(filter_.Handle(), 0, splitter.top, splitter.left, filter, TRUE);
     MoveWindow(tree_.Handle(), 0, splitter.top + filter, splitter.left,
                std::max<int>(0, bottom - splitter.top - filter), TRUE);
-    explorer_.Move({0, splitter.top, splitter.left, bottom});
-    searches_.Move({0, splitter.top, splitter.left, bottom});
     RECT client{};
     GetClientRect(hwnd_, &client);
+    const RECT sideSplitter = RightSplitterRect();
+    const LONG side = view_.pages.RightVisible() ? sideSplitter.left : client.right; // where the pages on the right begin
+    if (view_.pages.RightVisible()) {
+        MoveWindow(rightTabs_.Handle(), sideSplitter.right, bottom, std::max(0L, client.right - sideSplitter.right), tabs, TRUE);
+    }
+    const auto area = [&](Page page) {
+        return view_.pages.OnRight(page) ? RECT{sideSplitter.right, splitter.top, client.right, bottom}
+                                         : RECT{0, splitter.top, splitter.left, bottom};
+    };
+    working_.Move(area(Page::WorkingFiles));
+    explorer_.Move(area(Page::Filesystem));
+    searches_.Move(area(Page::Searches));
     const RECT right = PropertiesSplitterRect();
-    RECT middle{splitter.right, splitter.top, view_.properties ? right.left : client.right, splitter.bottom};
+    RECT middle{splitter.right, splitter.top, view_.properties ? right.left : side, splitter.bottom};
     if (view_.output) {
         const RECT output = OutputSplitterRect();
         RECT below{output.left, output.bottom, output.right, splitter.bottom};
@@ -1223,6 +1348,12 @@ void MainWindow::Layout()
         output_.Move(below);
         middle.bottom = output.top;
     }
+    if (!documents_.Empty()) {
+        const int below = std::min<int>(middle.bottom, middle.top + documentTabs_.Height());
+        MoveWindow(documentTabs_.Handle(), middle.left, middle.top, std::max(0L, middle.right - middle.left),
+                   below - middle.top, TRUE);
+        middle.top = below;
+    }
     if (FormShown()) { // with tabs like those on the left
         const int top = std::max<int>(middle.top, middle.bottom - fileTabs_.Height());
         MoveWindow(fileTabs_.Handle(), middle.left, top, std::max(0L, middle.right - middle.left), middle.bottom - top, TRUE);
@@ -1231,9 +1362,9 @@ void MainWindow::Layout()
     file_.Move(middle);
     designer_.MoveView(middle);
     if (view_.properties) {
-        const RECT area{right.right, splitter.top, client.right, splitter.bottom};
-        properties_.Move(area);
-        designer_.MovePanel(area);
+        const RECT panel{right.right, splitter.top, side, splitter.bottom};
+        properties_.Move(panel);
+        designer_.MovePanel(panel);
     }
 
     LayoutStatus();
@@ -1422,6 +1553,7 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_RELOAD:
         if (view_.filesystem) {
             explorer_.Refresh();
+            KeepState();
             file_.Clear(); // so that it is read again
             designer_.Clear();
             ShowSelection();
@@ -1550,7 +1682,9 @@ void MainWindow::OnCommand(int id)
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
             SetFocus(designer_.ViewHandle());
-        } else if (view_.searches) { // the fields are not to be seen
+        } else if (IsChild(working_.Handle(), GetFocus())) {
+            working_.OnEscape();
+        } else if (!SourceVisible() || IsChild(searches_.Handle(), GetFocus())) { // the fields are not to be seen
             break;
         } else if (view_.filesystem) {
             explorer_.OnEscape();
@@ -1582,30 +1716,59 @@ void MainWindow::OnCommand(int id)
         file_.ShowFind();
         UpdateFindCommands(); // a click on the button has changed it
         break;
-    case kTabsId:
-        ShowPage(tabs_.Active() == 2 ? view_.filesystem : tabs_.Active() == 1, tabs_.Active() == 2);
-        SaveView();
-        break;
     case IDM_VIEW_PROJECTS:
+        FocusPage(Page::Projects);
+        break;
+    case IDM_VIEW_WORKING_FILES:
+        FocusPage(Page::WorkingFiles);
+        break;
     case IDM_VIEW_FILESYSTEM:
-        ShowPage(id == IDM_VIEW_FILESYSTEM);
-        SaveView();
-        if (view_.filesystem) {
-            explorer_.FocusFilter();
-        } else {
-            filter_.Focus();
-        }
+        FocusPage(Page::Filesystem);
         break;
     case IDM_VIEW_SEARCHES:
-        ShowPage(view_.filesystem, true);
+        FocusPage(Page::Searches);
+        break;
+    case IDM_VIEW_RIGHT:
+        ShowRight(!view_.pages.RightVisible());
         SaveView();
-        SetFocus(searches_.Handle());
+        break;
+    case IDM_RIGHT_WORKING_FILES:
+        MovePage(Page::WorkingFiles, !view_.pages.OnRight(Page::WorkingFiles));
+        break;
+    case IDM_RIGHT_FILESYSTEM:
+        MovePage(Page::Filesystem, !view_.pages.OnRight(Page::Filesystem));
+        break;
+    case IDM_RIGHT_SEARCHES:
+        MovePage(Page::Searches, !view_.pages.OnRight(Page::Searches));
+        break;
+    case IDM_DOCUMENT_NEXT:
+    case IDM_DOCUMENT_PREVIOUS:
+        NextDocument(id == IDM_DOCUMENT_NEXT);
+        break;
+    case IDM_DOCUMENT_CLOSE:
+        if (documents_.Active()) {
+            CloseDocument(documents_.ActiveIndex());
+        }
+        break;
+    case IDM_DOCUMENT_CLOSE_OTHERS:
+        if (documents_.Active()) {
+            CloseOtherDocuments(documents_.ActiveIndex());
+        }
+        break;
+    case IDM_DOCUMENT_CLOSE_ALL:
+        CloseAllDocuments();
+        break;
+    case IDM_PANE_NEXT:
+    case IDM_PANE_PREVIOUS:
+        if (const HWND next = GetNextDlgTabItem(hwnd_, GetFocus(), id == IDM_PANE_PREVIOUS)) {
+            SetFocus(next);
+        }
         break;
     case IDM_EDIT_SAVE_SEARCH:
         OnSaveSearch();
         break;
     case IDM_EDIT_FIND_IN_FILES:
-        ShowPage(true);
+        ShowPage(Page::Filesystem);
         SaveView();
         explorer_.FocusSearch();
         break;
@@ -1653,14 +1816,14 @@ void MainWindow::OnCommand(int id)
         SaveView();
         break;
     case IDM_VIEW_EXPAND_ALL:
-        if (view_.searches) {
+        if (SearchesMeant()) {
             searches_.ExpandAll(true);
         } else {
             tree_.ExpandAll(true);
         }
         break;
     case IDM_VIEW_COLLAPSE_ALL:
-        if (view_.searches) {
+        if (SearchesMeant()) {
             searches_.ExpandAll(false);
         } else if (view_.filesystem) {
             explorer_.CollapseAll();
@@ -1939,7 +2102,7 @@ void MainWindow::OnLoaded(WPARAM run)
     const bool reload  = request.reload;
     const bool focus   = place.has_value(); // it was asked for
     if (!request.reload && result->error.empty()) {
-        ShowPage(false); // what was opened is there
+        ShowPage(Page::Projects); // what was opened is there
     }
     if (!result->error.empty()) {
         const std::wstring what = request.files.size() == 1 ? request.files.front().wstring() : L"the files";
@@ -1979,6 +2142,11 @@ void MainWindow::OnLoaded(WPARAM run)
             place = CurrentPlace();
         }
         loose_.clear();
+        KeepState();
+        if (!request.reload) {
+            documents_.Clear();
+            followedNode_.clear();
+        }
         file_.Clear(); // so that a reload reads the file again, although it is the same one
         designer_.Clear();
         edited_.Clear();
@@ -2013,7 +2181,7 @@ void MainWindow::OnLoaded(WPARAM run)
         if (std::error_code error; focus) {
             GoTo(*place);
         } else if (place && std::filesystem::exists(place->file, error)) { // without a word if it is gone
-            GoTo(*place, false);
+            GoTo(*place, false, false);
         }
         UpdateHistoryCommands();
     } else if (place) {
@@ -2273,6 +2441,8 @@ void MainWindow::CloseFile()
     RecordPlace();
     contentSearch_.Cancel();
     loose_.clear();
+    documents_.Clear();
+    followedNode_.clear();
     edited_.Clear();
     tree_.Clear();
     ShowFilterStatus();
@@ -2308,25 +2478,30 @@ void MainWindow::UpdateTitle()
                                       {IDM_EDIT_COPY_VALUE, any},
                                       {IDM_EDIT_COPY_JSON, any},
                                       // Of the filesystem, a whole drive takes too long.
-                                      {IDM_VIEW_EXPAND_ALL, view_.searches || (open && !view_.filesystem)},
-                                      {IDM_VIEW_COLLAPSE_ALL, any || view_.searches}}) {
+                                      {IDM_VIEW_EXPAND_ALL, view_.pages.Visible(Page::Searches) || (open && !view_.filesystem)},
+                                      {IDM_VIEW_COLLAPSE_ALL, any || view_.pages.Visible(Page::Searches)}}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
         SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
     }
+    ShowDocuments();
 }
 
-/// The properties of the selected node, or of the selected file in the explorer, and its content.
-void MainWindow::ShowSelection()
+/// The properties of the selected node, or of the selected file in the explorer, and the open files.
+///
+/// @param open  Whether the user has just selected it, so that its file is opened. Otherwise that happens only if
+///              another one is selected than the last time.
+void MainWindow::ShowSelection(bool open)
 {
     CommitText(); // before another file takes its place
     if (!stale_.empty()) {
         PostMessageW(hwnd_, kLeftMessage, 0, 0); // not while the tree changes its selection
     }
     if (view_.filesystem) {
-        ShowExplorerSelection();
+        ShowExplorerSelection(open);
     } else {
-        ShowProjectSelection();
+        ShowProjectSelection(open);
     }
+    const bool another = ShowDocument();
     if (!loose_.empty()) {
         SetStatus(loose_.wstring() + L" (not in the tree)");
     } else if (looseNamed_) {
@@ -2334,28 +2509,377 @@ void MainWindow::ShowSelection()
     }
     looseNamed_ = !loose_.empty();
     ShowDesigner();
+    if (const Document* shown = documents_.Active(); another && shown && shown->designed && Designing()) {
+        designer_.Reveal(*shown->designed);
+    }
+    if (!view_.filesystem) {
+        // The place of what the filter has found; not away from where the user types.
+        const std::optional<TextPosition> position = tree_.SelectedPosition();
+        if (position && (open || another) && SamePath(tree_.SelectedFile(), file_.Path()) &&
+            !IsChild(file_.Handle(), GetFocus())) {
+            RevealInFile(*position);
+        }
+    } else if (const std::optional<TextPosition> position = explorer_.SelectedPosition();
+               position && (open || another) && !IsChild(file_.Handle(), GetFocus())) {
+        if (const std::vector<ExplorerItem> selection = explorer_.Selection();
+            selection.size() == 1 && file_.HasText() && documents_.Active() &&
+            EqualNoCase(selection.front().Title(), documents_.Active()->title)) {
+            RevealInFile(*position);
+        }
+    }
+    ShowDocuments();
     ShowFileStatus();
     UpdateFindCommands();
     UpdateRunCommands();
 }
 
-void MainWindow::ShowProjectSelection()
+void MainWindow::ShowProjectSelection(bool open)
 {
     const std::optional<PropertyFile> owner = SelectedPropertyFile();
     properties_.Show(tree_.SelectedSections(), owner ? owner->path : std::filesystem::path());
-    if (!loose_.empty()) {
-        ShowFile(loose_, true);
-        return;
-    }
     const std::wstring& path = tree_.SelectedFile();
-    if (path.empty()) {
-        file_.Clear();
+    if (path.empty() || (!open && path == followedNode_)) {
         return;
     }
-    ShowFile(path, true);
-    const std::optional<TextPosition> position = tree_.SelectedPosition();
-    if (position && !IsChild(file_.Handle(), GetFocus())) { // not away from where the user types
-        RevealInFile(*position);
+    followedNode_ = path;
+    const Project* project = tree_.SelectedProject();
+    OpenDocument({.path = path, .project = project ? project->path : std::filesystem::path(), .title = path, .preview = true});
+}
+
+// --- The open files ---
+
+/// Without showing it yet, see ShowDocument().
+void MainWindow::OpenDocument(Document document)
+{
+    KeepState();
+    // A new file, for example. A project only shows its changes there.
+    if (edited_.Modified(document.path) && !AffectsTree(document.path)) {
+        document.preview = false;
+    }
+    documents_.Open(std::move(document));
+}
+
+/// Remembers where the user is in the file that is shown.
+void MainWindow::KeepState()
+{
+    Document* document = documents_.At(documents_.Find(file_.Path()));
+    if (!document || !file_.HasText()) {
+        return;
+    }
+    document->state = file_.GetState();
+    document->designed = Designing() ? designer_.SelectedPosition() : std::nullopt;
+}
+
+/// The active one in the middle, or nothing. Returns whether another one was shown before.
+bool MainWindow::ShowDocument()
+{
+    const Document* document = documents_.Active();
+    if (!document) {
+        file_.Clear();
+        return false;
+    }
+    const bool another = document->path.native() != file_.Path();
+    if (another) {
+        KeepState(); // if that did not happen yet
+    }
+    if (document->problem.empty()) {
+        ShowFile(document->path, document->editable);
+    } else if (another) {
+        file_.ShowProblem(document->path.native(), document->problem);
+        fileEditable_ = false;
+    }
+    if (another && document->state) {
+        file_.Restore(*document->state);
+    }
+    return another;
+}
+
+/// With what is typed at the moment.
+std::vector<std::filesystem::path> MainWindow::ChangedFiles() const
+{
+    std::vector<std::filesystem::path> files = edited_.Modified();
+    if (file_.Changed() && std::ranges::none_of(files, [this](const auto& file) { return SamePath(file, file_.Path()); })) {
+        files.emplace_back(file_.Path());
+    }
+    return files;
+}
+
+/// Without extension; empty if the file is in none of the projects.
+std::wstring MainWindow::ProjectName(const std::filesystem::path& file, const std::filesystem::path& preferred) const
+{
+    const std::wstring& path = file.native();
+    const auto same = [&path](const std::wstring& other) { return other.size() == path.size() && EqualNoCase(other, path); };
+    const Project* found = nullptr;
+    for (const Project& project : tree_.Content().projects) {
+        const bool contains = same(project.path.native()) || UsesOptionSet(project, file) ||
+                              std::ranges::any_of(project.files, [&same](const SourceFile& source) {
+                                  return same(source.path) || std::ranges::any_of(source.members, same, &SourceFile::path);
+                              });
+        if (contains && (!found || SamePath(project.path, preferred))) {
+            found = &project;
+        }
+    }
+    return found ? found->path.stem().wstring() : std::wstring();
+}
+
+/// The tabs and the list of the working files.
+void MainWindow::ShowDocuments()
+{
+    const std::vector<std::filesystem::path> changed = ChangedFiles();
+    const auto modified = [&changed](const std::filesystem::path& path) {
+        return std::ranges::any_of(changed, [&path](const auto& file) { return SamePath(file, path); });
+    };
+    const auto nameOf = [](const Document& document) {
+        return document.title.substr(document.title.find_last_of(L"\\/") + 1); // npos + 1 is 0
+    };
+    const std::vector<Document>& all = documents_.All();
+    std::vector<DocumentTabs::Tab> tabs;
+    std::vector<WorkingFilesView::Entry> entries;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const Document& document = all[i];
+        const bool star = document.editable && modified(document.path);
+        std::wstring name = nameOf(document);
+        if (std::ranges::count_if(all, [&](const Document& other) { return EqualNoCase(nameOf(other), name); }) > 1) {
+            name += L" (" + std::filesystem::path(document.title).parent_path().filename().wstring() + L")";
+        }
+        tabs.push_back({name + (star ? L"*" : L""), document.title, document.preview});
+        entries.push_back({document.path, document.title, ProjectName(document.path, document.project), star, true,
+                           i == documents_.ActiveIndex()});
+    }
+    for (const std::filesystem::path& file : changed) {
+        if (documents_.Find(file) == Documents::kNone) {
+            entries.push_back({file, file.wstring(), ProjectName(file, {}), true, false, false});
+        }
+    }
+    documentTabs_.Set(std::move(tabs), documents_.ActiveIndex());
+    working_.Set(std::move(entries));
+    const HMENU menu = GetMenu(hwnd_);
+    for (const auto& [id, enabled] : {std::pair{IDM_DOCUMENT_NEXT, all.size() > 1},
+                                      {IDM_DOCUMENT_PREVIOUS, all.size() > 1},
+                                      {IDM_DOCUMENT_CLOSE, !all.empty()},
+                                      {IDM_DOCUMENT_CLOSE_OTHERS, all.size() > 1},
+                                      {IDM_DOCUMENT_CLOSE_ALL, !all.empty()}}) {
+        EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    }
+    if (const bool shown = GetWindowLongPtrW(documentTabs_.Handle(), GWL_STYLE) & WS_VISIBLE; shown == all.empty()) {
+        ShowWindow(documentTabs_.Handle(), shown ? SW_HIDE : SW_SHOWNA);
+        Layout();
+    }
+}
+
+/// Selects the file of a document on the page that the commands are for, without opening anything because of that.
+bool MainWindow::SelectNode(const Document& document)
+{
+    selecting_ = true;
+    const bool selected = document.editable && (view_.filesystem ? explorer_.Select(document.path)
+                                                                 : tree_.Select(document.project, document.path));
+    selecting_ = false;
+    if (selected && view_.filesystem) {
+        followedItem_ = synchronized_ = document.path.native();
+    } else if (selected) {
+        followedNode_ = tree_.SelectedFile();
+    }
+    return selected;
+}
+
+/// @param use  See Documents::Activate().
+void MainWindow::ActivateDocument(size_t index, bool focus, bool use)
+{
+    const Document* document = documents_.At(index);
+    if (!document) {
+        return;
+    }
+    const std::filesystem::path path = document->path;
+    if (index != documents_.ActiveIndex()) {
+        FinishEditing();
+        RecordPlace(); // for the way back
+        KeepState();
+        index = documents_.Find(path);
+        documents_.Activate(index, use);
+        loose_ = SelectNode(Document(documents_.All()[index])) ? std::filesystem::path() : path;
+        if (!documents_.All()[index].editable) { // it cannot be selected again
+            loose_.clear();
+        }
+        ShowSelection();
+    } else if (use) {
+        documents_.Activate(index);
+    }
+    if (focus) {
+        FocusFile();
+    }
+}
+
+void MainWindow::FocusFile()
+{
+    if (Designing() || file_.HasText()) {
+        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    }
+}
+
+/// What is not saved yet is not lost by that, as it is only saved with everything else.
+void MainWindow::CloseDocument(size_t index)
+{
+    if (!documents_.At(index)) {
+        return;
+    }
+    const std::filesystem::path path = documents_.All()[index].path;
+    const HWND focus = GetFocus();
+    const bool focused = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
+                         IsChild(designer_.PanelHandle(), focus);
+    FinishEditing();
+    RecordPlace();
+    index = documents_.Find(path);
+    const bool active = index == documents_.ActiveIndex();
+    documents_.Close(index);
+    if (active) {
+        loose_.clear();
+        if (const Document* next = documents_.Active()) {
+            loose_ = SelectNode(Document(*next)) || !next->editable ? std::filesystem::path() : next->path;
+        }
+        ShowSelection();
+        if (focused) {
+            SetFocus(hwnd_); // if there is no other one
+            FocusFile();
+        }
+    }
+    ShowDocuments();
+    if (edited_.Modified(path)) {
+        SetStatus(path.filename().wstring() + L" has changes that are not saved yet. It stays among the working files until then.");
+    }
+}
+
+void MainWindow::CloseOtherDocuments(size_t index)
+{
+    ActivateDocument(index, false);
+    if (documents_.Active()) {
+        documents_.CloseOthers(documents_.ActiveIndex());
+        ShowDocuments();
+    }
+}
+
+void MainWindow::CloseAllDocuments()
+{
+    if (documents_.Active()) {
+        documents_.CloseOthers(documents_.ActiveIndex());
+        CloseDocument(0);
+    }
+}
+
+/// In the order of their use, as in Visual Studio: once goes to the one before, and further while Ctrl is held.
+void MainWindow::NextDocument(bool forward)
+{
+    if (cycle_.empty()) {
+        for (const size_t index : documents_.ByUse()) {
+            cycle_.push_back(documents_.All()[index].path);
+        }
+        cyclePlace_ = 0;
+    }
+    if (cycle_.size() > 1) {
+        cyclePlace_ = (cyclePlace_ + (forward ? 1 : cycle_.size() - 1)) % cycle_.size();
+        ActivateDocument(documents_.Find(cycle_[cyclePlace_]), true, false);
+    }
+    SetTimer(hwnd_, kCycleTimer, kCycleInterval, nullptr);
+}
+
+void MainWindow::EndCycle()
+{
+    KillTimer(hwnd_, kCycleTimer);
+    cycle_.clear();
+    if (documents_.Active()) {
+        documents_.Activate(documents_.ActiveIndex());
+    }
+}
+
+void MainWindow::OnTabKept(size_t index)
+{
+    if (Document* document = documents_.At(index)) {
+        document->preview = false;
+        ShowDocuments();
+    }
+}
+
+void MainWindow::OnTabMoved(size_t from, size_t to)
+{
+    if (documents_.At(from) && documents_.At(to)) {
+        documents_.Move(from, to);
+        ShowDocuments();
+    }
+}
+
+void MainWindow::OnTabMenu(size_t index, POINT point)
+{
+    if (documents_.At(index)) {
+        OnWorkingFileMenu(std::filesystem::path(documents_.All()[index].path), point);
+    }
+}
+
+void MainWindow::OnWorkingFile(const std::filesystem::path& path, bool focus)
+{
+    if (const size_t index = documents_.Find(path); index != Documents::kNone) {
+        ActivateDocument(index, focus);
+        return;
+    }
+    // It has only changes.
+    FinishEditing();
+    RecordPlace();
+    OpenDocument({.path = path, .title = path.wstring()});
+    loose_ = SelectNode(Document(*documents_.Active())) ? std::filesystem::path() : path;
+    ShowSelection();
+    if (focus) {
+        FocusFile();
+    }
+}
+
+void MainWindow::OnCloseWorkingFile(const std::filesystem::path& path)
+{
+    CloseDocument(documents_.Find(path));
+}
+
+/// The same menu as on a tab.
+void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT point)
+{
+    const Document* document = documents_.At(documents_.Find(path));
+    const bool onDisk = !document || (document->editable && document->problem.empty());
+    const std::wstring title = document ? document->title : path.wstring();
+    HMENU menu = CreatePopupMenu();
+    const auto add = [menu](UINT id, const wchar_t* text, bool enabled) {
+        AppendMenuW(menu, MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, text);
+    };
+    add(IDM_DOCUMENT_CLOSE, L"&Close\tCtrl+F4", document != nullptr);
+    add(IDM_DOCUMENT_CLOSE_OTHERS, L"Close &Others", document && documents_.All().size() > 1);
+    add(IDM_DOCUMENT_CLOSE_ALL, L"Close &All", !documents_.Empty());
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(IDM_DOCUMENT_KEEP, L"&Keep Open", document && document->preview);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(IDM_DOCUMENT_COPY_PATH, L"Copy Full &Path", true);
+    add(IDM_DOCUMENT_SHOW_FOLDER, L"Show in File &Explorer", onDisk);
+    const auto command = static_cast<int>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    const size_t index = documents_.Find(path); // it may be another one by now
+    switch (command) {
+    case IDM_DOCUMENT_CLOSE:
+        CloseDocument(index);
+        break;
+    case IDM_DOCUMENT_CLOSE_OTHERS:
+        CloseOtherDocuments(index);
+        break;
+    case IDM_DOCUMENT_CLOSE_ALL:
+        CloseAllDocuments();
+        break;
+    case IDM_DOCUMENT_KEEP:
+        OnTabKept(index);
+        break;
+    case IDM_DOCUMENT_COPY_PATH:
+        CopyToClipboard(hwnd_, title);
+        break;
+    case IDM_DOCUMENT_SHOW_FOLDER:
+        if (!ShowInFileExplorer(path)) {
+            SetStatus(L"Cannot find " + path.wstring());
+        }
+        break;
+    default:
+        break;
     }
 }
 
@@ -2470,6 +2994,9 @@ bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string
         ShowFile(file, fileEditable_);
         ShowDesigner();
     }
+    if (Document* document = documents_.At(documents_.Find(file))) {
+        document->preview = false;
+    }
     MarkModified();
     UpdateTitle();
     ShowFileStatus();
@@ -2531,10 +3058,11 @@ std::optional<Place> MainWindow::CurrentPlace() const
         return std::nullopt;
     }
     Place place;
-    place.file       = file_.Path();
-    place.filesystem = view_.filesystem;
-    if (const Project* project = view_.filesystem || !loose_.empty() ? nullptr : tree_.SelectedProject()) {
-        place.project = project->path;
+    const Document* document = documents_.Active();
+    place.file = file_.Path();
+    if (document) {
+        place.filesystem = document->filesystem;
+        place.project    = document->filesystem ? std::filesystem::path() : document->project;
     }
     if (open_.temporary) { // that cannot be opened again, but the project
         place.group = place.project;
@@ -2566,7 +3094,7 @@ void MainWindow::GoHistory(bool back)
     RecordPlace(); // for the way back to here
     while (const Place* next = history_.Next(back)) {
         const Place place = *next;
-        if (GoTo(place)) {
+        if (GoTo(place, true, false)) {
             KillTimer(hwnd_, kPlaceTimer);
             history_.Go(back, CurrentPlace().value_or(place));
             break;
@@ -2620,7 +3148,7 @@ void MainWindow::UpdateHistoryCommands()
     }
 }
 
-bool MainWindow::GoTo(const Place& place, bool focus)
+bool MainWindow::GoTo(const Place& place, bool focus, bool keep)
 {
     std::error_code error;
     if (!place.file.empty() && !edited_.Text(place.file) && !std::filesystem::is_regular_file(place.file, error)) {
@@ -2628,18 +3156,20 @@ bool MainWindow::GoTo(const Place& place, bool focus)
         return false;
     }
     FinishEditing();
-    ShowPage(place.filesystem);
+    ShowPage(place.filesystem ? Page::Filesystem : Page::Projects);
     loose_.clear();
-    const bool selected = place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
     if (place.file.empty()) {
-        return selected;
+        return place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
     }
-    if (!selected) { // it belongs to no project, or a filter hides it
+    Document document{.path = place.file, .project = place.project, .title = place.file.wstring(),
+                      .filesystem = place.filesystem, .preview = !keep};
+    if (!SelectNode(document)) { // it belongs to no project, or a filter hides it
         loose_ = place.file;
+    } else if (const Project* project = place.filesystem ? nullptr : tree_.SelectedProject()) {
+        document.project = project->path;
     }
-    if (place.filesystem || !selected || !SamePath(place.file, file_.Path())) { // the explorer does not tell
-        ShowSelection();
-    }
+    OpenDocument(std::move(document));
+    ShowSelection();
     if (place.designer && FormShown() && *place.designer != view_.designer) {
         SwitchDesigner(*place.designer);
         SaveView();
@@ -2706,100 +3236,275 @@ void MainWindow::OnFormStatus()
     }
 }
 
-void MainWindow::ShowExplorerSelection()
+void MainWindow::ShowExplorerSelection(bool open)
 {
     const std::vector<ExplorerItem> selection = explorer_.Selection();
     if (!loose_.empty()) {
         properties_.Show({});
-        ShowFile(loose_, true);
         return;
     }
     if (selection.size() != 1) {
         properties_.Show(selection.empty() ? std::vector<PropertySection>()
                                            : std::vector<PropertySection>{
                                                  {L"Selection", {{L"Items", std::to_wstring(selection.size())}}}});
-        file_.Clear();
         return;
     }
     const ExplorerItem& item = selection.front();
     properties_.Show(item.Properties());
     if (item.folder) {
-        file_.Clear();
         return;
     }
-    std::wstring problem;
-    if (const std::filesystem::path path = item.OnDisk(kMaxUnpackedSize, problem); path.empty()) {
-        file_.ShowProblem(item.Title(), problem);
-    } else {
-        ShowFile(path, item.entry.empty());
-        const std::optional<TextPosition> position = explorer_.SelectedPosition();
-        if (position && !IsChild(file_.Handle(), GetFocus())) {
-            RevealInFile(*position);
-        }
+    std::wstring key = item.Title();
+    if (const std::optional<TextPosition> position = explorer_.SelectedPosition()) {
+        key += std::format(L"|{}|{}", position->line, position->column);
+    }
+    if (!open && key == followedItem_) {
+        return;
+    }
+    followedItem_ = key;
+    Document document{.title = item.Title(), .filesystem = true, .editable = item.entry.empty(), .preview = true};
+    document.path = item.OnDisk(kMaxUnpackedSize, document.problem);
+    if (document.path.empty()) {
+        document.path = document.title;
+    }
+    OpenDocument(std::move(document));
+}
+
+// --- The pages beside the file ---
+
+HWND MainWindow::PageHandle(Page page) const
+{
+    switch (page) {
+    case Page::WorkingFiles:
+        return working_.Handle();
+    case Page::Filesystem:
+        return explorer_.Handle();
+    case Page::Searches:
+        return searches_.Handle();
+    default:
+        return tree_.Handle();
     }
 }
 
-// --- The pages on the left ---
-
-/// The explorer or the project tree. The first time it also selects the file shown in the project
-/// tree in the explorer, and again after that file has changed.
-///
-/// @param searches  Whether the saved searches lie on it. All else still goes by the page below, so the file and
-///                  the properties stay, and its search is the one to save.
-void MainWindow::ShowPage(bool filesystem, bool searches)
+/// Puts a page on top on its side. The project tree and the explorer are also what the commands are for then.
+void MainWindow::ShowPage(Page page)
 {
     const HWND focus = GetFocus();
-    const bool focused = focus && (focus == tree_.Handle() || IsChild(filter_.Handle(), focus) ||
-                                   IsChild(explorer_.Handle(), focus) || IsChild(searches_.Handle(), focus));
-    const bool changed = view_.filesystem != filesystem;
-    const bool moved   = changed || view_.searches != searches;
-    view_.filesystem = filesystem;
-    if (changed) {
-        loose_.clear();
+    bool focused = false; // in one that may be hidden now
+    for (const Page other : view_.pages.On(view_.pages.OnRight(page))) {
+        focused = focused || focus == PageHandle(other) || IsChild(PageHandle(other), focus) ||
+                  (other == Page::Projects && IsChild(filter_.Handle(), focus));
     }
-    view_.searches = searches;
-    const bool projects = !filesystem && !searches;
-    tabs_.SetActive(searches ? 2 : filesystem ? 1 : 0);
-    explorer_.Show(filesystem && !searches);
-    if (searches) {
+    const bool shown = view_.pages.Visible(page);
+    view_.pages.Show(page);
+    if (page == Page::Searches) {
         searches_.SetCurrent(CurrentSearch());
     }
-    if (moved || searches) { // also at the start
-        searches_.Show(searches);
+    UpdatePages();
+    focusPage_ = page;
+    if (page == Page::Projects || page == Page::Filesystem) {
+        FollowPage(page == Page::Filesystem);
     }
-    ShowWindow(filter_.Handle(), projects ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(tree_.Handle(), projects ? SW_SHOWNA : SW_HIDE);
-    CheckMenuRadioItem(GetMenu(hwnd_), IDM_VIEW_PROJECTS, IDM_VIEW_SEARCHES,
-                       searches     ? IDM_VIEW_SEARCHES
-                       : filesystem ? IDM_VIEW_FILESYSTEM
-                                    : IDM_VIEW_PROJECTS,
-                       MF_BYCOMMAND);
-    if (!moved) {
-        return;
-    }
-    if (focused) {
+    if (focused && !shown) {
         SetFocus(hwnd_); // which passes it on to the page
     }
-    if (!changed) {
-        UpdateTitle(); // for the commands
+}
+
+/// For a command of the menu: with the focus in the field or the tree of the page.
+void MainWindow::FocusPage(Page page)
+{
+    ShowPage(page);
+    SaveView();
+    if (page == Page::Filesystem) {
+        explorer_.FocusFilter();
+    } else if (page == Page::Projects) {
+        filter_.Focus();
+    } else if (page == Page::WorkingFiles) {
+        working_.FocusFilter();
+    } else {
+        SetFocus(PageHandle(page));
+    }
+}
+
+/// To the other side, where it is on top then.
+void MainWindow::MovePage(Page page, bool right)
+{
+    if (view_.pages.OnRight(page) == right || page == Page::Projects) {
         return;
     }
-    if (const std::wstring& file = tree_.SelectedFile(); filesystem && file != synchronized_) {
-        explorer_.Select(file);
-        synchronized_ = file;
+    const bool focused = IsChild(PageHandle(page), GetFocus());
+    view_.pages.Move(page, right);
+    UpdatePages();
+    if (focused) {
+        SetFocus(PageHandle(page));
+    }
+    SaveView();
+}
+
+void MainWindow::ShowRight(bool show)
+{
+    if (show && view_.pages.On(true).empty()) { // otherwise there would be nothing to see
+        view_.pages.Move(Page::WorkingFiles, true);
+    }
+    const Page page = view_.pages.Active(true);
+    const bool focused = IsChild(PageHandle(page), GetFocus());
+    view_.pages.ShowRight(show);
+    UpdatePages();
+    if (focused && !show) {
+        SetFocus(hwnd_);
+    }
+}
+
+/// Shows and hides the pages and their tabs, and says so in the menu.
+void MainWindow::UpdatePages()
+{
+    constexpr const wchar_t* kNames[kPages]{L"Projects", L"Working Files", L"Filesystem", L"Saved Searches"};
+    for (const bool right : {false, true}) {
+        const std::vector<Page> pages = view_.pages.On(right);
+        std::vector<std::wstring> captions;
+        std::ranges::transform(pages, std::back_inserter(captions), [&](Page page) { return kNames[static_cast<size_t>(page)]; });
+        TabStrip& tabs = right ? rightTabs_ : tabs_;
+        tabs.SetCaptions(std::move(captions));
+        tabs.SetActive(static_cast<int>(std::ranges::find(pages, view_.pages.Active(right)) - pages.begin()));
+    }
+    ShowWindow(rightTabs_.Handle(), view_.pages.RightVisible() ? SW_SHOWNA : SW_HIDE);
+
+    for (size_t i = 0; i < kPages; ++i) {
+        const Page page    = static_cast<Page>(i);
+        const bool visible = view_.pages.Visible(page);
+        if (page == Page::Projects) {
+            ShowWindow(filter_.Handle(), visible ? SW_SHOWNA : SW_HIDE);
+            ShowWindow(tree_.Handle(), visible ? SW_SHOWNA : SW_HIDE);
+        } else if (visible != shownPages_[i] || page == Page::WorkingFiles) {
+            if (page == Page::WorkingFiles) {
+                working_.Show(visible);
+            } else if (page == Page::Filesystem) {
+                explorer_.Show(visible);
+            } else {
+                searches_.Show(visible);
+            }
+        }
+        shownPages_[i] = visible;
+    }
+    const HMENU menu = GetMenu(hwnd_);
+    for (const auto& [id, on] : {std::pair{IDM_VIEW_PROJECTS, view_.pages.Visible(Page::Projects)},
+                                 {IDM_VIEW_WORKING_FILES, view_.pages.Visible(Page::WorkingFiles)},
+                                 {IDM_VIEW_FILESYSTEM, view_.pages.Visible(Page::Filesystem)},
+                                 {IDM_VIEW_SEARCHES, view_.pages.Visible(Page::Searches)},
+                                 {IDM_VIEW_RIGHT, view_.pages.RightVisible()},
+                                 {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
+                                 {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
+                                 {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)}}) {
+        CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+    }
+    Layout();
+    // The commands are for what can be seen, if possible.
+    if (!SourceVisible() && view_.pages.Visible(view_.filesystem ? Page::Projects : Page::Filesystem)) {
+        FollowPage(!view_.filesystem);
+    } else {
+        UpdateTitle();
+    }
+}
+
+/// Lets the commands and the properties be for the explorer or for the project tree. The open file stays. The explorer
+/// also selects that file, unless it has done so already.
+void MainWindow::FollowPage(bool filesystem)
+{
+    if (view_.filesystem == filesystem) {
+        return;
+    }
+    view_.filesystem = filesystem;
+    loose_.clear();
+    if (filesystem) {
+        if (const Document* document = documents_.Active();
+            document && document->editable && document->path.native() != synchronized_ && explorer_.Select(document->path)) {
+            synchronized_ = document->path.native();
+        }
+        // What is selected there was opened then, or closed since.
+        if (const std::vector<ExplorerItem> selection = explorer_.Selection(); selection.size() == 1) {
+            followedItem_ = selection.front().Title();
+            if (const std::optional<TextPosition> position = explorer_.SelectedPosition()) {
+                followedItem_ += std::format(L"|{}|{}", position->line, position->column);
+            }
+        }
+    } else {
+        followedNode_ = tree_.SelectedFile();
+    }
+    if (view_.pages.Visible(Page::Searches)) {
+        searches_.SetCurrent(CurrentSearch());
     }
     UpdateState();
 }
 
-void MainWindow::OnExplorerSelection(bool focus)
+/// Whether the commands to expand and to collapse are for the saved searches.
+bool MainWindow::SearchesMeant() const
 {
-    if (!view_.filesystem) {
+    return view_.pages.Visible(Page::Searches) && (!SourceVisible() || IsChild(searches_.Handle(), GetFocus()));
+}
+
+/// What the tabs below the pages tell.
+void MainWindow::OnPageTabs(bool right, int code)
+{
+    const TabStrip& tabs = right ? rightTabs_ : tabs_;
+    const std::vector<Page> pages = view_.pages.On(right);
+    const auto index = static_cast<size_t>(code == TabStrip::kChanged ? tabs.Active() : tabs.Pressed());
+    if (index >= pages.size()) {
         return;
     }
+    const Page page = pages[index];
+    const DWORD position = GetMessagePos();
+    POINT point{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+    if (code == TabStrip::kChanged) {
+        FinishEditing();
+        ShowPage(page);
+        SaveView();
+    } else if (code == TabStrip::kDropped) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        ScreenToClient(hwnd_, &point);
+        if (PtInRect(&client, point)) {
+            MovePage(page, point.x > client.right / 2);
+        }
+    } else if (code == TabStrip::kMenu) {
+        enum : UINT { kMove = 1, kHide };
+        HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING | (page == Page::Projects ? MF_GRAYED : MF_ENABLED), kMove,
+                    right ? L"Move to the &Left" : L"Move to the &Right");
+        if (right) {
+            AppendMenuW(menu, MF_STRING, kHide, L"&Hide the Right Side");
+        }
+        const auto command = static_cast<UINT>(
+            TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+        DestroyMenu(menu);
+        if (command == kMove) {
+            MovePage(page, !right);
+        } else if (command == kHide) {
+            ShowRight(false);
+            SaveView();
+        }
+    }
+    settingsPage_.Refresh();
+}
+
+/// Their fields and trees tell when they get the focus, in the middle of that change.
+void MainWindow::OnFilterFocus()
+{
+    PostMessageW(hwnd_, kFocusMessage, 0, 0);
+}
+
+void MainWindow::OnExplorerSelection(bool focus)
+{
+    if (!view_.pages.Visible(Page::Filesystem) && !view_.filesystem) {
+        return;
+    }
+    FollowPage(true);
     loose_.clear();
-    ShowSelection();
-    if (focus && (Designing() || file_.HasText())) {
-        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    ShowSelection(true);
+    if (focus) {
+        if (const std::vector<ExplorerItem> selection = explorer_.Selection(); selection.size() == 1 && !selection.front().folder) {
+            OnTabKept(documents_.ActiveIndex());
+        }
+        FocusFile();
     }
 }
 
@@ -2847,7 +3552,7 @@ void MainWindow::KeepSearch()
 
 void MainWindow::OnRunSearch(const SearchParameters& search)
 {
-    ShowPage(search.filesystem);
+    ShowPage(search.filesystem ? Page::Filesystem : Page::Projects);
     SaveView();
     if (search.filesystem) {
         explorer_.SetSearch(search);
@@ -2861,7 +3566,7 @@ void MainWindow::OnRunSearch(const SearchParameters& search)
 void MainWindow::OnSaveSearch()
 {
     if (CurrentSearch()) {
-        ShowPage(view_.filesystem, true);
+        ShowPage(Page::Searches);
         SaveView();
         searches_.SaveCurrent();
     }
@@ -3146,6 +3851,10 @@ void MainWindow::OnFileCommand(int code)
         CommitText();
         break;
     case FileView::kEdited:
+        if (Document* document = documents_.At(documents_.Find(file_.Path())); document && document->preview) {
+            document->preview = false;
+            marked_.clear(); // so that the tab shows it
+        }
         if (marked_ != file_.Path()) {
             marked_ = file_.Path();
             PostMessageW(hwnd_, kTextMessage, 0, 0); // Scintilla is in the middle of the change
@@ -3465,10 +4174,7 @@ bool MainWindow::ConfirmDiscard()
 /// Shows which files differ from those on the disk.
 void MainWindow::MarkModified()
 {
-    std::vector<std::filesystem::path> files = edited_.Modified();
-    if (file_.Changed()) {
-        files.emplace_back(file_.Path());
-    }
+    const std::vector<std::filesystem::path> files = ChangedFiles();
     if (std::ranges::none_of(files, [this](const auto& file) { return file.native() == marked_; })) {
         marked_.clear();
     }
