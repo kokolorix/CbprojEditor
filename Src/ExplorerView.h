@@ -173,7 +173,8 @@ private:
     void StartScan();
     void CancelScan();
     void ShowHits();
-    void AddHit(const ExplorerScan::Hit& hit);
+    HTREEITEM AddHit(const ExplorerScan::Hit& hit);
+    void AddMatch(HTREEITEM file, const ExplorerScan::Match& match);
     void UpdateStatus();
     void SetStatus(const std::wstring& text, bool problem);
 
@@ -219,6 +220,8 @@ private:
     bool stopped_ = false;  ///< The user has stopped the scan.
     std::shared_ptr<Scan> scan_;         ///< The one that is running, or whose hits are not all shown yet.
     std::deque<ExplorerScan::Hit> hits_; ///< Taken from it, but not shown yet.
+    HTREEITEM hitItem_ = nullptr;        ///< Of the first of these, once it is in the tree.
+    size_t hitMatches_ = 0;              ///< The matches of that one that are in the tree.
     std::map<std::wstring, HTREEITEM> scanItems_; ///< Those made for the hits so far, by root and path.
     ExplorerScan::Summary summary_;
     size_t shownFiles_ = 0;

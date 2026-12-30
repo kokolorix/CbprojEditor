@@ -36,8 +36,8 @@ constexpr UINT kScanDelay        = 250; // ms after the last key
 constexpr UINT_PTR kSelectTimer  = 2;
 constexpr UINT kSelectDelay      = 200; // ms, so that the arrow keys can run through the tree
 constexpr UINT_PTR kShowTimer    = 3;
-constexpr UINT kShowInterval     = 30; // ms
-constexpr auto kShowTime         = std::chrono::milliseconds(12); // for the hits of one interval
+constexpr UINT kShowInterval     = USER_TIMER_MINIMUM; // from the end of one turn to the next
+constexpr auto kShowTime         = std::chrono::milliseconds(12); // for the hits of one turn
 constexpr size_t kMaxChildren    = 5000; // of a folder; the filter finds the rest
 constexpr uint64_t kMaxCopySize  = 512ull * 1024 * 1024;
 
@@ -1018,6 +1018,7 @@ void ExplorerView::CancelScan()
         scan_.reset();
     }
     hits_.clear();
+    hitItem_ = nullptr;
 }
 
 void ExplorerView::StartScan()
@@ -1054,6 +1055,9 @@ void ExplorerView::StartScan()
 
 /// Adds what the scan has found to the tree, for a few milliseconds each time. Windows hands out a timer only when
 /// there is no key or click waiting. Messages from the thread would come before these and keep them waiting.
+///
+/// The tree goes on drawing meanwhile: after each WM_SETREDRAW it would measure the texts of all items, which takes
+/// seconds with thousands of them.
 void ExplorerView::ShowHits()
 {
     if (!scan_) {
@@ -1071,23 +1075,31 @@ void ExplorerView::ShowHits()
     }
     if (!hits_.empty()) {
         const auto end = std::chrono::steady_clock::now() + kShowTime;
-        SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
         do {
-            AddHit(hits_.front());
-            hits_.pop_front();
+            const ExplorerScan::Hit& hit = hits_.front();
+            if (!hitItem_) {
+                hitItem_    = AddHit(hit);
+                hitMatches_ = 0;
+            } else { // one by one, as a file can have many
+                AddMatch(hitItem_, hit.matches[hitMatches_++]);
+            }
+            if (hitMatches_ == hit.matches.size()) {
+                hits_.pop_front();
+                hitItem_ = nullptr;
+            }
         } while (!hits_.empty() && std::chrono::steady_clock::now() < end);
-        SendMessageW(tree_, WM_SETREDRAW, TRUE, 0);
-        InvalidateRect(tree_, nullptr, TRUE);
     }
     if (all && hits_.empty()) {
         KillTimer(hwnd_, kShowTimer);
         scan_.reset();
+    } else { // counts from now, so that the other timers get their turn
+        SetTimer(hwnd_, kShowTimer, kShowInterval, nullptr);
     }
     UpdateStatus();
 }
 
-/// Adds the item with the folders that lead to it, unless they are there already.
-void ExplorerView::AddHit(const ExplorerScan::Hit& hit)
+/// Adds the item with the folders that lead to it, unless they are there already, but without its matches.
+HTREEITEM ExplorerView::AddHit(const ExplorerScan::Hit& hit)
 {
     const fs::path& root = roots_[hit.root];
     std::wstring key = std::to_wstring(hit.root) + L"|";
@@ -1148,12 +1160,14 @@ void ExplorerView::AddHit(const ExplorerScan::Hit& hit)
     }
 
     ++(hit.folder ? shownFolders_ : shownFiles_);
-    for (const ExplorerScan::Match& match : hit.matches) {
-        const HTREEITEM item =
-            Insert(parent, Kind::Match, std::to_wstring(match.line + 1) + L": " + match.preview, {}, {});
-        NodeOf(item)->match = match;
-        ++shownMatches_;
-    }
+    return parent;
+}
+
+void ExplorerView::AddMatch(HTREEITEM file, const ExplorerScan::Match& match)
+{
+    const HTREEITEM item = Insert(file, Kind::Match, std::to_wstring(match.line + 1) + L": " + match.preview, {}, {});
+    NodeOf(item)->match = match;
+    ++shownMatches_;
 }
 
 void ExplorerView::SetStatus(const std::wstring& text, bool problem)
