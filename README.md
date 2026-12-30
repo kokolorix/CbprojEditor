@@ -83,8 +83,8 @@ never in the group twice. The properties
 of a group show the number of its projects and the time it took to read them.
 
 The middle shows the file of the selected node, be it a project, a group, an
-option set, a source file, a form or a header; it is empty for a node without a
-file, such as a configuration or a temporary group. The text can be edited, see
+option set, a source file, a form or a header; a node without a file, such as
+a configuration or a temporary group, leaves the present one there. The text can be edited, see
 *Editing*; it has syntax colors, line numbers and folding. A form has a designer as well,
 see *Form designer*. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
 Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
