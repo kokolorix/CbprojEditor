@@ -1033,6 +1033,7 @@ void ExplorerView::StartScan()
     shownFiles_   = 0;
     shownFolders_ = 0;
     shownMatches_ = 0;
+    measured_     = false;
     UpdateStatus();
 
     // Detached, since a network drive that does not answer must not block the window.
@@ -1056,7 +1057,7 @@ void ExplorerView::StartScan()
 /// Adds what the scan has found to the tree, for a few milliseconds each time. Windows hands out a timer only when
 /// there is no key or click waiting. Messages from the thread would come before these and keep them waiting.
 ///
-/// The tree goes on drawing meanwhile: after each WM_SETREDRAW it would measure the texts of all items, which takes
+/// The tree goes on drawing meanwhile: after every WM_SETREDRAW it would measure the texts of all items, which takes
 /// seconds with thousands of them.
 void ExplorerView::ShowHits()
 {
@@ -1088,6 +1089,13 @@ void ExplorerView::ShowHits()
                 hitItem_ = nullptr;
             }
         } while (!hits_.empty() && std::chrono::steady_clock::now() < end);
+        // Without this the scroll bar would end one line too early. It is cheap while there are only a few items.
+        if (!measured_ && TreeView_GetCount(tree_) > TreeView_GetVisibleCount(tree_)) {
+            measured_ = true;
+            SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
+            SendMessageW(tree_, WM_SETREDRAW, TRUE, 0);
+            InvalidateRect(tree_, nullptr, TRUE);
+        }
     }
     if (all && hits_.empty()) {
         KillTimer(hwnd_, kShowTimer);
