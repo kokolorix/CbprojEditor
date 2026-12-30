@@ -255,6 +255,9 @@
     <ClCompile Include="Src\ComponentIcon.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\CommentCode.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\CppText.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -614,6 +617,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ComponentIcon.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\CommentCode.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CppText.h">

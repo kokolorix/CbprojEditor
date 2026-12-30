@@ -233,6 +233,12 @@ change. Without a change the file is not written at all.
   order mark is written as ANSI, as C++Builder does it. Tab belongs to the text,
   Ctrl+Tab leaves it. Files in archives cannot be edited, nor can any text while
   only the lines with matches are shown.
+- **Comments:** Ctrl+§, the key left of the 1, comments out the selected lines, or the line of the caret, with
+  `//` or what the language has instead. If all of them are commented out already, it takes the marks
+  away. Ctrl+K, C puts exactly the selection into a block comment, `/* */` in C++, and Ctrl+K, U removes the
+  block comments that the selection or the caret touches; strings are left alone. As block comments do not
+  nest, a selection that has the end of one in it is refused, and the status bar tells why. Edit → Comments
+  has the same commands.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
 - **New projects:** File → New Project, also in the context menu of the group, creates a VCL, console or WinAPI

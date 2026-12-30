@@ -10,6 +10,7 @@
 #include <format>
 #include <string>
 
+#include "CommentCode.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -208,8 +209,19 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     case WM_CONTEXTMENU:
         self.ShowEditMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         return 0;
+    case WM_KILLFOCUS:
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+        self.SetChord(false);
+        break;
     // Scintilla would copy the hidden lines as well.
     case WM_KEYDOWN:
+        if (self.OnCommentKey(wParam, lParam)) {
+            // The character of the key is in the queue already and does not belong to the text.
+            MSG character{};
+            PeekMessageW(&character, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
+            return 0;
+        }
         if (wParam == VK_ESCAPE && !self.sci_(SCI_GETREADONLY)) { // as IsDialogMessageW does it otherwise
             PostMessageW(GetParent(self.hwnd_), WM_COMMAND, IDCANCEL, 0);
         }
@@ -489,6 +501,121 @@ void FileView::OnNewLine()
                                      sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line - 1)));
     const std::string indent = above.substr(0, std::min(above.find_first_not_of(" \t"), above.size()));
     sci_(SCI_REPLACESEL, 0, indent.c_str());
+}
+
+/// Ctrl+§, and Ctrl+K with C or U after it, with or without Ctrl. Returns whether the key is one of them.
+bool FileView::OnCommentKey(WPARAM key, LPARAM data)
+{
+    if (key == VK_CONTROL || key == VK_SHIFT || key == VK_MENU) {
+        return false;
+    }
+    const bool control = GetKeyState(VK_CONTROL) < 0;
+    const bool others  = GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0; // AltGr is Ctrl+Alt
+    if (chord_) {
+        SetChord(false);
+        if (!others && (key == 'C' || key == 'U')) {
+            Comment(key == 'C' ? CommentCommand::AddBlock : CommentCommand::RemoveBlock);
+        } else if (key != VK_ESCAPE) {
+            MessageBeep(MB_OK);
+        }
+        return true;
+    }
+    if (!control || others) {
+        return false;
+    }
+    if (key == 'K') {
+        SetChord(true);
+        return true;
+    }
+    // The key left of the 1 has the § on a Swiss keyboard; on others it is the same key.
+    constexpr UINT kLeftOfOne = 0x29;
+    if ((HIWORD(data) & (KF_EXTENDED | 0xFF)) == kLeftOfOne ||
+        MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_CHAR) == L'\u00A7') {
+        Comment(CommentCommand::ToggleLines);
+        return true;
+    }
+    return false;
+}
+
+void FileView::SetChord(bool begun)
+{
+    if (chord_ != begun) {
+        chord_ = begun;
+        Tell(begun ? L"Ctrl+K: C makes a block comment, U removes it" : L"");
+    }
+}
+
+void FileView::Tell(const std::wstring& note)
+{
+    note_ = note;
+    Notify(kMessage);
+}
+
+bool FileView::CanComment(CommentCommand command) const
+{
+    return HasText() && !sci_(SCI_GETREADONLY) &&
+           (command == CommentCommand::ToggleLines ? comments::HasLine(language_) : comments::HasBlock(language_));
+}
+
+void FileView::Comment(CommentCommand command)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (sci_(SCI_GETREADONLY)) {
+        Notify(kReadOnly);
+        return;
+    }
+    const auto count = static_cast<size_t>(sci_(SCI_GETSELECTIONS));
+    std::vector<comments::Range> ranges;
+    for (size_t i = 0; i < count; ++i) {
+        ranges.push_back({static_cast<size_t>(sci_(SCI_GETSELECTIONNSTART, i)),
+                          static_cast<size_t>(sci_(SCI_GETSELECTIONNEND, i))});
+    }
+    const std::string text = Text();
+    const auto [edits, problem] = command == CommentCommand::ToggleLines ? comments::ToggleLines(language_, text, ranges)
+                                  : command == CommentCommand::AddBlock  ? comments::AddBlock(language_, text, ranges)
+                                                                         : comments::RemoveBlock(language_, text, ranges);
+    if (edits.empty()) {
+        Tell(problem);
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    // One change for all of them, as each one is reported.
+    const size_t begin = edits.front().at;
+    const size_t end   = edits.back().at + edits.back().removed;
+    std::string changed;
+    size_t at = begin;
+    for (const comments::Edit& edit : edits) {
+        changed.append(text, at, edit.at - at);
+        changed += edit.inserted;
+        at = edit.at + edit.removed;
+    }
+    std::vector<std::pair<sptr_t, sptr_t>> selections; // caret and anchor
+    for (size_t i = 0; i < count; ++i) {
+        const sptr_t caret  = sci_(SCI_GETSELECTIONNCARET, i);
+        const sptr_t anchor = sci_(SCI_GETSELECTIONNANCHOR, i);
+        const auto moved = [&edits](sptr_t position, bool after) {
+            return static_cast<sptr_t>(comments::Moved(static_cast<size_t>(position), edits, after));
+        };
+        selections.emplace_back(moved(caret, caret >= anchor), moved(anchor, anchor >= caret));
+    }
+    const auto main = static_cast<uptr_t>(sci_(SCI_GETMAINSELECTION));
+    sci_(SCI_BEGINUNDOACTION);
+    sci_(SCI_SETTARGETRANGE, begin, static_cast<sptr_t>(end));
+    sci_(SCI_REPLACETARGET, changed.size(), changed.data());
+    sci_(SCI_ENDUNDOACTION);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& [caret, anchor] = selections[i];
+        sci_(i == 0 ? SCI_SETSELECTION : SCI_ADDSELECTION, static_cast<uptr_t>(caret), anchor);
+    }
+    sci_(SCI_SETMAINSELECTION, main);
+    sci_(SCI_CHOOSECARETX);
+    sci_(SCI_SCROLLCARET);
+    if (!note_.empty()) {
+        Tell({});
+    }
 }
 
 void FileView::ShowEditMenu(POINT point)

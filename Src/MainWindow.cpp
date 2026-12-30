@@ -1451,6 +1451,15 @@ void MainWindow::OnCommand(int id)
     case IDM_EDIT_REDO:
         UndoRedo(id == IDM_EDIT_UNDO);
         break;
+    case IDM_EDIT_COMMENT_LINES:
+        file_.Comment(FileView::CommentCommand::ToggleLines);
+        break;
+    case IDM_EDIT_COMMENT_BLOCK:
+        file_.Comment(FileView::CommentCommand::AddBlock);
+        break;
+    case IDM_EDIT_UNCOMMENT_BLOCK:
+        file_.Comment(FileView::CommentCommand::RemoveBlock);
+        break;
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
         break;
@@ -3157,6 +3166,9 @@ void MainWindow::OnFileCommand(int code)
     case FileView::kReadOnly:
         SetStatus(file_.ReadOnlyReason());
         break;
+    case FileView::kMessage:
+        SetStatus(file_.Message().empty() ? summary_ : file_.Message());
+        break;
     case FileView::kLeft:
         PostMessageW(hwnd_, kLeftMessage, 0, 0);
         break;
@@ -3530,8 +3542,12 @@ void MainWindow::UpdateEditCommands()
     const bool inFile = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
                         IsChild(designer_.PanelHandle(), focus);
     const std::filesystem::path scope = inFile ? file_.Path() : std::wstring();
+    const auto canComment = [this](FileView::CommentCommand command) { return !Designing() && file_.CanComment(command); };
     for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
+                                      {IDM_EDIT_COMMENT_LINES, canComment(FileView::CommentCommand::ToggleLines)},
+                                      {IDM_EDIT_COMMENT_BLOCK, canComment(FileView::CommentCommand::AddBlock)},
+                                      {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
