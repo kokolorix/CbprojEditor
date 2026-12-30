@@ -161,6 +161,8 @@ COLORREF ColorOf(const Component& component)
     return component.parent ? ColorOf(*component.parent) : GetSysColor(COLOR_BTNFACE);
 }
 
+Painter::Painter() = default;
+
 Painter::~Painter()
 {
     Reset();

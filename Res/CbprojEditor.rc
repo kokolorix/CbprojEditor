@@ -153,7 +153,9 @@ BEGIN
         MENUITEM "Wor&king Files\tCtrl+Shift+W", IDM_VIEW_WORKING_FILES
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
         MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
-        MENUITEM "Right Side",                IDM_VIEW_RIGHT
+        MENUITEM "Left Side\tCtrl+B",         IDM_VIEW_LEFT
+        MENUITEM "Bottom\tCtrl+J",            IDM_VIEW_BOTTOM
+        MENUITEM "Right Side\tCtrl+Alt+B",    IDM_VIEW_RIGHT
         POPUP "P&ages on the Right"
         BEGIN
             MENUITEM "&Working Files",  IDM_RIGHT_WORKING_FILES
@@ -251,6 +253,9 @@ BEGIN
     "E",   IDM_VIEW_FILESYSTEM, VIRTKEY, CONTROL, SHIFT
     "S",   IDM_VIEW_SEARCHES,  VIRTKEY, CONTROL, SHIFT
     "W",   IDM_VIEW_WORKING_FILES, VIRTKEY, CONTROL, SHIFT
+    "B",   IDM_VIEW_LEFT,      VIRTKEY, CONTROL
+    "J",   IDM_VIEW_BOTTOM,    VIRTKEY, CONTROL
+    "B",   IDM_VIEW_RIGHT,     VIRTKEY, CONTROL, ALT
     "W",   IDM_DOCUMENT_CLOSE, VIRTKEY, CONTROL
     VK_F4, IDM_DOCUMENT_CLOSE, VIRTKEY, CONTROL
     VK_TAB, IDM_DOCUMENT_NEXT, VIRTKEY, CONTROL

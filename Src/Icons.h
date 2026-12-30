@@ -68,6 +68,9 @@ enum class Icon {
     SymbolMacro,
     References,
     Reference, ///< A place that uses a symbol.
+    PanelLeft, ///< This and the next two show and hide what is around the file.
+    PanelBottom,
+    PanelRight,
     Check, ///< For a menu, see CreateIconBitmap().
     Count
 };

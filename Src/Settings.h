@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <filesystem>
 #include <vector>
 
@@ -62,9 +63,13 @@ struct ReferenceOptions {
 ///     Filesystem=0
 ///     LeftPage=Projects
 ///     RightPage=Properties
+///     LeftSide=1
 ///     RightSide=1
 ///     PagesOnRight=WorkingFiles,Properties
 ///     PagesOnLeft=Projects,Filesystem,Searches
+///     Floating=Filesystem,Output
+///     FloatingOpen=Filesystem
+///     FloatFilesystem=200,150,500,700
 ///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
@@ -87,6 +92,8 @@ struct ReferenceOptions {
 ///     SearchRegex=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
+///     [FloatingFiles]
+///     File1=1,200,150,900,700,C:\Projects\Unit1.cpp
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
@@ -96,11 +103,15 @@ struct ReferenceOptions {
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// HiddenButtons are those that the user has removed from the toolbar, see MainWindowToolbar.cpp for the names.
 /// LockControls is 1 if the designer neither moves nor resizes them. LeftPage and RightPage are those on top,
-/// RightSide is 1 if the right side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
+/// LeftSide and RightSide are 1 if the side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
 /// a page that was moved there from one that the version before did not have: until then the properties had a pane of
 /// their own, with Properties and PropertiesWidth. Filesystem is 1 if the commands are for that
 /// page and not for the projects. Before there was a right side, Filesystem and Searches told the page on the left. The
-/// saved searches are in CbprojEditor.searches, see SavedSearches.
+/// saved searches are in CbprojEditor.searches, see SavedSearches. Floating has the panels with a window of their own,
+/// FloatingOpen those pages of them whose window is open. FloatFilesystem and the like are the place and the size of these
+/// windows in pixels, which also stay when the panel is docked again.
+/// FloatingFiles has the same for the files that had a window of their own, the latest first, with a 1 before it if the
+/// file gets that window again when it is opened, and not if it was docked in the meantime.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
@@ -136,6 +147,9 @@ struct View {
     bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
     SidePages pages;
+    bool outputFloats = false;     ///< It is in a window of its own, with the build monitor.
+    bool referencesFloat = false;  ///< Likewise the list of references.
+    std::array<RECT, kPanels> floatBounds{}; ///< Of these windows, on the screen; empty if there was none yet.
     bool filesystem = false;     ///< What is selected on that page counts; otherwise in the project tree.
     bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
@@ -166,6 +180,10 @@ std::filesystem::path File();
 /// Moves a window onto a monitor that is there.
 Window LoadWindow();
 void SaveWindow(HWND hwnd);
+/// Of a window when it is neither maximized nor minimized, on the screen.
+RECT NormalBounds(HWND hwnd);
+/// Moves the bounds of a window onto a monitor that is there, and makes them small enough for it.
+RECT OntoMonitor(const RECT& bounds);
 
 View LoadView();
 void SaveView(const View& view);
@@ -179,6 +197,19 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+constexpr size_t kMaxFloatingFiles = 100;
+
+/// A file that has or had a window of its own.
+struct FloatingFile {
+    std::filesystem::path path;
+    RECT bounds{};         ///< Of the window, on the screen in pixels.
+    bool floating = false; ///< It gets that window again when it is opened.
+};
+/// The latest first.
+std::vector<FloatingFile> LoadFloatingFiles();
+/// Puts the file at the top, or in its place if it is there already.
+void SaveFloatingFile(const FloatingFile& file);
 
 /// The file of the saved searches, see SavedSearches.
 std::filesystem::path SearchesFile();

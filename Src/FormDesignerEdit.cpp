@@ -126,7 +126,7 @@ std::wstring EventOwner(const form::Model& model, const form::Selection& selecti
 
 bool FormDesigner::Ask(const std::wstring& question) const
 {
-    return MessageBoxW(GetAncestor(panel_, GA_ROOT), question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+    return MessageBoxW(Window(), question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
 
 /// Runs a command of the user. Why it is not possible gets shown.
@@ -142,7 +142,7 @@ void FormDesigner::Try(const std::function<void()>& command)
         }
         command();
     } catch (const xml::Error& error) {
-        MessageBoxW(GetAncestor(panel_, GA_ROOT), error.Message().c_str(), kTitle, MB_OK | MB_ICONWARNING);
+        MessageBoxW(Window(), error.Message().c_str(), kTitle, MB_OK | MB_ICONWARNING);
     }
 }
 
@@ -448,7 +448,7 @@ void FormDesigner::OnViewCommand(FormView::Command command)
 {
     using enum FormView::Command;
     if (command == ToggleIcons) {
-        SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, IDM_FORM_HIDE, 0);
+        SendMessageW(Window(), WM_COMMAND, IDM_FORM_HIDE, 0);
         return;
     }
     if (model_ && !selection_.items.empty()) { // and not what the item belongs to
@@ -583,7 +583,7 @@ void FormDesigner::AskOrder(Command command)
     });
     const std::string before = bytes_;
     const std::optional<std::vector<size_t>> places =
-        ::AskOrder(GetAncestor(panel_, GA_ROOT), tabs ? L"Edit Tab Order" : L"Creation Order",
+        ::AskOrder(Window(), tabs ? L"Edit Tab Order" : L"Creation Order",
                    tabs ? L"&Controls listed in tab order:" : L"&Creation order of non-visual components:", lines);
     if (!places || std::ranges::is_sorted(*places)) {
         return;
@@ -610,7 +610,7 @@ void FormDesigner::Run(Command command)
     if (!CanRun(command)) {
         return;
     }
-    const HWND window = GetAncestor(panel_, GA_ROOT);
+    const HWND window = Window();
     Try([&] {
         switch (command) {
         case Command::AlignToGrid:
@@ -721,7 +721,7 @@ void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
         const std::wstring question = L"\"" + inherited->name + L"\" is a method of the ancestor " + inherited->className +
                                       L".\n\nCreate an own one in " + model_->root->className +
                                       L", which calls it? With No the one of the ancestor is shown.";
-        const int answer = MessageBoxW(GetAncestor(panel_, GA_ROOT), question.c_str(), kTitle, MB_YESNOCANCEL | MB_ICONQUESTION);
+        const int answer = MessageBoxW(Window(), question.c_str(), kTitle, MB_YESNOCANCEL | MB_ICONQUESTION);
         if (answer == IDNO) {
             ShowInherited(*inherited);
         }

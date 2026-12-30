@@ -96,7 +96,8 @@ public:
     void SetVisible(bool view, bool panel);
     void MoveView(const RECT& area) { view_.Move(area); }
     void MovePanel(const RECT& area);
-    void SetFont(HFONT font, UINT dpi);
+    void SetViewFont(HFONT font, UINT dpi) { view_.SetFont(font, dpi); }
+    void SetPanelFont(HFONT font, UINT dpi);
     void ApplyTheme();
     /// Applies what is typed into a value.
     void FinishEdit() { grid_.FinishEdit(); }
@@ -253,6 +254,8 @@ private:
     /// The component under the mouse while others are dragged in the structure.
     const form::Component* DropTarget(POINT point) const;
     void FinishDrop(bool apply);
+    /// What a dialog belongs to: the main window, or that of the panel if it has one of its own and the focus.
+    HWND Window() const;
     RECT SplitterRect() const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 

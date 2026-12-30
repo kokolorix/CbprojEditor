@@ -49,9 +49,25 @@ The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (
 *Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S) and the *Properties* (F4). At first the working files
 and the properties are on the right. Each of these pages
 except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
-of the tab, in View → Pages on the Right or in the settings. View → Right Side hides and shows the right one. With
+of the tab, in View → Pages on the Right or in the settings. With
 the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
 focus last.
+
+Three buttons in the toolbar, also in the View menu, hide and show what is around the file: the left side (Ctrl+B), the
+bottom with the output and the references (Ctrl+J), and the right side (Ctrl+Alt+B). A side that is hidden stays hidden when
+a project is opened or you go to another file; only a command for one of its pages shows it again.
+
+A double click on a tab of these panels maximizes the panel over everything between the toolbar and the status bar. Another
+one on the title above it, or on the tab, docks it again, and so does going to a file. Ctrl and a double click on the tab put
+the panel into a window of its own, which can be on another monitor. A double click on the title of this window docks the
+panel. The window keeps its place and its size: it opens there again after it was closed or docked, and after a restart. The
+command of the panel, such as Ctrl+Shift+E, opens a closed one. The context menu of the tabs has all of this as well.
+
+The tabs of the open files do the same. A double click maximizes the files, which hides all panels until another double click
+on the title or on a tab. Ctrl and a double click put the file into a window of its own, a form with its designer. The
+commands, the status bar and the properties are for the file that had the focus last, wherever it is. A double click on the
+title of this window docks the file; closing the window closes the file, which gets its window at the same place again when it
+is opened the next time.
 
 The *Filesystem* is the explorer of ClipWatch. It starts with the folders of the open projects;
 other folders and ZIP archives can be dropped on it or chosen in its context
@@ -187,7 +203,7 @@ end lists all. Unsaved changes are not lost with a closed tab: they are saved wi
 The *Working Files* list the open files by project, with a field to search them. The active one is bold, `*` marks
 those with changes, and a file that has changes but no tab is gray; a click opens it. Del closes the selected one.
 
-F6 and Shift+F6 go from one pane to the next.
+F6 and Shift+F6 go from one pane to the next, and from the window of a panel back to the main window.
 
 The page *Properties*, at first on the right, has those of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →

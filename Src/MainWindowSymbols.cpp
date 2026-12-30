@@ -98,7 +98,7 @@ symbols::Unsaved MainWindow::UnsavedSymbols(bool all) const
     symbols::Unsaved unsaved;
     for (const std::filesystem::path& path : edited_.Modified()) {
         if (const std::string* bytes = edited_.Text(path);
-            bytes && symbols::IsCppFile(path) && (all || !SamePath(path, file_.Path()))) {
+            bytes && symbols::IsCppFile(path) && (all || !SamePath(path, editor_->file.Path()))) {
             unsaved.push_back(symbols::Parse(path, DecodeTextFile(*bytes).text));
         }
     }
@@ -111,7 +111,7 @@ void MainWindow::FindSymbol()
     FinishEditing();
     CommitText();
     // A selected name is what to look for.
-    std::wstring text = !Designing() && file_.HasText() ? file_.SelectedText() : std::wstring();
+    std::wstring text = !Designing() && editor_->file.HasText() ? editor_->file.SelectedText() : std::wstring();
     if (text.size() > 200 || text.find_first_of(L" \t\r\n") != std::wstring::npos) {
         text.clear();
     }
@@ -138,13 +138,13 @@ void MainWindow::FindSymbol()
 /// Lists where the symbol at the caret is used.
 void MainWindow::FindReferences()
 {
-    if (Designing() || !file_.HasText() || !symbols::IsCppFile(file_.Path())) {
+    if (Designing() || !editor_->file.HasText() || !symbols::IsCppFile(editor_->file.Path())) {
         return;
     }
     ShowUsualStatus();
     CommitText();
     symbols::Unsaved unsaved = UnsavedSymbols(true);
-    symbols::Subject subject = symbols::SubjectAt(*symbols_.Get(), unsaved, file_.Path(), file_.Text(), file_.CaretPosition());
+    symbols::Subject subject = symbols::SubjectAt(*symbols_.Get(), unsaved, editor_->file.Path(), editor_->file.Text(), editor_->file.CaretPosition());
     if (subject.word.empty()) {
         SetStatus(L"There is no name at the caret");
         return;
@@ -212,7 +212,7 @@ void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved uns
     referencesView_.ShowSearching(job.subject, again);
     if (!again) {
         ShowReferences(true);
-        SetFocus(referencesView_.Handle());
+        FocusPanel(Panel::References);
     }
     referenceSearch_.Start(std::move(job), hwnd_, kReferencesMessage);
 }
@@ -269,11 +269,11 @@ void MainWindow::GoToReference()
 /// What Ctrl+click underlines, see FileView::FindOperator.
 std::optional<std::pair<size_t, size_t>> MainWindow::OperatorAt(size_t position) const
 {
-    if (!symbols::IsCppFile(file_.Path())) {
+    if (!symbols::IsCppFile(editor_->file.Path())) {
         return std::nullopt;
     }
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), position, true);
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), editor_->file.Path(), editor_->file.Text(), position, true);
     const bool any = found.end > found.begin && !found.targets.empty();
     return any ? std::optional(std::pair(found.begin, found.end)) : std::nullopt;
 }
@@ -283,13 +283,13 @@ std::optional<std::pair<size_t, size_t>> MainWindow::OperatorAt(size_t position)
 /// @param exact  See symbols::Find().
 void MainWindow::GoToSymbol(bool exact)
 {
-    if (Designing() || !file_.HasText() || !symbols::IsCppFile(file_.Path())) {
+    if (Designing() || !editor_->file.HasText() || !symbols::IsCppFile(editor_->file.Path())) {
         return;
     }
     ShowUsualStatus(); // not what was said about another name
     CommitText();
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), file_.CaretPosition(), exact);
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), editor_->file.Path(), editor_->file.Text(), editor_->file.CaretPosition(), exact);
     if (!found.targets.empty()) {
         if (const std::optional<symbols::Target> target = ChooseTarget(found.targets)) {
             GoToTarget(*target);
@@ -297,7 +297,7 @@ void MainWindow::GoToSymbol(bool exact)
         return;
     }
     if (!found.include.empty()) { // the index may not be there yet, or the file is not in it
-        if (const auto path = OnFindHeader(file_.Path(), FromUtf8(found.include))) {
+        if (const auto path = OnFindHeader(editor_->file.Path(), FromUtf8(found.include))) {
             GoFrom(*path, std::nullopt, false);
             return;
         }
@@ -350,7 +350,7 @@ std::optional<symbols::Target> MainWindow::ChooseTarget(const std::vector<symbol
         }
         AppendMenuW(menu, MF_STRING, i + 1, text.c_str());
     }
-    const POINT point = file_.MenuPoint();
+    const POINT point = editor_->file.MenuPoint();
     const auto chosen = static_cast<size_t>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
@@ -362,8 +362,8 @@ void MainWindow::GoToTarget(const symbols::Target& target)
     // The file may have changed since it was read for the index.
     TextPosition position = target.position;
     std::string bytes;
-    if (SamePath(target.path, file_.Path())) {
-        position = symbols::PlaceIn(*symbols::Parse(target.path, file_.Text()), target);
+    if (SamePath(target.path, editor_->file.Path())) {
+        position = symbols::PlaceIn(*symbols::Parse(target.path, editor_->file.Text()), target);
     } else if (OnReadForm(target.path, bytes)) {
         position = symbols::PlaceIn(*symbols::Parse(target.path, DecodeTextFile(bytes).text), target);
     }
@@ -373,7 +373,7 @@ void MainWindow::GoToTarget(const symbols::Target& target)
 /// To the source of a header or of a form, and from a source to its header.
 void MainWindow::GoToOtherFile()
 {
-    const std::filesystem::path file = file_.Path();
+    const std::filesystem::path file = editor_->file.Path();
     if (file.empty()) {
         return;
     }
@@ -390,7 +390,7 @@ void MainWindow::GoToOtherFile()
 /// the last time, in the designer or as text.
 void MainWindow::GoToForm()
 {
-    const std::filesystem::path file = file_.Path();
+    const std::filesystem::path file = editor_->file.Path();
     if (file.empty()) {
         return;
     }

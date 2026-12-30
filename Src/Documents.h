@@ -20,6 +20,8 @@ struct Document {
     /// Opened by just selecting it; the next one takes its place. Changing the text or a double click keeps it.
     bool preview = false;
 
+    bool floating = false; ///< In a window of its own, without a tab in the main window.
+
     std::optional<FileView::State> state = std::nullopt; ///< Where the user was, while another one is shown.
     std::optional<TextPosition> designed = std::nullopt; ///< What was selected in the designer then.
     uint64_t used = 0; ///< The higher, the later it was shown.

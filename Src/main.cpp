@@ -20,8 +20,10 @@ using std::min;
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
+#include "FloatingPanel.h"
 #include "FormDesigner.h"
 #include "MainWindow.h"
+#include "PanelTitle.h"
 #include "Settings.h"
 #include "StartedPrograms.h"
 #include "TabStrip.h"
@@ -71,9 +73,9 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     HACCEL accelerators = LoadAcceleratorsW(hInstance, MAKEINTRESOURCEW(IDR_MAIN));
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        // IsDialogMessageW moves the focus between the panes with the Tab key.
+        window.FollowFocus();
         if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
-            !IsDialogMessageW(window.Handle(), &msg)) {
+            !window.HandleDialogKeys(msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -111,7 +113,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
                             DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
-                            ReferencesView::Register(hInstance);
+                            ReferencesView::Register(hInstance) && FloatingPanel::Register(hInstance) &&
+                            PanelTitle::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 

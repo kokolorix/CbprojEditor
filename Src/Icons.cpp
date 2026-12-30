@@ -317,6 +317,17 @@ void Draw(Graphics& g, Icon icon)
         Window(g, ink, 1.5f, 2.5f, 13.0f, 11.0f);
         Box(g, kBlue, Color(255, 200, 225, 245), 9.5f, 5.5f, 5.0f, 8.0f);
         break;
+    case Icon::PanelLeft:
+    case Icon::PanelBottom:
+    case Icon::PanelRight: {
+        Box(g, ink, paper, 1.5f, 2.5f, 13.0f, 11.0f);
+        SolidBrush fill(kBlue);
+        const RectF part = icon == Icon::PanelLeft    ? RectF(2.0f, 3.0f, 4.5f, 10.0f)
+                           : icon == Icon::PanelRight ? RectF(9.5f, 3.0f, 4.5f, 10.0f)
+                                                      : RectF(2.0f, 8.5f, 12.0f, 4.5f);
+        g.FillRectangle(&fill, part);
+        break;
+    }
     case Icon::CopyJson:
         Badge(g, kBlue, L"{ }");
         break;

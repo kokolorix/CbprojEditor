@@ -33,6 +33,8 @@ struct Shortcut {
 /// Those that are not in the accelerator table.
 constexpr Shortcut kShortcuts[]{
     {kMenuGroup, L"Esc", L"Cancel loading"},
+    {kMenuGroup, L"Double-click", L"On the tab of a panel: maximize it; on its title: dock it again"},
+    {kMenuGroup, L"Ctrl+Double-click", L"On the tab of a panel: put it into a window of its own"},
     {kTreeGroup, L"F2", L"Rename the virtual folder"},
     {kTreeGroup, L"Del", L"Remove the file, the folder or the project"},
     {kTreeGroup, L"Esc", L"Clear the filter"},

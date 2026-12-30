@@ -163,6 +163,7 @@
     <ClCompile Include="Src\MainWindow.cpp" />
     <ClCompile Include="Src\MainWindowStart.cpp" />
     <ClCompile Include="Src\MainWindowToolbar.cpp" />
+    <ClCompile Include="Src\MainWindowPanels.cpp" />
     <ClCompile Include="Src\MainWindowSymbols.cpp" />
     <ClCompile Include="Src\SymbolIndex.cpp" />
     <ClCompile Include="Src\SymbolList.cpp" />
@@ -234,6 +235,9 @@
     <ClCompile Include="Src\Documents.cpp" />
     <ClCompile Include="Src\DocumentTabs.cpp" />
     <ClCompile Include="Src\WorkingFilesView.cpp" />
+    <ClCompile Include="Src\FloatingPanel.cpp" />
+    <ClCompile Include="Src\PanelTitle.cpp" />
+    <ClCompile Include="Src\MainWindowEditors.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
     <ClCompile Include="Src\UnitCode.cpp" />
@@ -350,6 +354,9 @@
     <ClInclude Include="Src\DocumentTabs.h" />
     <ClInclude Include="Src\WorkingFilesView.h" />
     <ClInclude Include="Src\SidePages.h" />
+    <ClInclude Include="Src\FloatingPanel.h" />
+    <ClInclude Include="Src\PanelTitle.h" />
+    <ClInclude Include="Src\Editor.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\SymbolIndex.h" />
     <ClInclude Include="Src\SymbolList.h" />

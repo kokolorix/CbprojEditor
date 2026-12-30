@@ -3,6 +3,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cwchar>
 #include <sstream>
 #include <string>
@@ -22,6 +23,7 @@ namespace {
 constexpr wchar_t kWindow[] = L"Window";
 constexpr wchar_t kView[]   = L"View";
 constexpr wchar_t kRecent[] = L"Recent";
+constexpr wchar_t kFloatingFiles[] = L"FloatingFiles";
 constexpr wchar_t kExplorer[] = L"Explorer";
 constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
@@ -126,24 +128,46 @@ Window LoadWindow()
     window.maximized = ReadInt(kWindow, L"Maximized", 0, 0, 1) != 0;
     const int x      = ReadInt(kWindow, L"X", kLimit, -kLimit, kLimit);
     const int y      = ReadInt(kWindow, L"Y", kLimit, -kLimit, kLimit);
-    int width        = ReadInt(kWindow, L"Width", 0, kMinWindowWidth, kLimit);
-    int height       = ReadInt(kWindow, L"Height", 0, kMinWindowHeight, kLimit);
+    const int width  = ReadInt(kWindow, L"Width", 0, kMinWindowWidth, kLimit);
+    const int height = ReadInt(kWindow, L"Height", 0, kMinWindowHeight, kLimit);
     if (x == kLimit || y == kLimit || width == 0 || height == 0) {
         return window;
     }
 
-    window.bounds = {x, y, x + width, y + height};
+    window.bounds = OntoMonitor({x, y, x + width, y + height});
+    return window;
+}
+
+RECT OntoMonitor(const RECT& bounds)
+{
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    if (GetMonitorInfoW(MonitorFromRect(&window.bounds, MONITOR_DEFAULTTONEAREST), &info)) {
-        const RECT& work = info.rcWork;
-        width  = std::min<int>(width, work.right - work.left);
-        height = std::min<int>(height, work.bottom - work.top);
-        const int left = std::clamp<int>(x, work.left, work.right - width);
-        const int top  = std::clamp<int>(y, work.top, work.bottom - height);
-        window.bounds  = {left, top, left + width, top + height};
+    if (!GetMonitorInfoW(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), &info)) {
+        return bounds;
     }
-    return window;
+    const RECT& work = info.rcWork;
+    const LONG width  = std::min(bounds.right - bounds.left, work.right - work.left);
+    const LONG height = std::min(bounds.bottom - bounds.top, work.bottom - work.top);
+    const LONG left   = std::clamp(bounds.left, work.left, work.right - width);
+    const LONG top    = std::clamp(bounds.top, work.top, work.bottom - height);
+    return {left, top, left + width, top + height};
+}
+
+RECT NormalBounds(HWND hwnd)
+{
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(hwnd, &placement)) {
+        return {};
+    }
+    // The placement is relative to the work area, the window is created in screen coordinates.
+    RECT bounds = placement.rcNormalPosition;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        OffsetRect(&bounds, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
+    }
+    return bounds;
 }
 
 void SaveWindow(HWND hwnd)
@@ -155,13 +179,7 @@ void SaveWindow(HWND hwnd)
     }
     // A minimized window counts as what it was before.
     const bool maximized = IsZoomed(hwnd) || (IsIconic(hwnd) && placement.flags & WPF_RESTORETOMAXIMIZED);
-    // The placement is relative to the work area, the window is created in screen coordinates.
-    RECT bounds = placement.rcNormalPosition;
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &info)) {
-        OffsetRect(&bounds, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
-    }
+    const RECT bounds    = NormalBounds(hwnd);
     Prepare();
     WriteInt(kWindow, L"X", bounds.left);
     WriteInt(kWindow, L"Y", bounds.top);
@@ -170,19 +188,50 @@ void SaveWindow(HWND hwnd)
     WriteInt(kWindow, L"Maximized", maximized);
 }
 
+static const wchar_t* PanelName(Panel panel)
+{
+    constexpr const wchar_t* kNames[kPanels]{L"Projects",   L"WorkingFiles", L"Filesystem", L"Searches",
+                                             L"Properties", L"Output",       L"References"};
+    return kNames[static_cast<size_t>(panel)];
+}
+
 static const wchar_t* PageName(Page page)
 {
-    constexpr const wchar_t* kNames[kPages]{L"Projects", L"WorkingFiles", L"Filesystem", L"Searches", L"Properties"};
-    return kNames[static_cast<size_t>(page)];
+    return PanelName(PanelOf(page));
+}
+
+/// Whether a name is in a list with commas.
+static bool Listed(const std::wstring& names, const std::wstring& name)
+{
+    return (L"," + names + L",").find(L"," + name + L",") != std::wstring::npos;
+}
+
+static RECT ReadBounds(std::wistream& values)
+{
+    constexpr long kLimit = 100000;
+    long x = 0;
+    long y = 0;
+    long width  = 0;
+    long height = 0;
+    wchar_t comma = 0;
+    if (!(values >> x >> comma >> y >> comma >> width >> comma >> height) || std::abs(x) > kLimit || std::abs(y) > kLimit ||
+        width <= 0 || width > kLimit || height <= 0 || height > kLimit) {
+        return {};
+    }
+    return {x, y, x + width, y + height};
+}
+
+static std::wstring BoundsText(const RECT& bounds)
+{
+    return std::to_wstring(bounds.left) + L"," + std::to_wstring(bounds.top) + L"," +
+           std::to_wstring(bounds.right - bounds.left) + L"," + std::to_wstring(bounds.bottom - bounds.top);
 }
 
 /// @param filesystem  What was on the left before there was a right side.
 static SidePages LoadPages(bool filesystem)
 {
     SidePages pages;
-    const auto listed = [](const std::wstring& names, Page page) {
-        return (L"," + names + L",").find(L"," + std::wstring(PageName(page)) + L",") != std::wstring::npos;
-    };
+    const auto listed = [](const std::wstring& names, Page page) { return Listed(names, PageName(page)); };
     const std::wstring right = Read(kView, L"PagesOnRight");
     const bool properties = listed(right, Page::Properties) || listed(Read(kView, L"PagesOnLeft"), Page::Properties);
     if (!right.empty()) { // otherwise the defaults
@@ -215,7 +264,15 @@ static SidePages LoadPages(bool filesystem)
             visible = visible && first != Page::Properties;
         }
     }
-    pages.ShowRight(visible);
+    pages.ShowSide(true, visible);
+    pages.ShowSide(false, ReadInt(kView, L"LeftSide", 1, 0, 1) != 0);
+    const std::wstring floating = Read(kView, L"Floating");
+    const std::wstring open     = Read(kView, L"FloatingOpen");
+    for (size_t i = 0; i < kPages; ++i) {
+        if (const Page page = static_cast<Page>(i); listed(floating, page)) {
+            pages.Float(page, listed(open, page));
+        }
+    }
     return pages;
 }
 
@@ -251,6 +308,12 @@ View LoadView()
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
     view.pages          = LoadPages(view.filesystem);
+    view.outputFloats    = Listed(Read(kView, L"Floating"), PanelName(Panel::Output));
+    view.referencesFloat = Listed(Read(kView, L"Floating"), PanelName(Panel::References));
+    for (size_t i = 0; i < kPanels; ++i) {
+        std::wistringstream bounds(Read(kView, (L"Float" + std::wstring(PanelName(static_cast<Panel>(i)))).c_str()));
+        view.floatBounds[i] = ReadBounds(bounds);
+    }
     if (Read(kView, L"PagesOnLeft").empty() && view.pages.Visible(Page::Properties)) { // likewise
         view.rightWidth = std::max(view.rightWidth, ReadInt(kView, L"PropertiesWidth", 1, 1, kMaxPaneWidth));
     }
@@ -302,14 +365,36 @@ void SaveView(const View& view)
     WriteInt(kView, L"RightWidth", view.rightWidth);
     for (const bool right : {false, true}) {
         std::wstring names;
-        for (const Page page : view.pages.On(right)) {
-            names += (names.empty() ? L"" : L",") + std::wstring(PageName(page));
+        for (size_t i = 0; i < kPages; ++i) {
+            if (const Page page = static_cast<Page>(i); view.pages.OnRight(page) == right) {
+                names += (names.empty() ? L"" : L",") + std::wstring(PageName(page));
+            }
         }
         Write(kView, right ? L"PagesOnRight" : L"PagesOnLeft", names.empty() ? L"None" : names);
     }
     Write(kView, L"LeftPage", PageName(view.pages.Active(false)));
     Write(kView, L"RightPage", PageName(view.pages.Active(true)));
-    WriteInt(kView, L"RightSide", view.pages.RightWanted());
+    WriteInt(kView, L"LeftSide", view.pages.SideWanted(false));
+    WriteInt(kView, L"RightSide", view.pages.SideWanted(true));
+    std::wstring floating;
+    std::wstring open;
+    for (size_t i = 0; i < kPanels; ++i) {
+        const Panel panel = static_cast<Panel>(i);
+        const std::wstring name = PanelName(panel);
+        if (IsPage(panel)                 ? view.pages.Floating(static_cast<Page>(i))
+            : panel == Panel::Output      ? view.outputFloats
+                                          : view.referencesFloat) {
+            floating += (floating.empty() ? L"" : L",") + name;
+        }
+        if (IsPage(panel) && view.pages.FloatOpen(static_cast<Page>(i))) {
+            open += (open.empty() ? L"" : L",") + name;
+        }
+        if (const RECT& bounds = view.floatBounds[i]; !IsRectEmpty(&bounds)) {
+            Write(kView, (L"Float" + name).c_str(), BoundsText(bounds));
+        }
+    }
+    Write(kView, L"Floating", floating);
+    Write(kView, L"FloatingOpen", open);
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
@@ -400,6 +485,48 @@ void RemoveRecent(const std::filesystem::path& file)
 void ClearRecent()
 {
     WriteRecent({});
+}
+
+std::vector<FloatingFile> LoadFloatingFiles()
+{
+    std::vector<FloatingFile> files;
+    for (size_t i = 1; i <= kMaxFloatingFiles; ++i) {
+        std::wistringstream line(Read(kFloatingFiles, (L"File" + std::to_wstring(i)).c_str()));
+        int floating  = 0;
+        wchar_t comma = 0;
+        if (!(line >> floating)) {
+            break;
+        }
+        line >> comma;
+        const RECT bounds = ReadBounds(line);
+        if (std::wstring path; line >> comma && std::getline(line, path) && !path.empty() && !IsRectEmpty(&bounds)) {
+            files.push_back({std::move(path), bounds, floating != 0});
+        }
+    }
+    return files;
+}
+
+void SaveFloatingFile(const FloatingFile& file)
+{
+    std::vector<FloatingFile> files = LoadFloatingFiles();
+    const auto present = std::ranges::find_if(files, [&file](const FloatingFile& other) {
+        return EqualNoCase(other.path.native(), file.path.native());
+    });
+    if (present != files.end()) {
+        *present = file;
+    } else {
+        files.insert(files.begin(), file);
+        files.resize(std::min(files.size(), kMaxFloatingFiles));
+    }
+    Prepare();
+    std::wstring lines;
+    for (size_t i = 0; i < files.size(); ++i) {
+        lines += L"File" + std::to_wstring(i + 1) + (files[i].floating ? L"=1," : L"=0,") + BoundsText(files[i].bounds) + L"," +
+                 files[i].path.native();
+        lines += L'\0';
+    }
+    lines += L'\0';
+    WritePrivateProfileSectionW(kFloatingFiles, lines.c_str(), File().c_str());
 }
 
 std::filesystem::path SearchesFile()
