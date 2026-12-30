@@ -6,8 +6,8 @@
 
 /// What can be beside the file: the project tree on the left, and the other pages on the side that the user has
 /// chosen for each of them. The pages of a side lie on each other, with tabs below.
-enum class Page { Projects, WorkingFiles, Filesystem, Searches };
-constexpr size_t kPages = 4;
+enum class Page { Projects, WorkingFiles, Filesystem, Searches, Properties };
+constexpr size_t kPages = 5;
 
 /// Which page is where, and which ones are to be seen.
 class SidePages {
@@ -62,8 +62,8 @@ public:
 private:
     static size_t Index(Page page) { return static_cast<size_t>(page); }
 
-    std::array<bool, kPages> right_{false, true, false, false};
+    std::array<bool, kPages> right_{false, true, false, false, true};
     Page activeLeft_   = Page::Projects;
-    Page activeRight_  = Page::WorkingFiles;
+    Page activeRight_  = Page::Properties;
     bool rightVisible_ = true;
 };
