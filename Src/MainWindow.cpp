@@ -2138,12 +2138,11 @@ void MainWindow::OnLoaded(WPARAM run)
         }
     } else {
         RecordPlace();
-        if (request.reload && !place) {
-            place = CurrentPlace();
-        }
-        loose_.clear();
         KeepState();
-        if (!request.reload) {
+        const std::wstring selected = tree_.SelectedFile();
+        const std::filesystem::path project = tree_.SelectedProject() ? tree_.SelectedProject()->path : std::filesystem::path();
+        if (!reload) {
+            loose_.clear();
             documents_.Clear();
             followedNode_.clear();
         }
@@ -2151,6 +2150,12 @@ void MainWindow::OnLoaded(WPARAM run)
         designer_.Clear();
         edited_.Clear();
         tree_.Show(std::move(result->group), reload);
+        if (reload) { // what is open stays open, and nothing else is opened
+            selecting_ = true;
+            tree_.Select(project, selected);
+            selecting_ = false;
+            followedNode_ = tree_.SelectedFile();
+        }
         open_ = std::move(request);
         open_.reload = false;
     }
@@ -2175,7 +2180,7 @@ void MainWindow::OnLoaded(WPARAM run)
         if (!reload) { // otherwise the way back and forward stays
             history_.Open(group);
         }
-        if (!place && !group.empty() && !view_.filesystem) {
+        if (!place && !reload && !group.empty() && !view_.filesystem) {
             place = history_.Last(group);
         }
         if (std::error_code error; focus) {
@@ -3367,6 +3372,7 @@ void MainWindow::UpdatePages()
         tabs.SetCaptions(std::move(captions));
         tabs.SetActive(static_cast<int>(std::ranges::find(pages, view_.pages.Active(right)) - pages.begin()));
     }
+    const bool wide = !(GetWindowLongPtrW(rightTabs_.Handle(), GWL_STYLE) & WS_VISIBLE);
     ShowWindow(rightTabs_.Handle(), view_.pages.RightVisible() ? SW_SHOWNA : SW_HIDE);
 
     for (size_t i = 0; i < kPages; ++i) {
@@ -3398,6 +3404,9 @@ void MainWindow::UpdatePages()
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
     }
     Layout();
+    if (wide == view_.pages.RightVisible()) { // the panes in the middle have moved over each other
+        RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
     // The commands are for what can be seen, if possible.
     if (!SourceVisible() && view_.pages.Visible(view_.filesystem ? Page::Projects : Page::Filesystem)) {
         FollowPage(!view_.filesystem);
