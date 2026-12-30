@@ -959,6 +959,7 @@ bool MainWindow::CreateControls()
         !bottomTabs_.Create(hwnd_, kBottomTabsId, {L"Output", L"References"}) || !rightTabs_.Create(hwnd_, kRightTabsId, {})) {
         return false;
     }
+    file_.SetFindOperator([this](size_t position) { return OperatorAt(position); });
     tabs_.AllowDragging();
     rightTabs_.AllowDragging();
     output_.SetColors(Settings::LoadOutputColors());
@@ -4000,7 +4001,7 @@ void MainWindow::OnFileCommand(int code)
         SetStatus(file_.ReadOnlyReason());
         break;
     case FileView::kFollow:
-        GoToSymbol();
+        GoToSymbol(true);
         break;
     case FileView::kSymbolChosen:
         RecordPlace(); // for the way back

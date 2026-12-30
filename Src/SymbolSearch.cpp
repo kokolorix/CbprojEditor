@@ -129,7 +129,7 @@ public:
         }
     }
 
-    Found At(size_t position)
+    Found At(size_t position, bool exact)
     {
         Found found;
         for (const Include& include : file_->includes) {
@@ -144,21 +144,30 @@ public:
         }
         size_t begin = std::min(position, text_.size());
         size_t end   = begin;
-        while (begin > 0 && cpp::IsWord(text_[begin - 1])) {
+        const bool word = !exact || (end < text_.size() && cpp::IsWord(text_[end]));
+        while (word && begin > 0 && cpp::IsWord(text_[begin - 1])) {
             --begin;
         }
         while (end < text_.size() && cpp::IsWord(text_[end])) {
             ++end;
         }
-        const auto token = std::ranges::lower_bound(tokens_, begin, {}, &cpp::Token::at);
-        if (begin == end || (text_[begin] >= '0' && text_[begin] <= '9')) {
+        if (begin == end || text_.substr(begin, end - begin) == "operator") {
+            for (const size_t at : {begin, begin > 0 && !exact && begin == end ? begin - 1 : begin}) {
+                if (found.targets.empty() && !found.here) {
+                    AtOperator(at, found);
+                }
+            }
             return found;
         }
-        const std::string word(text_.substr(begin, end - begin));
+        const auto token = std::ranges::lower_bound(tokens_, begin, {}, &cpp::Token::at);
+        if ((text_[begin] >= '0' && text_[begin] <= '9')) {
+            return found;
+        }
+        const std::string name(text_.substr(begin, end - begin));
         if (token == tokens_.end() || token->at != begin) {
             if (InDirective(begin)) { // #ifdef NAME
-                found.word = word;
-                Usage(Best(OfKind(Lookup(word), {Kind::Macro})), {}, found);
+                found.word = name;
+                Usage(Best(OfKind(Lookup(name), {Kind::Macro})), {}, found);
                 if (std::ranges::any_of(found.targets, [&](const Target& t) { return IsAt(t, begin); })) {
                     found.targets.clear();
                     found.here = found.definition = true;
@@ -167,19 +176,16 @@ public:
             return found;
         }
         const auto index = static_cast<size_t>(token - tokens_.begin());
-        if (!IsName(word) && word != "operator") {
+        if (!IsName(name)) {
             return found;
         }
-        found.word = word;
+        found.word = name;
         const size_t declared = begin > 0 && code_[begin - 1] == '~' ? begin - 1 : begin;
         for (const Symbol& symbol : file_->symbols) {
             if (symbol.at == declared) {
                 Counterpart({symbol.name, &symbol, file_.get()}, found);
                 return found;
             }
-        }
-        if (word == "operator") {
-            return found;
         }
         Use(index, found);
         return found;
@@ -831,9 +837,11 @@ private:
         }
     }
 
-    Resolved Resolve(size_t token) const
+    Resolved Resolve(size_t token) const { return Resolve(token, Text(token)); }
+
+    /// @param word  The name that begins there, which can be that of an operator.
+    Resolved Resolve(size_t token, std::string_view word) const
     {
-        const std::string_view word   = Text(token);
         const std::string_view before = token > 0 ? Text(token - 1) : std::string_view();
         const std::string scope = ScopeAt(token);
         if (token > 1 && (before == "." || before == "->")) {
@@ -899,6 +907,463 @@ private:
             return entry.symbol->kind == Kind::Function || entry.symbol->kind == Kind::Variable;
         });
         return {.entries = Best(std::move(entries), scope, type), .guess = guess};
+    }
+
+    // --- Operators ---
+
+    /// At "operator" and what follows it, or at the use of one.
+    void AtOperator(size_t position, Found& found) const
+    {
+        for (size_t i = 0; i < tokens_.size() && tokens_[i].at <= position; ++i) {
+            if (tokens_[i].text != "operator") {
+                continue;
+            }
+            size_t next = i + 1; // behind the name
+            next += (Text(next) == "(" && Text(next + 1) == ")") || (Text(next) == "[" && Text(next + 1) == "]") ? 2 : 0;
+            while (next < tokens_.size() && !In(Text(next), std::array<std::string_view, 4>{"(", ")", ";", ","})) {
+                ++next;
+            }
+            if (position >= tokens_[next - 1].End()) {
+                continue;
+            }
+            found.begin = tokens_[i].at;
+            found.end   = tokens_[next - 1].End();
+            for (const Symbol& symbol : file_->symbols) {
+                if (symbol.at == found.begin) {
+                    found.word = symbol.name;
+                    Counterpart({symbol.name, &symbol, file_.get()}, found);
+                    return;
+                }
+            }
+            found.word = "operator"; // called by its name
+            for (size_t k = i + 1; k < next; ++k) {
+                found.word += cpp::IsWord(found.word.back()) && cpp::IsWord(Text(k).front()) ? " " : "";
+                found.word += Text(k);
+            }
+            std::vector<Entry> entries = Resolve(i, found.word).entries;
+            if (Text(next) == "(") {
+                KeepFitting(entries, CountArguments(next - 1));
+                KeepBest(entries, ArgumentsAt(next), 0);
+            }
+            Usage(std::move(entries), {}, found);
+            return;
+        }
+        UseOperator(position, found);
+    }
+
+    /// What an operator is used with.
+    struct Operand {
+        enum class Kind { Unknown, Expression, Number, Text };
+        Kind kind = Kind::Unknown;
+        Typed typed;
+        size_t last = 0; ///< The token where it ends.
+    };
+
+    void UseOperator(size_t position, Found& found) const
+    {
+        if (position >= code_.size()) {
+            return;
+        }
+        const auto it = std::ranges::upper_bound(tokens_, position, {}, &cpp::Token::at);
+        if (it == tokens_.begin()) {
+            return;
+        }
+        auto token = static_cast<size_t>(it - tokens_.begin()) - 1;
+        if (position >= tokens_[token].End()) {
+            return;
+        }
+        if (Text(token) == "]") {
+            token = MatchBackward(tokens_, token);
+            if (token >= tokens_.size()) {
+                return;
+            }
+        }
+        std::string op(Text(token));
+        size_t end = tokens_[token].End();
+        std::vector<Operand> operands;
+        bool postfix = false;
+        bool prefix  = false;
+        if (op == "(" || op == "[") {
+            const size_t close = MatchForward(tokens_, token);
+            if (token == 0 || close >= tokens_.size() || !IsObject(token - 1)) {
+                return;
+            }
+            operands = ArgumentsAt(token);
+            operands.insert(operands.begin(), OperandAt(token - 1));
+            op += op == "(" ? ")" : "]";
+        } else {
+            // The characters are tokens of their own, so find out where the operator begins.
+            constexpr std::string_view kCharacters = "+-*/%^&|~!=<>";
+            constexpr std::array<std::string_view, 24> kLong{"<<=", ">>=", "<=>", "->*", "<<", ">>", "<=", ">=",
+                                                             "==",  "!=",  "&&",  "||",  "+=", "-=", "*=", "/=",
+                                                             "%=",  "^=",  "&=",  "|=",  "++", "--", "->", ""};
+            if (kCharacters.find(op.front()) == kCharacters.npos) {
+                return;
+            }
+            size_t begin = tokens_[token].at;
+            while (begin > 0 && kCharacters.find(code_[begin - 1]) != kCharacters.npos) {
+                --begin;
+            }
+            for (;;) {
+                const std::string_view rest = std::string_view(code_).substr(begin);
+                op = *std::ranges::find_if(kLong, [&rest](std::string_view text) { return rest.starts_with(text); });
+                op = op.empty() ? std::string(rest.substr(0, 1)) : op;
+                if (position < begin + op.size()) {
+                    break;
+                }
+                begin += op.size();
+            }
+            end   = begin + op.size();
+            token = static_cast<size_t>(std::ranges::lower_bound(tokens_, begin, {}, &cpp::Token::at) - tokens_.begin());
+            const Operand left = LeftOf(token, op);
+            postfix = left.kind != Operand::Kind::Unknown && (op == "++" || op == "--" || op == "->");
+            prefix  = left.kind == Operand::Kind::Unknown;
+            if (prefix && !In(std::string_view(op), std::array<std::string_view, 8>{"-", "+", "*", "&", "!", "~", "++", "--"})) {
+                return;
+            }
+            if (!prefix) {
+                if (left.kind == Operand::Kind::Expression && IsDeclared(left.last)) { // Type name = ...
+                    return;
+                }
+                operands.push_back(left);
+            }
+            if (!postfix) {
+                const auto right = std::ranges::lower_bound(tokens_, end, {}, &cpp::Token::at);
+                operands.push_back(RightOf(static_cast<size_t>(right - tokens_.begin())));
+            }
+        }
+        std::vector<Entry> entries = OperatorsFor("operator" + op, operands, postfix);
+        if (entries.empty() && !prefix) { // C++20 makes them of others
+            const bool compares = op == "<" || op == ">" || op == "<=" || op == ">=";
+            entries = op == "!=" ? OperatorsFor("operator==", operands, false)
+                      : compares ? OperatorsFor("operator<=>", operands, false)
+                                 : entries;
+        }
+        if (entries.empty()) {
+            return;
+        }
+        found.word  = "operator" + op;
+        found.end   = end;
+        found.begin = tokens_[token].at;
+        Usage(std::move(entries), {}, found);
+    }
+
+    /// Those of the class of the first operand, and those outside of a class that take one of the operands.
+    std::vector<Entry> OperatorsFor(const std::string& name, const std::vector<Operand>& operands, bool postfix) const
+    {
+        const bool counter = postfix && !name.ends_with('>'); // "x++" has an int that nobody passes
+        const int count = static_cast<int>(operands.size()) + (counter ? 1 : 0);
+        std::vector<Entry> members;
+        if (const Operand& first = operands.front(); first.kind == Operand::Kind::Expression && !IsPointer(first.typed)) {
+            if (const std::optional<Entry> owner = ClassOf(first.typed, false)) {
+                members = Members(*owner, name);
+                std::erase_if(members, [count](const Entry& entry) {
+                    return count - 1 < entry.symbol->least || count - 1 > entry.symbol->most;
+                });
+            }
+        }
+        std::vector<Entry> entries;
+        int best = 0;
+        const auto rate = [&](const Entry& entry, int rating) {
+            if (rating > best) {
+                best = rating;
+                entries.clear();
+            }
+            if (rating == best && rating > 0) {
+                entries.push_back(entry);
+            }
+        };
+        constexpr int kOwn = 100; // whatever the others are, it is one for the first operand
+        const std::vector<Operand> others(operands.begin() + 1, operands.end());
+        for (const Entry& entry : members) {
+            rate(entry, kOwn + kSame + Rating(entry, others));
+        }
+        if (name != "operator()" && name != "operator[]" && name != "operator=" && name != "operator->") {
+            std::vector<Entry> free = OfKind(Lookup(name), {Kind::Function});
+            std::erase_if(free, [&](const Entry& entry) {
+                return count < entry.symbol->least || count > entry.symbol->most || IsMember(entry) ||
+                       Distance(file_.get(), entry.file) == kUnrelated;
+            });
+            for (const Entry& entry : free) {
+                const std::vector<std::string> parameters = ParametersOf(*entry.symbol);
+                bool own = false;
+                for (size_t i = 0; i < std::min(parameters.size(), operands.size()); ++i) {
+                    own = own || (operands[i].kind == Operand::Kind::Expression && !IsPointer(operands[i].typed) &&
+                                  Fit(parameters[i], entry.symbol->scope, operands[i]) > 0 &&
+                                  !Split(parameters[i]).name.empty());
+                }
+                if (own) {
+                    rate(entry, kOwn + Rating(entry, operands));
+                }
+            }
+        }
+        return entries;
+    }
+
+    /// Only the overloads that fit the operands best.
+    ///
+    /// @param worst  Those that are rated lower are kept only if all are.
+    void KeepBest(std::vector<Entry>& entries, const std::vector<Operand>& operands, int worst) const
+    {
+        int best = INT_MIN;
+        for (const Entry& entry : entries) {
+            best = std::max(best, Rating(entry, operands));
+        }
+        if (best > worst) {
+            std::erase_if(entries, [&](const Entry& entry) { return Rating(entry, operands) < best; });
+        }
+    }
+
+    static std::vector<std::string> ParametersOf(const Symbol& symbol)
+    {
+        std::string_view all = symbol.parameters;
+        all = all.substr(0, all.size() - (all.ends_with(" const") ? 6 : 0));
+        return all.empty() ? std::vector<std::string>() : Split("x<" + std::string(all) + ">").arguments;
+    }
+
+    int Rating(const Entry& entry, const std::vector<Operand>& operands) const
+    {
+        const std::vector<std::string> parameters = ParametersOf(*entry.symbol);
+        int rating = 0;
+        for (size_t i = 0; i < std::min(parameters.size(), operands.size()); ++i) {
+            rating += Fit(parameters[i], entry.symbol->scope, operands[i]);
+        }
+        return rating;
+    }
+
+    static constexpr int kSame = 3;
+
+    /// How well an operand fits a parameter: kSame, less for an ancestor or a literal, below 0 if it does not.
+    int Fit(const std::string& parameter, std::string_view scope, const Operand& operand) const
+    {
+        constexpr std::array<std::string_view, 11> kTexts{"String",  "UnicodeString", "AnsiString", "WideString",
+                                                          "string",  "wstring",       "char",       "wchar_t",
+                                                          "string_view", "wstring_view", "Variant"};
+        constexpr std::array<std::string_view, 14> kNumbers{"int",   "long",   "short", "unsigned", "double", "float", "size_t",
+                                                            "__int64", "int64_t", "int32_t", "Integer", "Double", "Extended",
+                                                            "Currency"};
+        const auto nameOf = [](std::string_view type) { // also "int", which is no name
+            const std::string name = Split(type).name;
+            if (!name.empty()) {
+                return std::string(LastPart(name));
+            }
+            std::string word;
+            for (const cpp::Token& token : cpp::Tokens(type)) {
+                word = cpp::IsWord(token.text.front()) && token.text != "const" ? std::string(token.text) : word;
+            }
+            return word;
+        };
+        const std::string name = nameOf(parameter);
+        switch (operand.kind) {
+        case Operand::Kind::Text:
+            return In(std::string_view(name), kTexts) ? 1 : -1;
+        case Operand::Kind::Number:
+            return In(std::string_view(name), kNumbers) ? 1 : -1;
+        case Operand::Kind::Unknown:
+            return 0;
+        default:
+            break;
+        }
+        const std::string own = nameOf(operand.typed.type);
+        if (own.empty() || own == "auto") {
+            return 0;
+        }
+        const int pointer = IsPointer(operand.typed) != IsPointer({parameter, std::string(scope)}) ? -2 : 0;
+        if (own == name) {
+            return kSame + pointer;
+        }
+        const std::optional<Entry> from = ClassOf(operand.typed, false);
+        const std::optional<Entry> to   = ClassOf({parameter, std::string(scope)}, false);
+        if (from && to && from->symbol->Full() == to->symbol->Full()) {
+            return kSame + pointer;
+        }
+        return from && to && IsDescendant(*from, to->symbol->Full()) ? 1 + pointer : -1;
+    }
+
+    bool IsDescendant(const Entry& type, const std::string& ancestor, int depth = 0) const
+    {
+        for (const std::string& base : depth < kMaxDepth ? Bases(type) : std::vector<std::string>()) {
+            if (const std::optional<Entry> next = ClassOf({base, std::string(type.symbol->scope)}, false);
+                next && next->symbol != type.symbol &&
+                (next->symbol->Full() == ancestor || IsDescendant(*next, ancestor, depth + 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Also behind an alias.
+    bool IsPointer(Typed typed) const
+    {
+        for (int i = 0; i < kMaxDepth; ++i) {
+            const TypeParts parts = Split(typed.type);
+            if (parts.pointer) {
+                return true;
+            }
+            const std::optional<Entry> found = parts.name.empty() ? std::nullopt : FindType(parts.name, typed.scope);
+            if (!found || found->symbol->kind != Kind::Type) {
+                return false;
+            }
+            typed = {std::string(found->symbol->type), std::string(found->symbol->scope)};
+        }
+        return false;
+    }
+
+    /// Whether an expression ends at the token.
+    bool IsOperand(size_t token) const
+    {
+        const std::string_view text = Text(token);
+        return IsName(text) || text == ")" || text == "]" || text == "this" || IsQuote(text) ||
+               (!text.empty() && text.front() >= '0' && text.front() <= '9');
+    }
+
+    /// Whether what is before a "(" or a "[" is an object, and not a function, a type or what is declared there.
+    bool IsObject(size_t token) const
+    {
+        if (!IsName(Text(token))) {
+            return Text(token) == ")" || Text(token) == "]";
+        }
+        if (IsDeclared(token)) {
+            return false;
+        }
+        const Resolved resolved = Resolve(token);
+        return resolved.local ||
+               (!resolved.entries.empty() && resolved.entries.front().symbol->kind == Kind::Variable && !resolved.guess);
+    }
+
+    /// Whether the name declares a variable or a symbol itself.
+    bool IsDeclared(size_t token) const
+    {
+        if (!IsName(Text(token))) {
+            return false;
+        }
+        const std::optional<Local> local = FindLocal(Text(token), token);
+        return (local && local->token == token) || std::ranges::any_of(file_->symbols, [&](const Symbol& symbol) {
+                   return symbol.at == tokens_[token].at;
+               });
+    }
+
+    Operand OperandAt(size_t last) const
+    {
+        const std::string_view text = Text(last);
+        if (!text.empty() && text.front() >= '0' && text.front() <= '9') {
+            return {Operand::Kind::Number, {}, last};
+        }
+        if (IsQuote(text)) {
+            return {Operand::Kind::Text, {}, last};
+        }
+        return {Operand::Kind::Expression, TypeOf(last).value_or(Typed{}), last};
+    }
+
+    /// Of a string or a character only the first quotation mark is a token.
+    static bool IsQuote(std::string_view token) { return token == "\"" || token == "'"; }
+
+    /// Whether the token is the L in L"text".
+    bool IsPrefix(size_t token) const
+    {
+        constexpr std::array<std::string_view, 9> kPrefixes{"L", "u8", "u", "U", "R", "LR", "u8R", "uR", "UR"};
+        return IsQuote(Text(token + 1)) && tokens_[token].End() == tokens_[token + 1].at && In(Text(token), kPrefixes);
+    }
+
+    /// The token where the expression that ends with a token begins, such as "a" in "a.b(c)[d]".
+    size_t BeginOf(size_t last) const
+    {
+        size_t at = last;
+        for (;;) {
+            if (IsQuote(Text(at))) {
+                return at > 0 && IsPrefix(at - 1) ? at - 1 : at;
+            }
+            if (Text(at) == ")" || Text(at) == "]") {
+                const size_t open = MatchBackward(tokens_, at);
+                if (open >= at) {
+                    return at;
+                }
+                at = open;
+                if (at > 0 && Text(at - 1) == ">") {
+                    const size_t angle = MatchBackward(tokens_, at - 1);
+                    if (angle > 0 && angle < at) {
+                        at = angle - 1;
+                        continue;
+                    }
+                }
+                if (at == 0 || !IsOperand(at - 1)) {
+                    return at;
+                }
+                --at;
+            } else if (at > 1 && (Text(at - 1) == "." || Text(at - 1) == "->" || Text(at - 1) == "::")) {
+                at -= 2;
+            } else {
+                return at;
+            }
+        }
+    }
+
+    /// Of a chain such as "stream << a << b" it is the first one, since each step has its type. Kind::Unknown if there is none.
+    Operand LeftOf(size_t token, std::string_view op) const
+    {
+        if (token == 0 || !IsOperand(token - 1)) {
+            return {};
+        }
+        size_t last = token - 1;
+        while (op == "<<" || op == ">>") {
+            const size_t begin = BeginOf(last);
+            if (begin < 3 || Text(begin - 1) != op.substr(1) || Text(begin - 2) != op.substr(1) ||
+                tokens_[begin - 1].at != tokens_[begin - 2].End() || !IsOperand(begin - 3)) {
+                break;
+            }
+            last = begin - 3;
+        }
+        return OperandAt(last);
+    }
+
+    /// The expression that begins with a token, as far as the operator before it takes it.
+    Operand RightOf(size_t at) const
+    {
+        if (at + 1 < tokens_.size() && IsPrefix(at)) {
+            ++at;
+        }
+        if (Text(at) == "(") {
+            at = MatchForward(tokens_, at);
+        } else if (!IsOperand(at) || Text(at) == ")" || Text(at) == "]") {
+            return {};
+        }
+        for (;;) {
+            const std::string_view next = Text(at + 1);
+            if (next == "(" || next == "[") {
+                at = MatchForward(tokens_, at + 1);
+            } else if ((next == "." || next == "->" || next == "::") && IsName(Text(at + 2))) {
+                at += 2;
+            } else {
+                break;
+            }
+        }
+        return at < tokens_.size() ? OperandAt(at) : Operand{};
+    }
+
+    /// Those in the brackets.
+    std::vector<Operand> ArgumentsAt(size_t open) const
+    {
+        std::vector<Operand> arguments;
+        const size_t close = MatchForward(tokens_, open);
+        if (close >= tokens_.size() || close == open + 1) {
+            return arguments;
+        }
+        size_t begin = open + 1;
+        for (size_t i = open + 1; i <= close; ++i) {
+            const std::string_view text = Text(i);
+            if (i < close && (text == "(" || text == "[" || text == "{")) {
+                i = MatchForward(tokens_, i);
+                continue;
+            }
+            if (i < close && text != ",") {
+                continue;
+            }
+            // Only if it is a single expression, as "a + b" can be anything
+            Operand argument = RightOf(begin);
+            arguments.push_back(argument.last + 1 == i ? std::move(argument) : Operand{});
+            begin = i + 1;
+        }
+        return arguments;
     }
 
     /// Whether it is in a class and not in a namespace.
@@ -1386,9 +1851,10 @@ const Symbol* Nearest(const FileSymbols& present, const Target& target)
 
 } // namespace
 
-Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position)
+Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position,
+           bool exact)
 {
-    return Finder(snapshot, unsaved, path, text).At(position);
+    return Finder(snapshot, unsaved, path, text).At(position, exact);
 }
 
 TextPosition PlaceIn(const FileSymbols& present, const Target& target)
