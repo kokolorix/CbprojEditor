@@ -33,6 +33,8 @@ public:
     static constexpr int kReadOnly = 5;
     /// The text has lost the focus.
     static constexpr int kLeft = 6;
+    /// There is something to tell, see Message().
+    static constexpr int kMessage = 7;
     /// A click with Ctrl on the name or the #include at the caret, to go to what it stands for.
     static constexpr int kFollow = 8;
 
@@ -110,6 +112,16 @@ public:
     /// What is selected; several selections one after the other.
     std::wstring SelectedText() const;
 
+    /// What to do with the selection, or with the line or the comment at the caret.
+    enum class CommentCommand { ToggleLines, AddBlock, RemoveBlock };
+    void Comment(CommentCommand command);
+    /// Whether the language of the text has such comments and the text can be changed.
+    bool CanComment(CommentCommand command) const;
+    /// Why a command did nothing, or which key is to follow; empty if that is over.
+    const std::wstring& Message() const { return note_; }
+    /// Another command has come after Ctrl+K.
+    void CancelChord() { SetChord(false); }
+
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);
     /// Takes over the colors of the theme.
@@ -157,6 +169,9 @@ private:
     void OnTyped(const SCNotification& change);
     void OnInsertCheck(const SCNotification& change);
     void OnNewLine();
+    bool OnCommentKey(WPARAM key, LPARAM data);
+    void SetChord(bool begun);
+    void Tell(const std::wstring& note);
     void ShowEditMenu(POINT point);
     struct Range {
         sptr_t start = 0;
@@ -214,6 +229,8 @@ private:
         Range link;
     };
     std::optional<Press> pressed_;  ///< The mouse button on a link, which can still become a selection.
+    bool chord_ = false;            ///< Ctrl+K was pressed, and its second key is to follow.
+    std::wstring note_;
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.
