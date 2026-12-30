@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "ClearButton.h"
 #include "Theme.h"
 
 namespace {
@@ -99,6 +100,7 @@ bool FindBar::CreateControls()
     }
     SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find"));
     SetWindowSubclass(edit_, EditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    AddClearButton(edit_);
     SendMessageW(tips_, TTM_SETMAXTIPWIDTH, 0, 400);
 
     constexpr DWORD option = WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE;

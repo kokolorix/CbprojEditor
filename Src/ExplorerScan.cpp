@@ -54,15 +54,15 @@ std::wstring Escape(std::wstring_view text)
     return escaped;
 }
 
-/// Searches line by line. The total counts the matches beyond the limit as well.
+/// Searches line by line until a stop request. The total counts the matches beyond the limit as well.
 std::vector<ExplorerScan::Match> SearchText(std::wstring_view text, const std::wregex& regex, size_t limit,
-                                            size_t& total)
+                                            const std::stop_token& stop, size_t& total)
 {
     std::vector<ExplorerScan::Match> matches;
     total = 0;
     size_t line = 0;
     size_t start = 0;
-    while (start <= text.size()) {
+    while (start <= text.size() && !stop.stop_requested()) {
         const size_t end = std::min(text.find_first_of(L"\r\n", start), text.size());
         const std::wstring_view current = text.substr(start, std::min(end - start, kMaxLineLength));
         try {
@@ -184,7 +184,8 @@ struct Walker {
         ++summary.searched;
         size_t total = 0;
         const size_t room = ExplorerScan::kMaxMatches - std::min(summary.matches, ExplorerScan::kMaxMatches);
-        hit.matches = SearchText(FromUtf8(file.text), content, std::min(room, ExplorerScan::kMaxMatchesPerFile), total);
+        hit.matches =
+            SearchText(FromUtf8(file.text), content, std::min(room, ExplorerScan::kMaxMatchesPerFile), stop, total);
         summary.matches += total;
         if (total > hit.matches.size()) {
             summary.limited = true;
@@ -251,7 +252,7 @@ struct Walker {
         ++summary.visited;
         const bool archive = Zip::HasArchiveExtension(path);
         std::error_code error;
-        const uint64_t size = fs::file_size(path, error);
+        const uint64_t size = hasContent ? fs::file_size(path, error) : 0; // it takes time and only the search needs it
 
         ExplorerScan::Hit hit;
         hit.root = root;

@@ -1553,7 +1553,7 @@ void MainWindow::OnCommand(int id)
         } else if (view_.searches) { // the fields are not to be seen
             break;
         } else if (view_.filesystem) {
-            explorer_.ClearField();
+            explorer_.OnEscape();
         } else {
             filter_.Clear();
         }

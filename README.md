@@ -42,8 +42,8 @@ contains the text stay, with the nodes that lead to them, and the text is
 marked. `*` and `?` are wildcards, and `;` separates several patterns. The arrow next to it has
 two options: *Search within file contents* also finds files by their text and
 goes to the first place in the selected one, *Search within Requires* includes
-the required files. Escape or the cross clears the field; the tree is then as it
-was before.
+the required files. Escape clears the field, and so does the gray cross at its right end, which all
+fields for a search or a filter have; the tree is then as it was before.
 
 The tabs below switch between the projects and the *Filesystem* (Ctrl+Shift+E),
 the explorer of ClipWatch. It starts with the folders of the open projects;
@@ -52,7 +52,9 @@ menu, and are remembered. ZIP archives open like folders. The first field
 filters by file name, the second one (Ctrl+Shift+F) lists the lines with a text,
 in archives as well; a click on such a line goes to it. The buttons next to them
 stand for match case, whole word, regular expression and a flat list without
-folders. Ctrl and Shift select several items, and Ctrl+C copies them as files.
+folders. The search runs in the background: it starts again with every change of a field, and
+Escape stops it and keeps what was found; another Escape clears the field. Ctrl and
+Shift select several items, and Ctrl+C copies them as files.
 A double click on a `.cbproj` or `.groupproj` opens it. F5 reads the folders
 again while they are shown.
 

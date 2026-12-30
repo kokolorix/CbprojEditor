@@ -49,7 +49,7 @@ public:
     int Height() const;
 
 private:
-    enum Id { kEdit = 100, kClear, kOptions, kStatus };
+    enum Id { kEdit = 100, kOptions, kStatus };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);

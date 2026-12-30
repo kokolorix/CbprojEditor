@@ -246,6 +246,9 @@
     <ClCompile Include="Src\NewFileDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ClearButton.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\CloneDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -605,6 +608,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ProjectUses.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ClearButton.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CloneDialog.h">

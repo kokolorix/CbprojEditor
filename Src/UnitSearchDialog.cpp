@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "ClearButton.h"
 #include "DialogText.h"
 #include "Icons.h"
 #include "NamePattern.h"
@@ -175,6 +176,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     EnableWindow(GetDlgItem(hwnd, IDC_UNITS_GROUP), dialog.choice);
     const HWND name = GetDlgItem(hwnd, IDC_UNITS_NAME);
     SetWindowSubclass(name, NameProc, 0, 0);
+    AddClearButton(name);
     SendMessageW(name, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Name, * and ? are wildcards"));
     Theme::ApplyToDialog(hwnd);
     Fill(hwnd, dialog);

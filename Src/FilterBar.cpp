@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "ClearButton.h"
 #include "Theme.h"
 
 namespace {
@@ -93,17 +94,17 @@ bool FilterBar::CreateControls()
                                reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     };
     edit_ = control(WC_EDITW, L"", WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, kEdit, WS_EX_CLIENTEDGE);
-    const HWND clear   = control(WC_BUTTONW, L"\u00D7", WS_TABSTOP | BS_PUSHBUTTON, kClear);
     const HWND options = control(WC_BUTTONW, L"\u25BE", WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, kOptions);
     status_ = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS, kStatus);
     tips_ = CreateWindowExW(0, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT,
                             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, GetModuleHandleW(nullptr),
                             nullptr);
-    if (!edit_ || !clear || !options || !status_ || !tips_) {
+    if (!edit_ || !options || !status_ || !tips_) {
         return false;
     }
     SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search projects (Ctrl+Shift+P)"));
     SetWindowSubclass(edit_, EditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    AddClearButton(edit_);
     SendMessageW(tips_, TTM_SETMAXTIPWIDTH, 0, 400);
     const struct {
         HWND control;
@@ -111,7 +112,6 @@ bool FilterBar::CreateControls()
     } tips[]{
         {edit_, L"Shows only the projects and files whose name contains this. * stands for any characters, ? for one, "
                 L"and ; separates several patterns (*.dfm; Main*)."},
-        {clear, L"Clear (Escape)"},
         {options, L"Search options"},
     };
     for (const auto& [target, text] : tips) {
@@ -164,14 +164,8 @@ void FilterBar::OnCommand(int id, int code)
     switch (id) {
     case kEdit:
         if (code == EN_CHANGE) {
-            ShowWindow(GetDlgItem(hwnd_, kClear), GetWindowTextLengthW(edit_) > 0 ? SW_SHOWNA : SW_HIDE);
-            Layout();
-            SetTimer(hwnd_, kApplyTimer, kApplyDelay, nullptr);
+            SetTimer(hwnd_, kApplyTimer, GetWindowTextLengthW(edit_) > 0 ? kApplyDelay : USER_TIMER_MINIMUM, nullptr);
         }
-        break;
-    case kClear:
-        SetFocus(edit_); // before the button disappears
-        Clear();
         break;
     case kOptions:
         ShowOptions();
@@ -299,7 +293,7 @@ int FilterBar::Height() const
     return RowHeight() + 2 * Scale(kPadding) + (hasStatus_ ? TextHeight() + Scale(kPadding) : 0);
 }
 
-/// Field, clear and options in one row, the status below.
+/// Field and options in one row, the status below.
 void FilterBar::Layout()
 {
     RECT client{};
@@ -310,12 +304,8 @@ void FilterBar::Layout()
     const auto move = [this](int id, int x, int y, int w, int h) {
         MoveWindow(GetDlgItem(hwnd_, id), x, y, std::max(0, w), h, TRUE);
     };
-    int right = client.right - pad - height;
+    const int right  = client.right - pad - height;
     move(kOptions, right, pad, height, height);
-    if (GetWindowTextLengthW(edit_) > 0) {
-        right -= gap + height;
-        move(kClear, right, pad, height, height);
-    }
     move(kEdit, pad, pad, right - gap - pad, height);
     move(kStatus, pad, 2 * pad + height, client.right - 2 * pad, TextHeight());
 }
