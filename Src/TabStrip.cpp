@@ -69,13 +69,45 @@ LRESULT TabStrip::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_LBUTTONDOWN:
-        if (const int tab = TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}); tab >= 0 && tab != active_) {
-            SetActive(tab);
-            SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), kChanged),
-                         reinterpret_cast<LPARAM>(hwnd_));
+        if (const int tab = TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}); tab >= 0) {
+            if (tab != active_) {
+                SetActive(tab);
+                Notify(kChanged);
+            }
+            if (draggable_) {
+                pressed_ = tab;
+                SetCapture(hwnd_);
+            }
+        }
+        return 0;
+    case WM_LBUTTONUP:
+        if (GetCapture() == hwnd_) {
+            const bool dropped = dragging_;
+            ReleaseCapture();
+            if (dropped) {
+                Notify(kDropped);
+            }
+        }
+        return 0;
+    case WM_CAPTURECHANGED:
+        dragging_ = false;
+        return 0;
+    case WM_RBUTTONUP:
+        if (const int tab = TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}); tab >= 0) {
+            pressed_ = tab;
+            Notify(kMenu);
         }
         return 0;
     case WM_MOUSEMOVE: {
+        if (GetCapture() == hwnd_) {
+            RECT around{};
+            GetClientRect(hwnd_, &around);
+            InflateRect(&around, 0, Scale(8));
+            const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            dragging_ = !PtInRect(&around, point);
+            SetCursor(LoadCursorW(nullptr, dragging_ ? IDC_SIZEALL : IDC_ARROW));
+            return 0;
+        }
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
         TrackMouseEvent(&track);
         SetHot(TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}));
@@ -87,6 +119,18 @@ LRESULT TabStrip::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     default:
         return DefWindowProcW(hwnd_, msg, wParam, lParam);
     }
+}
+
+void TabStrip::Notify(int code) const
+{
+    SendMessageW(GetParent(hwnd_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd_), code), reinterpret_cast<LPARAM>(hwnd_));
+}
+
+void TabStrip::SetCaptions(std::vector<std::wstring> captions)
+{
+    captions_ = std::move(captions);
+    hot_      = -1;
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void TabStrip::SetActive(int index)

@@ -484,6 +484,8 @@ void ExplorerView::OnCommand(int id, int code)
     case kSearch:
         if (code == EN_CHANGE) {
             OnFieldChanged(id);
+        } else if (code == EN_SETFOCUS) {
+            owner_->OnExplorerFocus();
         }
         break;
     case kFilterCase:
@@ -1588,6 +1590,17 @@ LRESULT ExplorerView::OnNotify(NMHDR& header)
         return 0;
     case NM_CUSTOMDRAW:
         return OnCustomDraw(reinterpret_cast<NMTVCUSTOMDRAW&>(header));
+    case NM_SETFOCUS:
+        owner_->OnExplorerFocus();
+        return 0;
+    case NM_CLICK: { // on the item that is selected already, as another file may be shown by now
+        TVHITTESTINFO hit{{GET_X_LPARAM(GetMessagePos()), GET_Y_LPARAM(GetMessagePos())}};
+        ScreenToClient(tree_, &hit.pt);
+        if (TreeView_HitTest(tree_, &hit) && (hit.flags & TVHT_ONITEM) && hit.hItem == TreeView_GetSelection(tree_)) {
+            SetTimer(hwnd_, kSelectTimer, kSelectDelay, nullptr);
+        }
+        return 0;
+    }
     case NM_DBLCLK:
     case NM_RETURN: {
         const std::vector<ExplorerItem> selection = Selection();
@@ -1600,8 +1613,9 @@ LRESULT ExplorerView::OnNotify(NMHDR& header)
             owner_->OnOpenProjects({item.file}, false);
         } else {
             NotifySelection(true);
+            return TRUE; // no sound, and the tree does not take the focus back
         }
-        return header.code == NM_RETURN; // no sound
+        return header.code == NM_RETURN;
     }
     default:
         return 0;

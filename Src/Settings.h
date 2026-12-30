@@ -8,6 +8,7 @@
 #include "CodeStyles.h"
 #include "NavigationHistory.h"
 #include "OutputColors.h"
+#include "SidePages.h"
 #include "Theme.h"
 #include "ToolCommand.h"
 
@@ -26,6 +27,7 @@
 ///     Properties=1
 ///     TreeWidth=320
 ///     PropertiesWidth=400
+///     RightWidth=240
 ///     Output=0
 ///     OutputHeight=200
 ///     OutputFind=1
@@ -45,7 +47,10 @@
 ///     ShowLineEnds=0
 ///     ShowIndentGuides=0
 ///     Filesystem=0
-///     Searches=0
+///     LeftPage=Projects
+///     RightPage=WorkingFiles
+///     RightSide=1
+///     PagesOnRight=WorkingFiles
 ///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
@@ -71,8 +76,10 @@
 /// StructureHeight is in percent, like MonitorShare, the part of the output that the build monitor takes. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// HiddenButtons are those that the user has removed from the toolbar, see MainWindowToolbar.cpp for the names.
-/// LockControls is 1 if the designer neither moves nor resizes them. Filesystem is 1 if that tab is shown instead of the projects,
-/// and Searches if the saved ones are shown instead of both; they are in CbprojEditor.searches, see SavedSearches.
+/// LockControls is 1 if the designer neither moves nor resizes them. LeftPage and RightPage are those on top,
+/// RightSide is 1 if the right side is shown, and PagesOnRight has its pages, see SidePages. Filesystem is 1 if the commands are for that
+/// page and not for the projects. Before there was a right side, Filesystem and Searches told the page on the left. The
+/// saved searches are in CbprojEditor.searches, see SavedSearches.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
@@ -94,6 +101,7 @@ struct View {
     bool properties = true;
     int treeWidth = 320;
     int propertiesWidth = 400;
+    int rightWidth = 240;        ///< Of the pages on the right.
     bool output = false;         ///< The pane with the output of the last build.
     int outputHeight = 200;
     bool outputFind = true;      ///< The search bar above the output.
@@ -108,8 +116,8 @@ struct View {
     bool formGuidelines = true;
     bool lockControls = false;   ///< In the designer, for all forms.
     TextOptions text;
-    bool filesystem = false;     ///< The tab on the left; otherwise the projects.
-    bool searches = false;       ///< The tab with the saved searches is shown instead of these two.
+    SidePages pages;
+    bool filesystem = false;     ///< What is selected on that page counts; otherwise in the project tree.
     bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.

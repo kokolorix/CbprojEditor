@@ -45,8 +45,14 @@ goes to the first place in the selected one, *Search within Requires* includes
 the required files. Escape clears the field, and so does the gray cross at its right end, which all
 fields for a search or a filter have; the tree is then as it was before.
 
-The tabs below switch between the projects and the *Filesystem* (Ctrl+Shift+E),
-the explorer of ClipWatch. It starts with the folders of the open projects;
+The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, at first on the right,
+see *Open files*), the *Filesystem* (Ctrl+Shift+E) and the *Saved Searches* (Ctrl+Shift+S). Each of these pages
+except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
+of the tab, in View → Pages on the Right or in the settings. View → Right Side hides and shows the right one. With
+the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
+focus last.
+
+The *Filesystem* is the explorer of ClipWatch. It starts with the folders of the open projects;
 other folders and ZIP archives can be dropped on it or chosen in its context
 menu, and are remembered. ZIP archives open like folders. The first field
 filters by file name, the second one (Ctrl+Shift+F) lists the lines with a text,
@@ -58,7 +64,7 @@ Shift select several items, and Ctrl+C copies them as files.
 A double click on a `.cbproj` or `.groupproj` opens it. F5 reads the folders
 again while they are shown.
 
-The third tab, *Saved Searches* (Ctrl+Shift+S), keeps searches of both tabs with all
+The *Saved Searches* keep searches of the projects and of the filesystem with all
 their parameters: the texts, the options and the folders chosen for the explorer, like the
 sessions of Beyond Compare. *Save Current Search* there, or Edit → Save This Search,
 saves the present one and lets you type its name. New folders are made in the context menu,
@@ -77,8 +83,8 @@ never in the group twice. The properties
 of a group show the number of its projects and the time it took to read them.
 
 The middle shows the file of the selected node, be it a project, a group, an
-option set, a source file, a form or a header; it is empty for a node without a
-file, such as a configuration or a temporary group. The text can be edited, see
+option set, a source file, a form or a header; a node without a file, such as
+a configuration or a temporary group, leaves the present one there. The text can be edited, see
 *Editing*; it has syntax colors, line numbers and folding. A form has a designer as well,
 see *Form designer*. Ctrl+wheel, Ctrl++ and Ctrl+- zoom, and
 Ctrl+0 goes back to 100 %. The status bar shows the line and the column, or what
@@ -122,7 +128,23 @@ that is opened. View → History Length sets how many places are kept.
 A project or a group opens at the file that was shown last in it, at the same
 line and column.
 
-On the right are the properties of the selected node as the file sets them, by
+## Open files
+Several files can be open at once, each with a tab above the text. A file that is only selected in the tree
+or in the filesystem is a preview: its tab is italic, and the next selected file takes its place. It stays open once it is
+edited, or after a double click on the node or on the tab. Results of a search for units and places from messages
+stay open as well. Every file keeps its caret, its scroll position and its folded parts.
+
+Ctrl+Tab goes to the file that was used before, and further back while Ctrl is held; Ctrl+Shift+Tab goes the other way.
+Ctrl+W, Ctrl+F4, the cross or the middle mouse button closes a file; the context menu also has *Close Others* and
+*Close All*. The tabs can be dragged into another order, and if they do not fit, the wheel scrolls them and the button at the
+end lists all. Unsaved changes are not lost with a closed tab: they are saved with everything else.
+
+The *Working Files* list the open files by project, with a field to search them. The active one is bold, `*` marks
+those with changes, and a file that has changes but no tab is gray; a click opens it. Del closes the selected one.
+
+F6 and Shift+F6 go from one pane to the next.
+
+Beside the text are the properties of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →
 Properties, hides them and shows them again. The selected value is shown in full
 below the list. Option sets (`.optset`) are nodes below the configuration that
@@ -225,7 +247,7 @@ change. Without a change the file is not written at all.
   its `USEFORM` line there.
   With the unit this line is removed again, and so is the line
   `Application->CreateForm` for it, which would not compile any more.
-- **Text:** the file in the middle can be edited, in the filesystem tab as well.
+- **Text:** the file in the middle can be edited, one from the filesystem as well.
   What is typed into a project, a group or an option set shows in the tree and in
   the properties after a short pause. While such a text has errors, the tree stays
   as it was and the status bar names the error; saving is still possible. New
@@ -233,7 +255,7 @@ change. Without a change the file is not written at all.
   encoding stays; a character that it does not have becomes a question mark at
   once. The first letter beyond ASCII in a C++, Pascal or form file without a byte
   order mark is written as ANSI, as C++Builder does it. Tab belongs to the text,
-  Ctrl+Tab leaves it. Files in archives cannot be edited, nor can any text while
+  F6 leaves it. Files in archives cannot be edited, nor can any text while
   only the lines with matches are shown.
 - **Projects:** File → Add Projects adds projects to the open group, Remove (Del)
   removes the selected one from it, with its targets.
@@ -750,8 +772,8 @@ stays. The folder of the program must be writable for that.
 
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
-the theme, the sizes of the panes, whether the properties and the output are shown, the active
-tab, the options of the filters and the folders chosen for the explorer, the zoom
+the theme, the sizes of the panes, whether the properties and the output are shown, the side
+of each page and the active ones, the options of the filters and the folders chosen for the explorer, the zoom
 and the options of the file view, the recent files, the tools and whether to look for
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to
 10000. It is a plain INI file and can be edited

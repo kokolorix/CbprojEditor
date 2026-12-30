@@ -327,6 +327,15 @@
     <ClCompile Include="Src\Updater.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\Documents.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\DocumentTabs.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\WorkingFilesView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\TabStrip.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -668,6 +677,18 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Updater.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Documents.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\DocumentTabs.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\WorkingFilesView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SidePages.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TabStrip.h">

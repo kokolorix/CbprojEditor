@@ -10,12 +10,23 @@
 class TabStrip {
 public:
     static constexpr int kChanged = 1;
+    /// After a right click on a tab, see Pressed(). GetMessagePos() tells where.
+    static constexpr int kMenu = 2;
+    /// The mouse has dragged a tab out of the strip and dropped it, see Pressed(). GetMessagePos() tells where.
+    static constexpr int kDropped = 3;
 
     static bool Register(HINSTANCE instance);
     bool Create(HWND parent, int id, std::vector<std::wstring> captions);
     HWND Handle() const { return hwnd_; }
 
+    /// Keeps the active one, if it is still there, by its index.
+    void SetCaptions(std::vector<std::wstring> captions);
+    /// Lets the user drag a tab out of the strip.
+    void AllowDragging() { draggable_ = true; }
+
     int Active() const { return active_; }
+    /// The one that the last kMenu or kDropped is about.
+    int Pressed() const { return pressed_; }
     /// Sends nothing to the parent.
     void SetActive(int index);
 
@@ -31,6 +42,7 @@ private:
     std::vector<RECT> TabRects(HDC dc) const;
     int TabAt(POINT point) const;
     void SetHot(int index);
+    void Notify(int code) const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
     HWND hwnd_ = nullptr;
@@ -39,4 +51,7 @@ private:
     std::vector<std::wstring> captions_;
     int active_ = 0;
     int hot_ = -1; ///< Under the mouse, or -1.
+    int pressed_ = -1;
+    bool draggable_ = false;
+    bool dragging_ = false; ///< The mouse has left the strip with a tab.
 };

@@ -170,6 +170,38 @@ void SaveWindow(HWND hwnd)
     WriteInt(kWindow, L"Maximized", maximized);
 }
 
+static const wchar_t* PageName(Page page)
+{
+    constexpr const wchar_t* kNames[kPages]{L"Projects", L"WorkingFiles", L"Filesystem", L"Searches"};
+    return kNames[static_cast<size_t>(page)];
+}
+
+/// @param filesystem  What was on the left before there was a right side.
+static SidePages LoadPages(bool filesystem)
+{
+    SidePages pages;
+    if (const std::wstring right = Read(kView, L"PagesOnRight"); !right.empty()) { // otherwise the defaults
+        for (const Page page : {Page::WorkingFiles, Page::Filesystem, Page::Searches}) {
+            pages.Move(page, (L"," + right + L",").find(L"," + std::wstring(PageName(page)) + L",") != std::wstring::npos);
+        }
+    }
+    const std::wstring left  = Read(kView, L"LeftPage");
+    const std::wstring above = Read(kView, L"RightPage");
+    for (size_t i = 0; i < kPages; ++i) {
+        const Page page = static_cast<Page>(i);
+        if ((pages.OnRight(page) ? above : left) == PageName(page)) {
+            pages.Show(page);
+        }
+    }
+    if (left.empty()) { // from a version without a right side
+        pages.Show(ReadInt(kView, L"Searches", 0, 0, 1) != 0 ? Page::Searches
+                   : filesystem                              ? Page::Filesystem
+                                                             : Page::Projects);
+    }
+    pages.ShowRight(ReadInt(kView, L"RightSide", 1, 0, 1) != 0);
+    return pages;
+}
+
 View LoadView()
 {
     View view;
@@ -199,7 +231,8 @@ View LoadView()
     view.formGuidelines = ReadInt(kView, L"FormGuidelines", view.formGuidelines, 0, 1) != 0;
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
-    view.searches       = ReadInt(kView, L"Searches", view.searches, 0, 1) != 0;
+    view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
+    view.pages          = LoadPages(view.filesystem);
     view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
@@ -242,7 +275,15 @@ void SaveView(const View& view)
     WriteInt(kView, L"ShowLineEnds", view.text.showLineEnds);
     WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
     WriteInt(kView, L"Filesystem", view.filesystem);
-    WriteInt(kView, L"Searches", view.searches);
+    WriteInt(kView, L"RightWidth", view.rightWidth);
+    std::wstring right;
+    for (const Page page : view.pages.On(true)) {
+        right += (right.empty() ? L"" : L",") + std::wstring(PageName(page));
+    }
+    Write(kView, L"PagesOnRight", right.empty() ? L"None" : right);
+    Write(kView, L"LeftPage", PageName(view.pages.Active(false)));
+    Write(kView, L"RightPage", PageName(view.pages.Active(true)));
+    WriteInt(kView, L"RightSide", view.pages.RightWanted());
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);

@@ -165,6 +165,8 @@ void FilterBar::OnCommand(int id, int code)
     case kEdit:
         if (code == EN_CHANGE) {
             SetTimer(hwnd_, kApplyTimer, GetWindowTextLengthW(edit_) > 0 ? kApplyDelay : USER_TIMER_MINIMUM, nullptr);
+        } else if (code == EN_SETFOCUS) {
+            owner_->OnFilterFocus();
         }
         break;
     case kOptions:

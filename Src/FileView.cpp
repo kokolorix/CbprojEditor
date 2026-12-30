@@ -213,11 +213,6 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         if (wParam == VK_ESCAPE && !self.sci_(SCI_GETREADONLY)) { // as IsDialogMessageW does it otherwise
             PostMessageW(GetParent(self.hwnd_), WM_COMMAND, IDCANCEL, 0);
         }
-        if (wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0) { // as Tab itself belongs to the text
-            const HWND window = GetParent(self.hwnd_);
-            SetFocus(GetNextDlgTabItem(window, hwnd, GetKeyState(VK_SHIFT) < 0));
-            return 0;
-        }
         if (self.linesFiltered_ && (wParam == 'C' || wParam == VK_INSERT) && GetKeyState(VK_CONTROL) < 0 &&
             GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
             CopyVisibleLines(self.sci_, self.hwnd_);
@@ -549,6 +544,43 @@ void FileView::Reveal(const TextPosition& position)
     sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));
     sci_(SCI_SETSEL, static_cast<uptr_t>(start), std::max(start, end));
     sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
+}
+
+FileView::State FileView::GetState() const
+{
+    State state;
+    state.anchor = sci_(SCI_GETANCHOR);
+    state.caret  = sci_(SCI_GETCURRENTPOS);
+    state.line   = sci_(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(sci_(SCI_GETFIRSTVISIBLELINE)));
+    state.offset = static_cast<int>(sci_(SCI_GETXOFFSET));
+    for (sptr_t line = sci_(SCI_CONTRACTEDFOLDNEXT, 0); line >= 0;
+         line = sci_(SCI_CONTRACTEDFOLDNEXT, static_cast<uptr_t>(line + 1))) {
+        state.folded.push_back(line);
+    }
+    return state;
+}
+
+void FileView::Restore(const State& state)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (!state.folded.empty() && !linesFiltered_) {
+        sci_(SCI_COLOURISE, 0, -1); // which tells where the text can be folded
+        for (const sptr_t line : state.folded) {
+            if (sci_(SCI_GETFOLDLEVEL, static_cast<uptr_t>(line)) & SC_FOLDLEVELHEADERFLAG) {
+                sci_(SCI_FOLDLINE, static_cast<uptr_t>(line), SC_FOLDACTION_CONTRACT);
+            }
+        }
+    }
+    const sptr_t length = sci_(SCI_GETLENGTH);
+    sci_(SCI_SETSELECTION, static_cast<uptr_t>(std::min(state.caret, length)), std::min(state.anchor, length));
+    sci_(SCI_CHOOSECARETX);
+    if (!linesFiltered_) {
+        const sptr_t line = std::min(state.line, sci_(SCI_GETLINECOUNT) - 1);
+        sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(sci_(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line))));
+        sci_(SCI_SETXOFFSET, static_cast<uptr_t>(state.offset));
+    }
 }
 
 TextPosition FileView::Caret() const
