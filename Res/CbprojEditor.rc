@@ -29,6 +29,13 @@ BEGIN
         MENUITEM "&Undo\tCtrl+Z",                   IDM_EDIT_UNDO
         MENUITEM "&Redo\tCtrl+Y",                   IDM_EDIT_REDO
         MENUITEM SEPARATOR
+        POPUP "C&omments" // the keys are in FileView, as Ctrl+K has two of them
+        BEGIN
+            MENUITEM L"&Comment Lines In or Out\tCtrl+\x00A7", IDM_EDIT_COMMENT_LINES
+            MENUITEM "&Block Comment\tCtrl+K, C",             IDM_EDIT_COMMENT_BLOCK
+            MENUITEM "&Remove Block Comment\tCtrl+K, U",      IDM_EDIT_UNCOMMENT_BLOCK
+        END
+        MENUITEM SEPARATOR
         MENUITEM "Copy &Value",                     IDM_EDIT_COPY_VALUE
         MENUITEM "Copy All as &JSON\tCtrl+Shift+C", IDM_EDIT_COPY_JSON
         MENUITEM SEPARATOR

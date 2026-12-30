@@ -568,7 +568,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_SETFOCUS:
         SetFocus(PageHandle(view_.pages.Visible(focusPage_) ? focusPage_ : view_.pages.Active(false)));
         return 0;
+    case WM_INITMENU: // also for the keys of a command that is disabled now
+        file_.CancelChord();
+        break;
     case WM_COMMAND:
+        if (lParam == 0 || reinterpret_cast<HWND>(lParam) == toolbar_) {
+            file_.CancelChord();
+        }
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
             FinishEditing();
             return 0;
@@ -1597,6 +1603,15 @@ void MainWindow::OnCommand(int id)
     case IDM_EDIT_UNDO:
     case IDM_EDIT_REDO:
         UndoRedo(id == IDM_EDIT_UNDO);
+        break;
+    case IDM_EDIT_COMMENT_LINES:
+        file_.Comment(FileView::CommentCommand::ToggleLines);
+        break;
+    case IDM_EDIT_COMMENT_BLOCK:
+        file_.Comment(FileView::CommentCommand::AddBlock);
+        break;
+    case IDM_EDIT_UNCOMMENT_BLOCK:
+        file_.Comment(FileView::CommentCommand::RemoveBlock);
         break;
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
@@ -3897,6 +3912,11 @@ void MainWindow::OnFileCommand(int code)
     case FileView::kReadOnly:
         SetStatus(file_.ReadOnlyReason());
         break;
+    case FileView::kMessage:
+        SetStatus(!file_.Message().empty() ? file_.Message()
+                  : loose_.empty()         ? summary_
+                                           : loose_.wstring() + L" (not in the tree)");
+        break;
     case FileView::kLeft:
         PostMessageW(hwnd_, kLeftMessage, 0, 0);
         break;
@@ -4267,8 +4287,12 @@ void MainWindow::UpdateEditCommands()
     const bool inFile = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
                         IsChild(designer_.PanelHandle(), focus);
     const std::filesystem::path scope = inFile ? file_.Path() : std::wstring();
+    const auto canComment = [this](FileView::CommentCommand command) { return !Designing() && file_.CanComment(command); };
     for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
+                                      {IDM_EDIT_COMMENT_LINES, canComment(FileView::CommentCommand::ToggleLines)},
+                                      {IDM_EDIT_COMMENT_BLOCK, canComment(FileView::CommentCommand::AddBlock)},
+                                      {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},

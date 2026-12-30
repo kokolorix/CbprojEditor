@@ -33,6 +33,8 @@ public:
     static constexpr int kReadOnly = 5;
     /// The text has lost the focus.
     static constexpr int kLeft = 6;
+    /// There is something to tell, see Message().
+    static constexpr int kMessage = 7;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -108,6 +110,16 @@ public:
     /// What is selected; several selections one after the other.
     std::wstring SelectedText() const;
 
+    /// What to do with the selection, or with the line or the comment at the caret.
+    enum class CommentCommand { ToggleLines, AddBlock, RemoveBlock };
+    void Comment(CommentCommand command);
+    /// Whether the language of the text has such comments and the text can be changed.
+    bool CanComment(CommentCommand command) const;
+    /// Why a command did nothing, or which key is to follow; empty if that is over.
+    const std::wstring& Message() const { return note_; }
+    /// Another command has come after Ctrl+K.
+    void CancelChord() { SetChord(false); }
+
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);
     /// Takes over the colors of the theme.
@@ -153,6 +165,9 @@ private:
     void OnTyped(const SCNotification& change);
     void OnInsertCheck(const SCNotification& change);
     void OnNewLine();
+    bool OnCommentKey(WPARAM key, LPARAM data);
+    void SetChord(bool begun);
+    void Tell(const std::wstring& note);
     void ShowEditMenu(POINT point);
     void Notify(int code) const;
     void UpdateMargins();
@@ -192,6 +207,9 @@ private:
     bool hidden_   = false;
     bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
+
+    bool chord_ = false;            ///< Ctrl+K was pressed, and its second key is to follow.
+    std::wstring note_;
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.
