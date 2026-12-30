@@ -4,6 +4,7 @@
 #include <array>
 #include <climits>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <system_error>
 #include <tuple>
@@ -810,30 +811,48 @@ private:
 
     // --- Where to go ---
 
+    /// What a name may stand for.
+    struct Resolved {
+        std::vector<Entry> entries;
+        std::optional<Local> local;
+        bool object = false; ///< It is a member of something.
+        bool guess = false;  ///< Of what is not known, so these are all that it may be.
+    };
+
     void Use(size_t token, Found& found) const
+    {
+        Resolved resolved = Resolve(token);
+        if (!resolved.local) {
+            Usage(std::move(resolved.entries), CountArguments(token), found);
+        } else if (resolved.local->token == token) {
+            found.here = found.definition = true;
+        } else {
+            found.targets.push_back(AtToken(resolved.local->token, resolved.local->type));
+        }
+    }
+
+    Resolved Resolve(size_t token) const
     {
         const std::string_view word   = Text(token);
         const std::string_view before = token > 0 ? Text(token - 1) : std::string_view();
         const std::string scope = ScopeAt(token);
-        const std::optional<int> arguments = CountArguments(token);
         if (token > 1 && (before == "." || before == "->")) {
             const std::optional<Typed> typed = TypeOf(token - 2);
             if (const std::optional<Entry> owner = typed ? ClassOf(*typed, before == "->") : std::nullopt) {
-                Usage(Members(*owner, word), arguments, found);
+                return {.entries = Members(*owner, word), .object = true};
             } else if (!typed) { // all that it may be
                 std::vector<Entry> entries = OfKind(Lookup(word), {Kind::Variable, Kind::Function});
                 std::erase_if(entries, [](const Entry& entry) { return entry.symbol->scope.empty(); });
-                Usage(Best(std::move(entries)), arguments, found);
+                return {.entries = Best(std::move(entries)), .object = true, .guess = true};
             }
-            return;
+            return {.object = true, .guess = true};
         }
         if (before == "::" || (before == "~" && token > 1 && Text(token - 2) == "::")) {
             const std::string qualifier = Qualifier(before == "~" ? token - 1 : token);
             if (!qualifier.empty()) {
                 if (const std::optional<Entry> owner = ClassOf({qualifier, scope}, false)) {
                     if (std::vector<Entry> members = Members(*owner, word); !members.empty()) {
-                        Usage(std::move(members), arguments, found);
-                        return;
+                        return {.entries = std::move(members)};
                     }
                 }
                 const std::vector<Entry> all = Lookup(word);
@@ -845,45 +864,41 @@ private:
                     std::ranges::copy_if(all, std::back_inserter(entries),
                                          [](const Entry& entry) { return entry.symbol->scope.empty(); });
                 }
-                Usage(Best(std::move(entries), scope, true), arguments, found);
-                return;
+                return {.entries = Best(std::move(entries), scope, true)};
             }
             std::vector<Entry> entries = Lookup(word); // ::Name
             std::erase_if(entries, [](const Entry& entry) { return !entry.symbol->scope.empty(); });
-            Usage(Best(std::move(entries)), arguments, found);
-            return;
+            return {.entries = Best(std::move(entries))};
         }
-        if (const std::optional<Local> local = FindLocal(word, token)) {
-            if (local->token == token) {
-                found.here = found.definition = true;
-            } else {
-                found.targets.push_back(AtToken(local->token, local->type));
-            }
-            return;
+        if (std::optional<Local> local = FindLocal(word, token)) {
+            return {.local = std::move(local)};
         }
         for (const Entry& type : ClassesAt(token)) {
             if (std::vector<Entry> members = Members(type, word); !members.empty()) {
                 // In "TForm1::TForm1" the first one is the class, as is a base unless it is called.
                 if (std::ranges::all_of(members, [&](const Entry& entry) {
                         return entry.symbol->kind == Kind::Function && LastPart(entry.symbol->scope) == word &&
-                               (!arguments || word == type.symbol->name);
+                               (Text(token + 1) != "(" || word == type.symbol->name);
                     })) {
                     break;
                 }
-                Usage(std::move(members), arguments, found);
-                return;
+                return {.entries = std::move(members)};
             }
         }
         std::vector<Entry> entries = Lookup(word);
         const auto isMember = [this](const Entry& entry) { return IsMember(entry); };
-        if (!std::ranges::all_of(entries, isMember)) { // a member of another class needs an object
+        const bool members = std::ranges::all_of(entries, isMember);
+        if (!members) { // a member of another class needs an object
             std::erase_if(entries, isMember);
         }
         std::erase_if(entries, [&word](const Entry& entry) { // a constructor is found with its class
             return entry.symbol->kind == Kind::Function && LastPart(entry.symbol->scope) == word;
         });
-        const bool type = std::ranges::any_of(entries, [](const Entry& entry) { return entry.symbol->kind == Kind::Class; });
-        Usage(Best(std::move(entries), scope, type), arguments, found);
+        const bool type  = std::ranges::any_of(entries, [](const Entry& entry) { return entry.symbol->kind == Kind::Class; });
+        const bool guess = members && std::ranges::any_of(entries, [](const Entry& entry) { // of a base class nobody knows
+            return entry.symbol->kind == Kind::Function || entry.symbol->kind == Kind::Variable;
+        });
+        return {.entries = Best(std::move(entries), scope, type), .guess = guess};
     }
 
     /// Whether it is in a class and not in a namespace.
@@ -919,8 +934,8 @@ private:
         return count;
     }
 
-    /// To the definitions of what is used, or to the declarations if there are none.
-    void Usage(std::vector<Entry> entries, std::optional<int> arguments, Found& found) const
+    /// Only the overloads that take so many arguments, if there are any.
+    static void KeepFitting(std::vector<Entry>& entries, std::optional<int> arguments)
     {
         if (arguments) {
             const auto fits = [&arguments](const Entry& entry) {
@@ -931,6 +946,12 @@ private:
                 std::erase_if(entries, [&fits](const Entry& entry) { return !fits(entry); });
             }
         }
+    }
+
+    /// To the definitions of what is used, or to the declarations if there are none.
+    void Usage(std::vector<Entry> entries, std::optional<int> arguments, Found& found) const
+    {
+        KeepFitting(entries, arguments);
         for (const Entry& entry : entries) {
             if (entry.symbol->definition) {
                 AddTarget(entry, found);
@@ -1055,6 +1076,205 @@ private:
         return found;
     }
 
+    // --- References ---
+
+public:
+    Subject SubjectAt(size_t position) const
+    {
+        Subject subject;
+        size_t begin = std::min(position, text_.size());
+        size_t end   = begin;
+        while (begin > 0 && cpp::IsWord(text_[begin - 1])) {
+            --begin;
+        }
+        while (end < text_.size() && cpp::IsWord(text_[end])) {
+            ++end;
+        }
+        const std::string_view word = text_.substr(begin, end - begin);
+        if (!IsName(word) && word != "operator") {
+            return subject;
+        }
+        const std::optional<size_t> token = TokenAt(begin);
+        std::vector<Entry> entries;
+        if (const Symbol* declared = DeclaredHere(begin)) {
+            entries.push_back({declared->name, declared, file_.get()});
+        } else if (word == "operator" || (!token && !InDirective(begin))) {
+            return subject;
+        } else if (!token) {
+            entries = Best(OfKind(Lookup(word), {Kind::Macro}));
+        } else {
+            Resolved resolved = Resolve(*token);
+            if (resolved.local) {
+                subject.word  = word;
+                subject.label = std::string(word) + (resolved.local->type.empty() ? "" : " : " + resolved.local->type);
+                subject.files.push_back(file_->path);
+                subject.local = tokens_[resolved.local->token].at;
+                return subject;
+            }
+            entries = std::move(resolved.entries);
+            KeepFitting(entries, CountArguments(*token));
+        }
+        subject.word  = word;
+        subject.label = word;
+        for (Entry& entry : entries) { // a constructor is called with the name of its class
+            if (const std::optional<Entry> owner = OwnerOf(entry)) {
+                entry = *owner;
+            }
+        }
+        for (int pass = 0; pass < 2; ++pass) { // from a declaration to the definition and from there to the others
+            for (const Entry& entry : std::vector(entries)) {
+                for (const bool definition : {true, false}) {
+                    for (const Entry& other : Counterparts(entry, definition)) {
+                        if (std::ranges::none_of(entries, [&other](const Entry& e) { return e.symbol == other.symbol; })) {
+                            entries.push_back(other);
+                        }
+                    }
+                }
+            }
+        }
+        for (const Entry& entry : entries) {
+            if (subject.keys.insert(KeyOfEntry(entry)).second) {
+                subject.files.push_back(entry.file->path);
+            }
+            subject.member = subject.member || IsMember(entry);
+        }
+        if (!entries.empty()) {
+            const auto best = std::ranges::find_if(entries, [](const Entry& e) { return e.symbol->definition; });
+            const Symbol& symbol = best == entries.end() ? *entries.front().symbol : *best->symbol;
+            subject.label = symbol.Label();
+            subject.kind  = symbol.kind;
+        }
+        return subject;
+    }
+
+    std::vector<Reference> ReferencesTo(const Subject& subject) const
+    {
+        std::vector<Reference> references;
+        std::vector<std::string_view> directives;
+        cpp::ForEachPart(text_, [&directives](cpp::Part part, std::string_view piece) {
+            if (part == cpp::Part::Directive) {
+                directives.push_back(piece);
+            }
+        });
+        const auto directive = [&](size_t at) {
+            const auto it = std::ranges::find_if(directives, [&](std::string_view piece) {
+                const auto begin = static_cast<size_t>(piece.data() - text_.data());
+                return at >= begin && at < begin + piece.size();
+            });
+            return it == directives.end() ? std::string_view() : *it;
+        };
+        ForEachWord(text_, subject.word, [&](size_t at) {
+            Reference reference;
+            if (Classify(subject, at, directive(at), reference)) {
+                reference.at = at;
+                references.push_back(std::move(reference));
+            }
+        });
+        return references;
+    }
+
+    /// Calls back with the places of the whole word.
+    static void ForEachWord(std::string_view text, std::string_view word, const std::function<void(size_t)>& take)
+    {
+        for (size_t at = text.find(word); at != text.npos; at = text.find(word, at + word.size())) {
+            const size_t end = at + word.size();
+            if ((at == 0 || !cpp::IsWord(text[at - 1])) && (end == text.size() || !cpp::IsWord(text[end]))) {
+                take(at);
+            }
+        }
+    }
+
+private:
+    /// Returns false if it is something else with the same name.
+    bool Classify(const Subject& subject, size_t at, std::string_view directive, Reference& reference) const
+    {
+        const std::optional<size_t> token = TokenAt(at);
+        if (subject.local) {
+            const std::string_view before = token && *token > 0 ? Text(*token - 1) : std::string_view();
+            if (!token || before == "." || before == "->" || before == "::") {
+                return false;
+            }
+            const std::optional<Local> local = FindLocal(subject.word, *token);
+            reference.kind = at == subject.local ? Reference::Kind::Definition : Reference::Kind::Use;
+            return local && tokens_[local->token].at == subject.local;
+        }
+        if (const Symbol* declared = DeclaredHere(at)) {
+            const Entry entry{declared->name, declared, file_.get()};
+            if (Means(entry, subject)) {
+                reference.kind = declared->definition ? Reference::Kind::Definition : Reference::Kind::Declaration;
+                return true;
+            }
+            const std::optional<Entry> owner = OwnerOf(entry);
+            return owner && Means(*owner, subject);
+        }
+        if (!token) {
+            if (directive.empty() || directive.substr(0, directive.find_first_of("\"<")).find("include") != directive.npos) {
+                reference.kind = Reference::Kind::Text;
+                return true;
+            }
+            const std::vector<Entry> macros = Best(OfKind(Lookup(subject.word), {Kind::Macro}));
+            if (!macros.empty()) {
+                return std::ranges::any_of(macros, [&](const Entry& entry) { return Means(entry, subject); });
+            }
+            reference.certain = false; // in the text of a macro
+            return true;
+        }
+        Resolved resolved = Resolve(*token);
+        if (resolved.local || (resolved.object && !subject.member && !subject.keys.empty())) {
+            return false;
+        }
+        if (resolved.object && resolved.guess) { // any class can be meant, not only the nearest one
+            reference.certain = false;
+            return true;
+        }
+        KeepFitting(resolved.entries, CountArguments(*token));
+        reference.certain = !resolved.guess && !resolved.entries.empty();
+        return resolved.entries.empty() ||
+               std::ranges::any_of(resolved.entries, [&](const Entry& entry) { return Means(entry, subject); });
+    }
+
+    bool Means(const Entry& entry, const Subject& subject) const
+    {
+        const auto [it, added] = means_.try_emplace(entry.symbol, false);
+        if (added) {
+            const auto known = [&](const Entry& other) { return subject.keys.contains(KeyOfEntry(other)); };
+            it->second = known(entry) || std::ranges::any_of(Counterparts(entry, true), known) ||
+                         std::ranges::any_of(Counterparts(entry, false), known);
+        }
+        return it->second;
+    }
+
+    /// The same for the same symbol after the file was read again.
+    static std::string KeyOfEntry(const Entry& entry)
+    {
+        return ToUtf8(KeyOf(entry.file->path)) + '|' + entry.symbol->Label();
+    }
+
+    /// The class of a constructor or destructor.
+    std::optional<Entry> OwnerOf(const Entry& entry) const
+    {
+        const Symbol& symbol = *entry.symbol;
+        const std::string_view name = symbol.name.starts_with('~') ? symbol.name.substr(1) : symbol.name;
+        return symbol.kind == Kind::Function && !symbol.scope.empty() && LastPart(symbol.scope) == name
+                   ? FindType(symbol.scope, {})
+                   : std::nullopt;
+    }
+
+    std::optional<size_t> TokenAt(size_t position) const
+    {
+        const auto token = std::ranges::lower_bound(tokens_, position, {}, &cpp::Token::at);
+        return token == tokens_.end() || token->at != position ? std::nullopt
+                                                               : std::optional(static_cast<size_t>(token - tokens_.begin()));
+    }
+
+    /// The symbol whose name in its declaration or definition begins with the word at this place.
+    const Symbol* DeclaredHere(size_t position) const
+    {
+        const size_t begin = position > 0 && code_[position - 1] == '~' ? position - 1 : position;
+        const auto symbol = std::ranges::find(file_->symbols, begin, &Symbol::at);
+        return symbol == file_->symbols.end() ? nullptr : &*symbol;
+    }
+
     const Snapshot& snapshot_;
     std::string_view text_;
     std::string code_;
@@ -1066,17 +1286,89 @@ private:
     mutable std::unordered_map<std::string, bool> isClass_;
     mutable std::unordered_map<const FileSymbols*, const Snapshot::File*> files_;
     mutable std::unordered_map<const Snapshot::File*, std::unordered_map<const Snapshot::File*, int>> reach_;
+    mutable std::unordered_map<const Symbol*, bool> means_; ///< The subject.
     mutable int depth_ = 0;
 };
 
-} // namespace
-
-Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position)
+/// A form names the class of each object, and as values its own components and methods.
+std::vector<Reference> ReferencesInForm(const Subject& subject, const fs::path& path, std::string_view text)
 {
-    return Finder(snapshot, unsaved, path, text).At(position);
+    std::vector<Reference> references;
+    const bool own = std::ranges::any_of(subject.files, [&path](const fs::path& file) { return SameUnit(file, path); });
+    const bool type = subject.kind == Kind::Class;
+    if (subject.local || (!type && !subject.member)) {
+        return references;
+    }
+    Finder::ForEachWord(text, subject.word, [&](size_t at) {
+        std::string_view before = text.substr(0, at);
+        before.remove_prefix(before.find_last_of("\r\n") + 1); // npos + 1 is 0
+        before.remove_prefix(std::min(before.find_first_not_of(" \t"), before.size()));
+        const bool object = before.starts_with("object ") || before.starts_with("inherited ") || before.starts_with("inline ");
+        const bool value  = !object && before.find(" = ") != before.npos && before.find('\'') == before.npos;
+        const bool colon  = before.ends_with(": ");
+        const bool other  = value && before.ends_with('.'); // DataModule1.Name
+        if (type ? object && (colon || before.find(' ') + 1 == before.size()) : (object && !colon && own) || (value && (own || other))) {
+            references.push_back({.kind = Reference::Kind::Form, .certain = type || !other, .at = at});
+        }
+    });
+    return references;
 }
 
-TextPosition PlaceIn(const FileSymbols& present, const Target& target)
+/// The line without the spaces around it, cut off if it is long.
+void ReadLine(std::string_view text, size_t begin, size_t end, Reference& reference)
+{
+    constexpr size_t kBefore = 160; // characters
+    constexpr size_t kLength = 400;
+    const std::wstring before = FromUtf8(text.substr(begin, reference.at - begin));
+    reference.position.column = before.size();
+    reference.line = before + FromUtf8(text.substr(reference.at, end - reference.at));
+    const size_t first = std::min(before.find_first_not_of(L" \t"), before.size());
+    const size_t cut   = before.size() - first > kBefore ? before.size() - kBefore / 2 : first;
+    reference.line     = (cut > first ? L"..." : L"") + reference.line.substr(cut, kLength);
+    reference.start    = before.size() - cut + (cut > first ? 3 : 0);
+    reference.line.erase(reference.line.find_last_not_of(L" \t") + 1);
+    std::ranges::replace(reference.line, L'\t', L' ');
+}
+
+/// The place and the line of each one; they are in the order of the text.
+void Locate(std::string_view text, size_t length, std::vector<Reference>& references)
+{
+    size_t line  = 0;
+    size_t begin = 0;
+    for (Reference& reference : references) {
+        size_t end = text.find_first_of("\r\n", begin);
+        while (end < reference.at) {
+            begin = end + (text.substr(end, 2) == "\r\n" ? 2 : 1);
+            end   = text.find_first_of("\r\n", begin);
+            ++line;
+        }
+        reference.position.line   = line;
+        reference.position.length = length;
+        ReadLine(text, begin, std::min(end, text.size()), reference);
+    }
+}
+
+/// The nearest place with the same line.
+std::optional<Reference> NearestPlace(std::string_view text, const Subject& subject, const Reference& reference)
+{
+    std::vector<Reference> places;
+    Finder::ForEachWord(text, subject.word, [&places](size_t at) { places.push_back({.at = at}); });
+    Locate(text, reference.position.length, places);
+    std::optional<Reference> nearest;
+    const auto distance = [&reference](const Reference& place) {
+        return place.position.line > reference.position.line ? place.position.line - reference.position.line
+                                                             : reference.position.line - place.position.line;
+    };
+    for (Reference& place : places) {
+        if (place.line == reference.line && place.start == reference.start &&
+            (!nearest || distance(place) < distance(*nearest))) {
+            nearest = std::move(place);
+        }
+    }
+    return nearest;
+}
+
+const Symbol* Nearest(const FileSymbols& present, const Target& target)
 {
     const Symbol* nearest = nullptr;
     const auto distance = [&target](const Symbol& symbol) {
@@ -1089,7 +1381,77 @@ TextPosition PlaceIn(const FileSymbols& present, const Target& target)
             nearest = &symbol;
         }
     }
+    return nearest;
+}
+
+} // namespace
+
+Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position)
+{
+    return Finder(snapshot, unsaved, path, text).At(position);
+}
+
+TextPosition PlaceIn(const FileSymbols& present, const Target& target)
+{
+    const Symbol* nearest = Nearest(present, target);
     return nearest ? nearest->position : target.position;
+}
+
+Subject SubjectAt(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text,
+                  size_t position)
+{
+    Subject subject = Finder(snapshot, unsaved, path, text).SubjectAt(position);
+    size_t begin = std::min(position, text.size());
+    while (begin > 0 && cpp::IsWord(text[begin - 1])) {
+        --begin;
+    }
+    std::vector<Reference> origin{{.at = begin}};
+    Locate(text, FromUtf8(subject.word).size(), origin);
+    subject.from   = path;
+    subject.origin = std::move(origin.front());
+    return subject;
+}
+
+Subject Again(const Snapshot& snapshot, const Unsaved& unsaved, const Subject& subject, std::string_view text)
+{
+    const std::optional<Reference> origin = NearestPlace(text, subject, subject.origin);
+    Subject present = origin ? SubjectAt(snapshot, unsaved, subject.from, text, origin->at) : Subject();
+    if (present.word == subject.word && present.local.has_value() == subject.local.has_value()) {
+        return present;
+    }
+    return subject.local ? Subject() : subject; // the line is gone, but not what it was about
+}
+
+Subject SubjectOf(const Snapshot& snapshot, const Unsaved& unsaved, const Target& target, std::string_view text)
+{
+    const std::shared_ptr<const FileSymbols> present = Parse(target.path, text);
+    const Symbol* symbol = Nearest(*present, target);
+    return symbol ? SubjectAt(snapshot, unsaved, target.path, text, symbol->at + (symbol->name.starts_with('~') ? 1 : 0))
+                  : Subject();
+}
+
+std::vector<Reference> ReferencesIn(const Snapshot& snapshot, const Unsaved& unsaved, const Subject& subject,
+                                    const fs::path& path, std::string_view text)
+{
+    if (subject.word.empty() || text.find(subject.word) == text.npos) { // so in most files there is nothing to do
+        return {};
+    }
+    std::vector<Reference> references = IsFormFile(path) ? ReferencesInForm(subject, path, text)
+                                                         : Finder(snapshot, unsaved, path, text).ReferencesTo(subject);
+    Locate(text, FromUtf8(subject.word).size(), references);
+    return references;
+}
+
+TextPosition PlaceIn(std::string_view text, const Subject& subject, const Reference& reference)
+{
+    const std::optional<Reference> place = NearestPlace(text, subject, reference);
+    return place ? place->position : reference.position;
+}
+
+bool IsFormFile(const fs::path& path)
+{
+    const std::wstring extension = ToLower(path.extension().native());
+    return extension == L".dfm" || extension == L".fmx";
 }
 
 bool IsCppFile(const fs::path& path)

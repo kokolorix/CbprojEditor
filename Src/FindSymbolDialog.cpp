@@ -40,6 +40,7 @@ struct Dialog {
     std::vector<Listed> all;   ///< By name.
     std::vector<Listed> shown; ///< The rows of the list.
     std::optional<symbols::Target> chosen;
+    bool references = false;   ///< Are wanted, not the symbol itself.
 };
 
 /// By the name with its scope, without regard to the case.
@@ -131,6 +132,7 @@ void Fill(HWND hwnd, Dialog& dialog)
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(list, nullptr, TRUE);
     EnableWindow(GetDlgItem(hwnd, IDOK), !dialog.shown.empty());
+    EnableWindow(GetDlgItem(hwnd, IDC_SYMBOLS_REFERENCES), !dialog.shown.empty());
     SetWindowTextW(hwnd, std::format(L"Find Symbol [{} of {}]{}", dialog.shown.size(), dialog.all.size(),
                                      dialog.index.Busy() ? L" - still reading files" : L"")
                              .c_str());
@@ -360,7 +362,12 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             SetFocus(GetDlgItem(hwnd, IDC_SYMBOLS_NAME));
             return TRUE;
         }
+        case IDC_SYMBOLS_REFERENCES:
+            dialog->references = true;
+            Choose(hwnd, *dialog);
+            return TRUE;
         case IDOK:
+            dialog->references = false;
             Choose(hwnd, *dialog);
             return TRUE;
         case IDCANCEL:
@@ -379,10 +386,12 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 } // namespace
 
 std::optional<symbols::Target> ShowFindSymbol(HWND owner, const symbols::Index& index, const symbols::Unsaved& unsaved,
-                                              const std::wstring& text, SymbolOptions& options)
+                                              const std::wstring& text, SymbolOptions& options,
+                                              bool& references)
 {
-    Dialog dialog{index, unsaved, text, options, nullptr, {}, {}, std::nullopt};
+    Dialog dialog{index, unsaved, text, options, nullptr, {}, {}, std::nullopt, false};
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SYMBOLS), owner, DialogProc,
                     reinterpret_cast<LPARAM>(&dialog));
+    references = dialog.references;
     return std::move(dialog.chosen);
 }

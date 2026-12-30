@@ -167,6 +167,7 @@
     <ClCompile Include="Src\SymbolIndex.cpp" />
     <ClCompile Include="Src\SymbolList.cpp" />
     <ClCompile Include="Src\SymbolSearch.cpp" />
+    <ClCompile Include="Src\ReferenceSearch.cpp" />
     <ClCompile Include="Src\Symbols.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
@@ -197,6 +198,7 @@
     <ClCompile Include="Src\Unit.cpp" />
     <ClCompile Include="Src\PropertyPanel.cpp" />
     <ClCompile Include="Src\SearchesView.cpp" />
+    <ClCompile Include="Src\ReferencesView.cpp" />
     <ClCompile Include="Src\Settings.cpp" />
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
@@ -318,6 +320,7 @@
     <ClInclude Include="Src\Unit.h" />
     <ClInclude Include="Src\PropertyPanel.h" />
     <ClInclude Include="Src\SearchesView.h" />
+    <ClInclude Include="Src\ReferencesView.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\Updater.h" />
@@ -351,6 +354,7 @@
     <ClInclude Include="Src\SymbolIndex.h" />
     <ClInclude Include="Src\SymbolList.h" />
     <ClInclude Include="Src\SymbolSearch.h" />
+    <ClInclude Include="Src\ReferenceSearch.h" />
     <ClInclude Include="Src\Symbols.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />

@@ -130,6 +130,18 @@ projects. What is declared in one of them and defined in another one is listed o
 (Alt+P) leaves out the headers from elsewhere, *Fuzzy search* (Alt+F) also finds names with other letters in between, and
 *Classes and enums* (Alt+C) lists only types. A name that is selected in the text is what the dialog looks for at first.
 
+Edit → Find References (Shift+Alt+F), also in the context menu of the text, in the toolbar and as a button of Find Symbol,
+lists where the symbol at the caret is used, by project and file, below the text. It looks for the symbol and not only for its
+name: other overloads, members of other classes and local variables with the same name are left out, and for a variable of a
+function only that function counts. The search covers the files of all open projects with their forms, where events and
+components are named, and the headers they include, but not those of C++Builder. Declarations and definitions have the icon of
+the symbol. Where the type of an object is not known, the line has a question mark, which *Uncertain* hides, and
+*Comments* also shows the name in comments and strings; the bar tells how many are hidden. The filter keeps the lines that
+contain all its words, in their text or in the path of the file. While the files are still being read, the list is completed
+as soon as that is done. Enter or a double click goes to the place, F8 and
+Shift+F8 go to the next and the previous one, also from the text, and Ctrl+C copies the lines. Escape closes the list. If the
+output of a build is open as well, tabs below switch between the two.
+
 For that, the C++ files of all open projects and the headers they include, also those of C++Builder, are read in the
 background, and again when they have changed; what is not saved yet counts as well. It is not a compiler: macros
 are not expanded, and of `#if` both branches count.

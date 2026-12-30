@@ -68,6 +68,8 @@ constexpr int kMonitorId       = 114;
 constexpr int kWorkingId       = 115;
 constexpr int kRightTabsId     = 116;
 constexpr int kDocumentTabsId  = 117;
+constexpr int kReferencesId    = 118;
+constexpr int kBottomTabsId    = 119;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -464,6 +466,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kLoadedMessage:
         OnLoaded(wParam);
         return 0;
+    case kReferencesMessage:
+        OnReferencesFound(wParam);
+        return 0;
     case kSearchedMessage:
         OnContentsSearched(wParam);
         return 0;
@@ -523,6 +528,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (wParam == kTreeTimer) {
             CommitText();
             UpdateTree();
+            return 0;
+        }
+        if (wParam == kReferencesTimer) {
+            CompleteReferences();
             return 0;
         }
         if (wParam == kProgressTimer) {
@@ -597,6 +606,34 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
+        if (LOWORD(wParam) == kReferencesId) {
+            switch (HIWORD(wParam)) {
+            case ReferencesView::kGo:
+                GoToReference();
+                break;
+            case ReferencesView::kRefresh:
+                SearchReferencesAgain();
+                break;
+            case ReferencesView::kClose:
+                ShowReferences(false);
+                break;
+            case ReferencesView::kOptions:
+                view_.references = referencesView_.Options();
+                SaveView();
+                break;
+            default:
+                break;
+            }
+            return 0;
+        }
+        if (LOWORD(wParam) == kBottomTabsId) {
+            if (HIWORD(wParam) == TabStrip::kChanged) {
+                referencesOnTop_ = bottomTabs_.Active() == 1;
+                ShowBottom();
+                SetFocus(referencesOnTop_ ? referencesView_.Handle() : output_.Handle());
+            }
+            return 0;
+        }
         if (LOWORD(wParam) == kMonitorId) {
             if (HIWORD(wParam) == BuildMonitor::kGo) {
                 SetFocus(output_.Handle());
@@ -610,7 +647,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // The button is for the file.
         if ((LOWORD(wParam) == IDM_EDIT_FIND || LOWORD(wParam) == IDM_EDIT_FIND_NEXT ||
              LOWORD(wParam) == IDM_EDIT_FIND_PREVIOUS) &&
-            reinterpret_cast<HWND>(lParam) != toolbar_ && view_.output && (output_.HasFocus() || !file_.HasText())) {
+            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputOnTop() && (output_.HasFocus() || !file_.HasText())) {
             if (LOWORD(wParam) == IDM_EDIT_FIND) {
                 output_.ShowFind();
             } else {
@@ -891,6 +928,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         loader_.Cancel();
         generator_.Cancel();
         buildRun_.Stop();
+        referenceSearch_.Cancel();
         symbols_.Stop();
         RemoveBuildSolution();
         Updater::Stop();
@@ -916,7 +954,9 @@ bool MainWindow::CreateControls()
         !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
         !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
-        !monitor_.Create(hwnd_, kMonitorId) || !rightTabs_.Create(hwnd_, kRightTabsId, {})) {
+        !monitor_.Create(hwnd_, kMonitorId) ||
+        !referencesView_.Create(hwnd_, kReferencesId, view_.references) ||
+        !bottomTabs_.Create(hwnd_, kBottomTabsId, {L"Output", L"References"}) || !rightTabs_.Create(hwnd_, kRightTabsId, {})) {
         return false;
     }
     tabs_.AllowDragging();
@@ -968,6 +1008,8 @@ void MainWindow::ApplyDpi()
     properties_.SetFont(font, dpi_);
     output_.SetFont(font, dpi_);
     monitor_.SetFont(font, dpi_);
+    referencesView_.SetFont(font, dpi_);
+    bottomTabs_.SetFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (font_) {
@@ -987,6 +1029,7 @@ void MainWindow::UpdateIcons()
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
     working_.SetIcons(icons);
+    referencesView_.SetIcons(icons);
     if (icons_) {
         ImageList_Destroy(icons_);
     }
@@ -1037,6 +1080,8 @@ void MainWindow::ApplyTheme()
     properties_.ApplyTheme();
     output_.ApplyTheme();
     monitor_.ApplyTheme();
+    referencesView_.ApplyTheme();
+    bottomTabs_.ApplyTheme();
     UpdateIcons();
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
@@ -1194,10 +1239,10 @@ RECT MainWindow::RightSplitterRect() const
     return {left, tree.top, left + width, tree.bottom};
 }
 
-/// Between the file and the output of a build; empty while that is hidden.
+/// Between the file and what is below it; empty while that is hidden.
 RECT MainWindow::OutputSplitterRect() const
 {
-    if (!view_.output) {
+    if (!BottomVisible()) {
         return {};
     }
     RECT client{};
@@ -1214,7 +1259,7 @@ RECT MainWindow::OutputSplitterRect() const
 /// Between the build monitor and the output; empty while one of them is hidden.
 RECT MainWindow::MonitorSplitterRect() const
 {
-    if (!view_.output || !view_.monitor) {
+    if (!OutputOnTop() || !view_.monitor) {
         return {};
     }
     const RECT above = OutputSplitterRect();
@@ -1222,7 +1267,8 @@ RECT MainWindow::MonitorSplitterRect() const
     const int space  = std::max<int>(0, above.right - above.left - width);
     const int least  = std::min(Scale(kMinMonitorWidth), space / 2);
     const int left   = above.left + std::clamp(MulDiv(space, view_.monitorShare, 100), least, space - least);
-    return {left, above.bottom, left + width, TreeSplitterRect().bottom};
+    const LONG tabs = references_ ? bottomTabs_.Height() : 0;
+    return {left, above.bottom, left + width, std::max(above.bottom, TreeSplitterRect().bottom - tabs)};
 }
 
 void MainWindow::StartDragging(POINT point)
@@ -1317,10 +1363,16 @@ void MainWindow::Layout()
     properties_.Move(area(Page::Properties));
     designer_.MovePanel(area(Page::Properties));
     RECT middle{splitter.right, splitter.top, side, splitter.bottom};
-    if (view_.output) {
+    if (BottomVisible()) {
         const RECT output = OutputSplitterRect();
         RECT below{output.left, output.bottom, output.right, splitter.bottom};
-        if (view_.monitor) {
+        if (view_.output && references_) {
+            const LONG top = std::max<LONG>(below.top, below.bottom - bottomTabs_.Height());
+            MoveWindow(bottomTabs_.Handle(), below.left, top, std::max(0L, below.right - below.left), below.bottom - top, TRUE);
+            below.bottom = top;
+        }
+        referencesView_.Move(below);
+        if (OutputOnTop() && view_.monitor) {
             const RECT monitor = MonitorSplitterRect();
             monitor_.Move({below.left, below.top, monitor.left, below.bottom});
             below.left = monitor.right;
@@ -1472,12 +1524,15 @@ void MainWindow::OnCommand(int id)
         StopBuild();
         break;
     case IDM_VIEW_OUTPUT:
-        ShowOutput(!view_.output);
+        ShowOutput(!OutputOnTop());
         SaveView();
         break;
     case IDM_VIEW_MONITOR: // it cannot be there without the output
-        ShowMonitor(!(view_.output && view_.monitor));
+        ShowMonitor(!(OutputOnTop() && view_.monitor));
         SaveView();
+        break;
+    case IDM_VIEW_REFERENCES:
+        ShowReferences(!(references_ && !OutputOnTop()));
         break;
     case IDM_OUTPUT_COLORS:
         ConfigureOutputColors();
@@ -1656,6 +1711,13 @@ void MainWindow::OnCommand(int id)
             CancelLoading();
         } else if (generator_.Running()) {
             generator_.Stop();
+        } else if (referencesView_.HasFocus()) {
+            if (referenceSearch_.Running()) {
+                referenceSearch_.Cancel();
+                referencesView_.ShowProblem(L"The search was stopped");
+            } else if (!referencesView_.OnEscape()) {
+                ShowReferences(false);
+            }
         } else if (output_.HasFocus()) {
             if (!output_.OnEscape()) {
                 ShowOutput(false);
@@ -1770,6 +1832,15 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_FIND_SYMBOL:
         FindSymbol();
+        break;
+    case IDM_FIND_REFERENCES:
+        FindReferences();
+        break;
+    case IDM_REFERENCE_NEXT:
+    case IDM_REFERENCE_PREVIOUS:
+        if (references_) {
+            referencesView_.Next(id == IDM_REFERENCE_NEXT);
+        }
         break;
     case IDM_LIST_SYMBOLS:
         if (!Designing()) {
@@ -3698,7 +3769,7 @@ void MainWindow::UpdateFindCommands()
 {
     const bool text = file_.HasText();
     for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
-        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || view_.output ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || OutputOnTop() ? MF_ENABLED : MF_GRAYED));
     }
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && file_.FindVisible(), 0));
@@ -4322,6 +4393,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_LIST_SYMBOLS, !Designing() && file_.SymbolsVisible()},
                                       {IDM_GO_TO_SYMBOL, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
+                                      {IDM_FIND_REFERENCES, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
                                       {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(file_.Path())},
                                       {IDM_GO_TO_FORM, FormShown() || symbols::IsCppFile(file_.Path())},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
@@ -4691,19 +4763,18 @@ void MainWindow::RemoveBuildSolution()
 void MainWindow::ShowOutput(bool show)
 {
     view_.output = show;
-    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_OUTPUT, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
-    if (!show && (output_.HasFocus() || GetFocus() == monitor_.Handle())) {
-        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    if (show) {
+        referencesOnTop_ = false;
+    } else if (output_.HasFocus() || GetFocus() == monitor_.Handle()) {
+        LeaveBottom();
     }
-    ShowWindow(output_.Handle(), show ? SW_SHOWNA : SW_HIDE);
-    ShowMonitor(show && view_.monitor);
-    UpdateFindCommands();
+    ShowBottom();
 }
 
 /// With the output if that is hidden; to hide the monitor leaves the output.
 void MainWindow::ShowMonitor(bool show)
 {
-    if (show && !view_.output) {
+    if (show && !OutputOnTop()) {
         view_.monitor = true;
         ShowOutput(true);
         return;
@@ -4711,11 +4782,47 @@ void MainWindow::ShowMonitor(bool show)
     if (view_.output) { // otherwise it comes back with the output
         view_.monitor = show;
     }
-    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_MONITOR, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
     if (!show && GetFocus() == monitor_.Handle()) {
         SetFocus(output_.Handle());
     }
-    ShowWindow(monitor_.Handle(), show ? SW_SHOWNA : SW_HIDE);
+    ShowBottom();
+}
+
+void MainWindow::ShowReferences(bool show)
+{
+    references_ = show;
+    referencesOnTop_ = show;
+    if (!show && referencesView_.HasFocus()) {
+        LeaveBottom();
+    }
+    ShowBottom();
+}
+
+/// The focus goes back to the file.
+void MainWindow::LeaveBottom()
+{
+    SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+}
+
+/// What is to be seen below the file.
+void MainWindow::ShowBottom()
+{
+    const bool output  = OutputOnTop();
+    const bool monitor = output && view_.monitor;
+    const bool references = references_ && !output;
+    ShowWindow(output_.Handle(), output ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(monitor_.Handle(), monitor ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(referencesView_.Handle(), references ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(bottomTabs_.Handle(), view_.output && references_ ? SW_SHOWNA : SW_HIDE);
+    bottomTabs_.SetActive(references ? 1 : 0);
+    for (const auto& [id, shown] :
+         {std::pair{IDM_VIEW_OUTPUT, output}, {IDM_VIEW_MONITOR, monitor}, {IDM_VIEW_REFERENCES, references}}) {
+        CheckMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
+    }
+    for (const int id : {IDM_REFERENCE_NEXT, IDM_REFERENCE_PREVIOUS}) {
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (references_ ? MF_ENABLED : MF_GRAYED));
+    }
+    UpdateFindCommands();
     Layout();
 }
 

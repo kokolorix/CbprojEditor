@@ -21,6 +21,12 @@ struct SymbolOptions {
     bool operator==(const SymbolOptions&) const = default;
 };
 
+/// What Find References shows.
+struct ReferenceOptions {
+    bool uncertain = true; ///< Also what may be something else with the same name.
+    bool texts = false;    ///< Also the name in comments and strings.
+};
+
 /// What the application remembers, in %LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini:
 ///
 ///     [Window]
@@ -66,6 +72,8 @@ struct SymbolOptions {
 ///     SymbolsOfProjects=1
 ///     SymbolsFuzzy=0
 ///     SymbolsClasses=0
+///     ReferencesUncertain=1
+///     ReferencesTexts=0
 ///     CheckForUpdates=1
 ///     HistoryLength=200
 ///     HiddenButtons=Save,CleanAll
@@ -134,6 +142,7 @@ struct View {
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool unitsOfGroup = false;   ///< Search for Units lists those of all projects.
     SymbolOptions symbols;       ///< Of Find Symbol.
+    ReferenceOptions references; ///< Of Find References.
     bool checkForUpdates = true; ///< By itself, see Updater.
     int historyLength = NavigationHistory::kDefaultLength;
     std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.
