@@ -68,11 +68,11 @@ const std::vector<Card>& Cards()
     static const std::vector<Card> cards{
         {L"Appearance", Kind::Choice, L'\xE790', L"Theme", L"Light, dark, or as the app mode of Windows",
          {IDM_THEME_SYSTEM, IDM_THEME_LIGHT, IDM_THEME_DARK}},
-        {nullptr, Kind::Toggle, L'\xE946', L"Properties", L"Those of the selected node, on the right (F4)",
+        {nullptr, Kind::Toggle, L'\xE946', L"Properties", L"Those of the selected node, on one of the sides (F4)",
          {IDM_VIEW_PROPERTIES}},
         {nullptr, Kind::Toggles, L'\xE90D', L"Pages on the right",
          L"The others are on the left, together with the projects. The tabs can also be dragged there.",
-         {IDM_RIGHT_WORKING_FILES, IDM_RIGHT_FILESYSTEM, IDM_RIGHT_SEARCHES}},
+         {IDM_RIGHT_WORKING_FILES, IDM_RIGHT_FILESYSTEM, IDM_RIGHT_SEARCHES, IDM_RIGHT_PROPERTIES}},
         {nullptr, Kind::Choice, L'\xE8CB', L"Sort projects", L"Order in which the tree shows the projects of a group",
          {IDM_SORT_BUILD_ORDER, IDM_SORT_NAME}},
         {L"File view", Kind::Toggle, L'\xE8A9', L"Form designer",
