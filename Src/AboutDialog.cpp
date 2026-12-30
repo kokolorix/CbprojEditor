@@ -54,7 +54,6 @@ constexpr Shortcut kShortcuts[]{
     {kTextGroup, L"Ctrl+0", L"Zoom 100%"},
     {kTextGroup, L"Alt+Drag", L"Rectangular selection"},
     {kTextGroup, L"Ctrl+Click", L"Add a selection"},
-    {kTextGroup, L"Ctrl+Tab", L"Leave the text"},
     {kFormGroup, L"Shift+Click, Drag", L"Select several components"},
     {kFormGroup, L"Ctrl+A", L"Select all components"},
     {kFormGroup, L"Double-click", L"Create the event handler, or go to it; edit the images of an image list"},
@@ -88,6 +87,9 @@ std::wstring KeyText(const ACCEL& key)
     }
     if (key.key == VK_LEFT || key.key == VK_RIGHT) {
         return text + (key.key == VK_LEFT ? L"Left" : L"Right");
+    }
+    if (key.key == VK_TAB) {
+        return text + L"Tab";
     }
     return text + (key.key == VK_OEM_COMMA ? L',' : static_cast<wchar_t>(key.key)); // letters are their own codes
 }

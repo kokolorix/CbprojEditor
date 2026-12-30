@@ -16,6 +16,8 @@ public:
         virtual void OnFilterChanged() = 0;
         /// The focus is to go to the tree.
         virtual void OnLeaveFilter() = 0;
+        /// The field has got the focus.
+        virtual void OnFilterFocus() = 0;
         /// The user wants to keep the filter.
         virtual void OnSaveSearch() = 0;
 
@@ -49,7 +51,7 @@ public:
     int Height() const;
 
 private:
-    enum Id { kEdit = 100, kClear, kOptions, kStatus };
+    enum Id { kEdit = 100, kOptions, kStatus };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);

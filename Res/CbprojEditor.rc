@@ -141,8 +141,16 @@ BEGIN
         END
         MENUITEM SEPARATOR
         MENUITEM "Pro&jects\tCtrl+Shift+P",   IDM_VIEW_PROJECTS
+        MENUITEM "Wor&king Files\tCtrl+Shift+W", IDM_VIEW_WORKING_FILES
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
         MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
+        MENUITEM "Right Side",                IDM_VIEW_RIGHT
+        POPUP "P&ages on the Right"
+        BEGIN
+            MENUITEM "&Working Files",  IDM_RIGHT_WORKING_FILES
+            MENUITEM "&Filesystem",     IDM_RIGHT_FILESYSTEM
+            MENUITEM "&Saved Searches", IDM_RIGHT_SEARCHES
+        END
         POPUP "S&ort Projects"
         BEGIN
             MENUITEM "By &Build Order", IDM_SORT_BUILD_ORDER
@@ -192,6 +200,18 @@ BEGIN
     BEGIN
         MENUITEM "&Configure Tools...",  IDM_TOOLS_CONFIGURE // the tools are added when it opens
     END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&Next Document\tCtrl+Tab",           IDM_DOCUMENT_NEXT
+        MENUITEM "&Previous Document\tCtrl+Shift+Tab", IDM_DOCUMENT_PREVIOUS
+        MENUITEM SEPARATOR
+        MENUITEM "&Close Document\tCtrl+F4", IDM_DOCUMENT_CLOSE
+        MENUITEM "Close &Other Documents",   IDM_DOCUMENT_CLOSE_OTHERS
+        MENUITEM "Close &All Documents",     IDM_DOCUMENT_CLOSE_ALL
+        MENUITEM SEPARATOR
+        MENUITEM "N&ext Pane\tF6",           IDM_PANE_NEXT
+        MENUITEM "P&revious Pane\tShift+F6", IDM_PANE_PREVIOUS
+    END
     POPUP "&Help"
     BEGIN
         MENUITEM "&C++Builder Help\tF1",              IDM_HELP_TOPIC
@@ -219,6 +239,13 @@ BEGIN
     "P",   IDM_VIEW_PROJECTS,  VIRTKEY, CONTROL, SHIFT
     "E",   IDM_VIEW_FILESYSTEM, VIRTKEY, CONTROL, SHIFT
     "S",   IDM_VIEW_SEARCHES,  VIRTKEY, CONTROL, SHIFT
+    "W",   IDM_VIEW_WORKING_FILES, VIRTKEY, CONTROL, SHIFT
+    "W",   IDM_DOCUMENT_CLOSE, VIRTKEY, CONTROL
+    VK_F4, IDM_DOCUMENT_CLOSE, VIRTKEY, CONTROL
+    VK_TAB, IDM_DOCUMENT_NEXT, VIRTKEY, CONTROL
+    VK_TAB, IDM_DOCUMENT_PREVIOUS, VIRTKEY, CONTROL, SHIFT
+    VK_F6, IDM_PANE_NEXT,      VIRTKEY
+    VK_F6, IDM_PANE_PREVIOUS,  VIRTKEY, SHIFT
     VK_F1, IDM_HELP_TOPIC,     VIRTKEY
     VK_F3, IDM_EDIT_FIND_NEXT, VIRTKEY
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT

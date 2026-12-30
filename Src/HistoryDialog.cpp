@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "ClearButton.h"
 #include "DialogText.h"
 #include "NamePattern.h"
 #include "Theme.h"
@@ -128,6 +129,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
         column.pszText = const_cast<wchar_t*>(kHeadings[i].first);
         ListView_InsertColumn(list, i, &column);
     }
+    AddClearButton(GetDlgItem(hwnd, IDC_HISTORY_FILTER));
     Fill(hwnd, dialog, 0);
     Theme::ApplyToDialog(hwnd);
     SetFocus(GetDlgItem(hwnd, IDC_HISTORY_FILTER));

@@ -4,11 +4,11 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
-#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -49,6 +49,8 @@ public:
     public:
         /// Another item is selected, a moment ago; with @p focus the file is to get the focus.
         virtual void OnExplorerSelection(bool focus) = 0;
+        /// A field or the tree has got the focus.
+        virtual void OnExplorerFocus() = 0;
         virtual void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) = 0;
         /// Other items match now, or there is nothing to match any more, see Search().
         virtual void OnExplorerSearch() = 0;
@@ -87,8 +89,8 @@ public:
     std::optional<SearchParameters> Search() const;
     /// Sets them and shows what matches. Without folders of its own the search is in those of the projects.
     void SetSearch(const SearchParameters& search);
-    /// Clears the field with the focus. Returns false if there was nothing to clear.
-    bool ClearField();
+    /// Stops the scan that is running and keeps what it has found. Otherwise clears the field with the focus.
+    void OnEscape();
 
     void SetFont(HFONT font, UINT dpi);
     void ApplyTheme();
@@ -112,6 +114,7 @@ private:
         bool root = false;
         ExplorerScan::Match match;  ///< For Kind::Match.
         size_t detail = 0;          ///< In the flat list, where the folder starts in the text; 0 without one.
+        HTREEITEM last = nullptr;   ///< Its last child, so that the tree need not look for it.
     };
 
     struct Archive {
@@ -119,13 +122,7 @@ private:
         Zip::Tree tree;
     };
 
-    /// From the thread of the scan to the window.
-    struct ScanBatch {
-        unsigned generation = 0;
-        std::vector<ExplorerScan::Hit> hits;
-        bool done = false;
-        ExplorerScan::Summary summary;
-    };
+    struct Scan;
 
     enum Id {
         kFilter = 100,
@@ -146,6 +143,8 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     bool CreateControls();
     void OnCommand(int id, int code);
+    void OnFieldChanged(int id);
+    bool ClearField();
     LRESULT OnNotify(NMHDR& header);
     LRESULT OnCustomDraw(NMTVCUSTOMDRAW& draw) const;
     void OnGetInfoTip(NMTVGETINFOTIPW& tip) const;
@@ -173,8 +172,9 @@ private:
     ExplorerScan::Query MakeQuery() const;
     void StartScan();
     void CancelScan();
-    void OnScanBatch(const ScanBatch& batch);
-    void AddHit(const ExplorerScan::Hit& hit);
+    void ShowHits();
+    HTREEITEM AddHit(const ExplorerScan::Hit& hit);
+    void AddMatch(HTREEITEM file, const ExplorerScan::Match& match);
     void UpdateStatus();
     void SetStatus(const std::wstring& text, bool problem);
 
@@ -217,9 +217,12 @@ private:
     bool selecting_ = false;       ///< The selection changes without the user.
 
     bool scanMode_ = false; ///< The tree shows what matches, not everything.
-    bool scanning_ = false;
-    unsigned generation_ = 0; ///< Of the last scan.
-    std::stop_source stop_;
+    bool stopped_ = false;  ///< The user has stopped the scan.
+    std::shared_ptr<Scan> scan_;         ///< The one that is running, or whose hits are not all shown yet.
+    std::deque<ExplorerScan::Hit> hits_; ///< Taken from it, but not shown yet.
+    HTREEITEM hitItem_ = nullptr;        ///< Of the first of these, once it is in the tree.
+    size_t hitMatches_ = 0;              ///< The matches of that one that are in the tree.
+    bool measured_ = false;              ///< The tree has measured its items since they need a scroll bar.
     std::map<std::wstring, HTREEITEM> scanItems_; ///< Those made for the hits so far, by root and path.
     ExplorerScan::Summary summary_;
     size_t shownFiles_ = 0;

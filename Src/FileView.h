@@ -76,6 +76,17 @@ public:
     void ShowProblem(const std::wstring& title, const std::wstring& problem);
     /// Selects the place and scrolls to it.
     void Reveal(const TextPosition& position);
+    /// Where the user is in the text, for coming back to the file.
+    struct State {
+        sptr_t anchor = 0;
+        sptr_t caret = 0;
+        sptr_t line = 0; ///< The first one that is to be seen.
+        int offset = 0;  ///< Scrolled to the right, in pixels.
+        std::vector<sptr_t> folded;
+    };
+    State GetState() const;
+    /// The file may have changed in the meantime.
+    void Restore(const State& state);
     /// Hides the view.
     void Clear();
     bool Visible() const { return !path_.empty(); }
