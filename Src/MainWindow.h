@@ -3,10 +3,12 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -19,11 +21,9 @@
 #include "DocumentTabs.h"
 #include "Documents.h"
 #include "EditedFiles.h"
+#include "Editor.h"
 #include "ExplorerView.h"
-#include "FileView.h"
 #include "FilterBar.h"
-#include "FloatingPanel.h"
-#include "FormDesigner.h"
 #include "Loader.h"
 #include "NavigationHistory.h"
 #include "PanelTitle.h"
@@ -68,6 +68,8 @@ public:
     /// Moves the focus between the panes with the Tab key, also in the windows of the panels. Returns true if the message
     /// is done.
     bool HandleDialogKeys(MSG& message);
+    /// Before each message: the commands are for the file that has the focus, in this window or in one of its own.
+    void FollowFocus();
     /// After the window was closed: whether an update asks to start the program again.
     bool RestartWanted() const { return restart_; }
     /// What was open, for that.
@@ -100,8 +102,14 @@ public:
 private:
     /// See OnReferencesFound(). The other messages are in MainWindow.cpp.
     static constexpr UINT kReferencesMessage = WM_APP + 11;
+    static constexpr UINT kClosedMessage = WM_APP + 12; ///< See UpdateEditors().
     static constexpr UINT_PTR kReferencesTimer = 9; ///< See CompleteReferences(). The others are there as well.
     static constexpr UINT kReferencesInterval  = 500; ///< ms
+    // The controls of each Editor. The other ones are in MainWindow.cpp.
+    static constexpr int kFileId      = 105;
+    static constexpr int kFileTabsId  = 109;
+    static constexpr int kDesignerId  = 110;
+    static constexpr int kFormPanelId = 111;
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -111,9 +119,10 @@ private:
     void OnFilterFocus() override;
     void OnExplorerSelection(bool focus) override;
     void OnExplorerFocus() override { OnFilterFocus(); }
-    void OnTabSelected(size_t index) override { ActivateDocument(index, true); }
-    void OnTabClosed(size_t index) override { CloseDocument(index); }
-    void OnTabKept(size_t index) override;
+    void OnTabSelected(size_t index) override { ActivateDocument(TabDocument(index), true); }
+    void OnTabClosed(size_t index) override { CloseDocument(TabDocument(index)); }
+    void OnTabMaximized(size_t index) override;
+    void OnTabFloated(size_t index) override { FloatDocument(TabDocument(index)); }
     void OnTabMoved(size_t from, size_t to) override;
     void OnTabMenu(size_t index, POINT point) override;
     void OnWorkingFile(const std::filesystem::path& path, bool focus) override;
@@ -135,12 +144,13 @@ private:
     void OnFormStatus() override;
     void OnFormMessage(const std::wstring& text) override { SetStatus(text); }
     void OnShowFormText() override;
-    void OnFloatLayout(Panel panel) override;
-    void OnFloatMoved(Panel) override { SaveView(); }
-    void OnFloatClosed(Panel panel) override;
-    void OnFloatDocked(Panel panel) override { DockPanel(panel); }
-    void OnFloatFocus(Panel panel) override { FocusPanel(panel); }
-    void OnFloatSplitter(Panel panel, int left) override;
+    void OnFloatLayout(FloatingPanel& window) override;
+    void OnFloatMoving(FloatingPanel& window) override;
+    void OnFloatMoved(FloatingPanel&) override { SaveView(); }
+    void OnFloatClosed(FloatingPanel& window) override;
+    void OnFloatDocked(FloatingPanel& window) override;
+    void OnFloatFocus(FloatingPanel& window) override;
+    void OnFloatSplitter(FloatingPanel& window, int left) override;
 
     bool CreateControls();
     void ApplyDpi();
@@ -188,18 +198,41 @@ private:
     // The open files
     void OpenDocument(Document document);
     bool ShowDocument();
-    void KeepState();
+    void ShowDocumentIn(Editor& editor, const Document& document);
+    void KeepState(const Editor& editor);
     void ShowDocuments();
+    void KeepDocument(size_t index);
     void ActivateDocument(size_t index, bool focus, bool use = true);
     void CloseDocument(size_t index);
     void CloseOtherDocuments(size_t index);
     void CloseAllDocuments();
     void NextDocument(bool forward);
     void EndCycle();
-    void FocusFile();
+    void FocusFile() { FocusEditor(*editor_); }
     bool SelectNode(const Document& document);
     std::wstring ProjectName(const std::filesystem::path& file, const std::filesystem::path& preferred) const;
     std::vector<std::filesystem::path> ChangedFiles() const;
+
+    // In the main window and in windows of their own, see MainWindowEditors.cpp
+    bool CreateEditor(Editor& editor, HWND parent);
+    Editor* AddEditor(const Document& document);
+    void UpdateEditors();
+    void ShowOtherEditors();
+    void ShowEditorWindows();
+    void LayoutEditor(Editor& editor, RECT area);
+    void ShowDesignerIn(Editor& editor);
+    Editor& EditorOf(const Document& document);
+    Editor* EditorWith(HWND control) const;
+    Editor* EditorIn(const FloatingPanel& window) const;
+    void FocusEditor(Editor& editor);
+    size_t DockedDocument() const;
+    size_t TabDocument(size_t tab) const { return tab < tabDocuments_.size() ? tabDocuments_[tab] : Documents::kNone; }
+    void FloatDocument(size_t index);
+    void DockDocument(size_t index);
+    bool FloatWanted(const std::filesystem::path& file) const;
+    void RememberFloat(const Editor& editor, bool floating);
+    void LockFiles(bool lock);
+    bool Typed() const;
 
     // The pages beside the file
     void ShowPage(Page page, bool reveal = true);
@@ -234,9 +267,17 @@ private:
     void EnableCovered();
     void FloatPanel(Panel panel);
     void DockPanel(Panel panel);
+    void UncoverFiles();
+    std::wstring MaximizedTitle() const;
     void UpdateFloats();
     void ShowFloats();
-    bool IsFloat(HWND window) const;
+    std::vector<FloatingPanel*> Windows();
+    bool IsFloat(HWND window);
+    bool IsPanel(const FloatingPanel& window) const
+    {
+        return std::ranges::any_of(floats_, [&window](const FloatingPanel& other) { return &other == &window; });
+    }
+    Panel PanelIn(const FloatingPanel& window) const { return static_cast<Panel>(&window - floats_.data()); }
     void ShowTabMenu(Panel panel, POINT point);
     std::optional<SearchParameters> CurrentSearch() const;
     void KeepSearch();
@@ -257,7 +298,7 @@ private:
     void ShowActiveProject();
     bool IsActiveProjectFile(const std::filesystem::path& file) const;
     void FinishEditing();
-    void OnFileCommand(int code);
+    void OnFileCommand(int code, Editor& editor);
     void CommitText();
     void UpdateTree();
     struct PropertyFile {
@@ -267,7 +308,7 @@ private:
     std::optional<PropertyFile> SelectedPropertyFile() const;
     std::optional<size_t> LoadedHash(const std::filesystem::path& file) const;
     bool AffectsTree(const std::filesystem::path& file) const;
-    void ShowFile(const std::filesystem::path& path, bool editable);
+    void ShowFile(Editor& editor, const std::filesystem::path& path, bool editable);
     void RevealInFile(const TextPosition& position);
     std::optional<Place> CurrentPlace() const;
     void RecordPlace();
@@ -275,8 +316,10 @@ private:
     void ShowHistoryList();
     void SearchUnits();
     void UpdateHistoryCommands();
-    bool FormShown() const;
-    bool Designing() const { return view_.designer && FormShown(); }
+    static bool FormShown(const Editor& editor);
+    bool FormShown() const { return FormShown(*editor_); }
+    static bool Designing(const Editor& editor) { return editor.design && FormShown(editor); }
+    bool Designing() const { return Designing(*editor_); }
     void ShowDesigner();
     void SwitchDesigner(bool designer);
     void UpdateTitle();
@@ -474,11 +517,15 @@ private:
     DocumentTabs documentTabs_; ///< Above the file.
     std::vector<std::filesystem::path> cycle_; ///< The order of Ctrl+Tab, until Ctrl is released.
     size_t cyclePlace_ = 0;
-    FileView file_; ///< In the middle; empty while no document is open.
-    TabStrip fileTabs_;     ///< Below a form file: the designer or the text.
-    FormDesigner designer_; ///< In place of the text and of the properties.
-    bool fileEditable_ = true;  ///< The file shown can be changed.
-    std::wstring revealed_;     ///< The place that the designer has selected last because of the tree.
+    std::vector<size_t> tabDocuments_; ///< The document of each of these tabs.
+    Editor mainEditor_; ///< In the middle.
+    std::vector<std::unique_ptr<Editor>> fileWindows_; ///< The files with a window of their own.
+    std::vector<std::unique_ptr<Editor>> closedWindows_; ///< Hidden, until no message can be on the way to them.
+    std::vector<Editor*> editors_{&mainEditor_}; ///< All of them but the closed ones.
+    Editor* editor_ = &mainEditor_; ///< The one with the active document, which the commands are for.
+    std::vector<Settings::FloatingFile> floatingFiles_;
+    HWND followedFocus_ = nullptr; ///< See FollowFocus().
+    bool filesLocked_ = false;     ///< While something is loading.
     PropertyPanel properties_;
     BuildOutput output_; ///< Below the file.
     BuildMonitor monitor_; ///< On the left of the output.

@@ -28,10 +28,9 @@ bool FloatingPanel::Register(HINSTANCE instance)
     return RegisterClassExW(&wc) != 0;
 }
 
-bool FloatingPanel::Create(HWND main, Panel panel, const wchar_t* title, const RECT& bounds, Owner& owner)
+bool FloatingPanel::Create(HWND main, const wchar_t* title, const RECT& bounds, Owner& owner)
 {
     main_  = main;
-    panel_ = panel;
     owner_ = &owner;
     if (!CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, title,
                          WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN, bounds.left,
@@ -54,6 +53,15 @@ void FloatingPanel::Destroy()
     }
     if (font_) {
         DeleteObject(std::exchange(font_, nullptr));
+    }
+}
+
+void FloatingPanel::SetTitle(const std::wstring& title)
+{
+    std::wstring present(static_cast<size_t>(GetWindowTextLengthW(hwnd_)) + 1, L'\0');
+    present.resize(static_cast<size_t>(GetWindowTextW(hwnd_, present.data(), static_cast<int>(present.size()))));
+    if (present != title) { // otherwise it would be drawn again and again
+        SetWindowTextW(hwnd_, title.c_str());
     }
 }
 
@@ -125,11 +133,14 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         break;
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED) {
-            owner_->OnFloatLayout(panel_);
+            owner_->OnFloatLayout(*this);
         }
         return 0;
+    case WM_ENTERSIZEMOVE:
+        owner_->OnFloatMoving(*this);
+        return 0;
     case WM_EXITSIZEMOVE:
-        owner_->OnFloatMoved(panel_);
+        owner_->OnFloatMoved(*this);
         return 0;
     case WM_GETMINMAXINFO:
         reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {MulDiv(kMinWidth, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI),
@@ -140,7 +151,7 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         UpdateFont();
         const auto* r = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        owner_->OnFloatLayout(panel_); // also if the size is the same
+        owner_->OnFloatLayout(*this); // also if the size is the same
         DeleteObject(before);
         return 0;
     }
@@ -152,7 +163,7 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         } else if (IsChild(hwnd_, focus_) && IsWindowVisible(focus_)) {
             SetFocus(focus_);
         } else {
-            owner_->OnFloatFocus(panel_);
+            owner_->OnFloatFocus(*this);
         }
         return 0;
     case WM_ENABLE: // a dialog that belongs to one of the windows is for all of them
@@ -171,10 +182,10 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case kDockMessage:
-        owner_->OnFloatDocked(panel_);
+        owner_->OnFloatDocked(*this);
         return 0;
     case WM_CLOSE:
-        owner_->OnFloatClosed(panel_);
+        owner_->OnFloatClosed(*this);
         return 0;
     case WM_ERASEBKGND: {
         RECT client{};
@@ -201,7 +212,7 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOUSEMOVE:
         if (GetCapture() == hwnd_) {
-            owner_->OnFloatSplitter(panel_, point.x - dragOffset_);
+            owner_->OnFloatSplitter(*this, point.x - dragOffset_);
         }
         return 0;
     case WM_LBUTTONUP:

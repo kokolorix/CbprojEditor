@@ -13,8 +13,9 @@ public:
     public:
         virtual void OnTabSelected(size_t index) = 0;
         virtual void OnTabClosed(size_t index) = 0;
-        /// After a double click: the document is no longer a preview.
-        virtual void OnTabKept(size_t index) = 0;
+        /// After a double click, and after one with Ctrl.
+        virtual void OnTabMaximized(size_t index) = 0;
+        virtual void OnTabFloated(size_t index) = 0;
         /// The mouse has dragged it to the place of another one.
         virtual void OnTabMoved(size_t from, size_t to) = 0;
         /// @param point  In screen coordinates.

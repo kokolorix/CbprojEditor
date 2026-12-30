@@ -375,6 +375,9 @@
     <ClCompile Include="Src\PanelTitle.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowEditors.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\TabStrip.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -746,6 +749,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\PanelTitle.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Editor.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TabStrip.h">

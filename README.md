@@ -63,6 +63,12 @@ the panel into a window of its own, which can be on another monitor. A double cl
 panel. The window keeps its place and its size: it opens there again after it was closed or docked, and after a restart. The
 command of the panel, such as Ctrl+Shift+E, opens a closed one. The context menu of the tabs has all of this as well.
 
+The tabs of the open files do the same. A double click maximizes the files, which hides all panels until another double click
+on the title or on a tab. Ctrl and a double click put the file into a window of its own, a form with its designer. The
+commands, the status bar and the properties are for the file that had the focus last, wherever it is. A double click on the
+title of this window docks the file; closing the window closes the file, which gets its window at the same place again when it
+is opened the next time.
+
 The *Filesystem* is the explorer of ClipWatch. It starts with the folders of the open projects;
 other folders and ZIP archives can be dropped on it or chosen in its context
 menu, and are remembered. ZIP archives open like folders. The first field

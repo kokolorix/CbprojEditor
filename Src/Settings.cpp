@@ -23,6 +23,7 @@ namespace {
 constexpr wchar_t kWindow[] = L"Window";
 constexpr wchar_t kView[]   = L"View";
 constexpr wchar_t kRecent[] = L"Recent";
+constexpr wchar_t kFloatingFiles[] = L"FloatingFiles";
 constexpr wchar_t kExplorer[] = L"Explorer";
 constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
@@ -205,9 +206,8 @@ static bool Listed(const std::wstring& names, const std::wstring& name)
     return (L"," + names + L",").find(L"," + name + L",") != std::wstring::npos;
 }
 
-static RECT ReadBounds(Panel panel)
+static RECT ReadBounds(std::wistream& values)
 {
-    std::wistringstream values(Read(kView, (L"Float" + std::wstring(PanelName(panel))).c_str()));
     constexpr long kLimit = 100000;
     long x = 0;
     long y = 0;
@@ -219,6 +219,12 @@ static RECT ReadBounds(Panel panel)
         return {};
     }
     return {x, y, x + width, y + height};
+}
+
+static std::wstring BoundsText(const RECT& bounds)
+{
+    return std::to_wstring(bounds.left) + L"," + std::to_wstring(bounds.top) + L"," +
+           std::to_wstring(bounds.right - bounds.left) + L"," + std::to_wstring(bounds.bottom - bounds.top);
 }
 
 /// @param filesystem  What was on the left before there was a right side.
@@ -305,7 +311,8 @@ View LoadView()
     view.outputFloats    = Listed(Read(kView, L"Floating"), PanelName(Panel::Output));
     view.referencesFloat = Listed(Read(kView, L"Floating"), PanelName(Panel::References));
     for (size_t i = 0; i < kPanels; ++i) {
-        view.floatBounds[i] = ReadBounds(static_cast<Panel>(i));
+        std::wistringstream bounds(Read(kView, (L"Float" + std::wstring(PanelName(static_cast<Panel>(i)))).c_str()));
+        view.floatBounds[i] = ReadBounds(bounds);
     }
     if (Read(kView, L"PagesOnLeft").empty() && view.pages.Visible(Page::Properties)) { // likewise
         view.rightWidth = std::max(view.rightWidth, ReadInt(kView, L"PropertiesWidth", 1, 1, kMaxPaneWidth));
@@ -383,9 +390,7 @@ void SaveView(const View& view)
             open += (open.empty() ? L"" : L",") + name;
         }
         if (const RECT& bounds = view.floatBounds[i]; !IsRectEmpty(&bounds)) {
-            Write(kView, (L"Float" + name).c_str(),
-                  std::to_wstring(bounds.left) + L"," + std::to_wstring(bounds.top) + L"," +
-                      std::to_wstring(bounds.right - bounds.left) + L"," + std::to_wstring(bounds.bottom - bounds.top));
+            Write(kView, (L"Float" + name).c_str(), BoundsText(bounds));
         }
     }
     Write(kView, L"Floating", floating);
@@ -480,6 +485,48 @@ void RemoveRecent(const std::filesystem::path& file)
 void ClearRecent()
 {
     WriteRecent({});
+}
+
+std::vector<FloatingFile> LoadFloatingFiles()
+{
+    std::vector<FloatingFile> files;
+    for (size_t i = 1; i <= kMaxFloatingFiles; ++i) {
+        std::wistringstream line(Read(kFloatingFiles, (L"File" + std::to_wstring(i)).c_str()));
+        int floating  = 0;
+        wchar_t comma = 0;
+        if (!(line >> floating)) {
+            break;
+        }
+        line >> comma;
+        const RECT bounds = ReadBounds(line);
+        if (std::wstring path; line >> comma && std::getline(line, path) && !path.empty() && !IsRectEmpty(&bounds)) {
+            files.push_back({std::move(path), bounds, floating != 0});
+        }
+    }
+    return files;
+}
+
+void SaveFloatingFile(const FloatingFile& file)
+{
+    std::vector<FloatingFile> files = LoadFloatingFiles();
+    const auto present = std::ranges::find_if(files, [&file](const FloatingFile& other) {
+        return EqualNoCase(other.path.native(), file.path.native());
+    });
+    if (present != files.end()) {
+        *present = file;
+    } else {
+        files.insert(files.begin(), file);
+        files.resize(std::min(files.size(), kMaxFloatingFiles));
+    }
+    Prepare();
+    std::wstring lines;
+    for (size_t i = 0; i < files.size(); ++i) {
+        lines += L"File" + std::to_wstring(i + 1) + (files[i].floating ? L"=1," : L"=0,") + BoundsText(files[i].bounds) + L"," +
+                 files[i].path.native();
+        lines += L'\0';
+    }
+    lines += L'\0';
+    WritePrivateProfileSectionW(kFloatingFiles, lines.c_str(), File().c_str());
 }
 
 std::filesystem::path SearchesFile()

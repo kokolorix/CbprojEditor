@@ -73,6 +73,7 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     HACCEL accelerators = LoadAcceleratorsW(hInstance, MAKEINTRESOURCEW(IDR_MAIN));
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        window.FollowFocus();
         if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
             !window.HandleDialogKeys(msg)) {
             TranslateMessage(&msg);

@@ -55,13 +55,9 @@ constexpr int kTreeId          = 101;
 constexpr int kPropertiesId    = 102;
 constexpr int kValueId         = 103;
 constexpr int kStatusId        = 104;
-constexpr int kFileId          = 105;
 constexpr int kFilterId        = 106;
 constexpr int kExplorerId      = 107;
 constexpr int kTabsId          = 108;
-constexpr int kFileTabsId      = 109;
-constexpr int kDesignerId      = 110;
-constexpr int kFormPanelId     = 111;
 constexpr int kOutputId        = 112;
 constexpr int kSearchesId      = 113;
 constexpr int kMonitorId       = 114;
@@ -427,13 +423,14 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         platformMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_PLATFORM_FIRST);
         ApplyDpi();
         ApplyTheme();
-        file_.SetZoom(view_.zoom);
-        file_.SetMiniMapWidth(view_.miniMapWidth);
+        mainEditor_.file.SetZoom(view_.zoom);
+        mainEditor_.file.SetMiniMapWidth(view_.miniMapWidth);
         ShowMiniMap(view_.miniMap);
         ApplyTextOptions();
         ApplyProjectOrder();
         history_.SetLength(view_.historyLength);
-        designer_.SetStructureHeight(view_.structureHeight);
+        editor_->designer.SetStructureHeight(view_.structureHeight);
+        floatingFiles_ = Settings::LoadFloatingFiles();
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
         output_.SetFindVisible(view_.outputFind);
@@ -464,7 +461,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOVE:
         settingsPage_.Place();
-        file_.CloseSymbols();
+        mainEditor_.file.CloseSymbols();
         return 0;
     case kLoadedMessage:
         OnLoaded(wParam);
@@ -491,6 +488,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case kToFileMessage:
         FocusFile();
+        return 0;
+    case kClosedMessage:
+        closedWindows_.clear();
         return 0;
     case kFocusMessage: {
         const HWND focus = GetFocus();
@@ -520,10 +520,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_ENABLE:
-        for (const FloatingPanel& window : floats_) {
-            if (window.Handle()) {
-                EnableWindow(window.Handle(), wParam != 0);
-            }
+        for (const FloatingPanel* window : Windows()) {
+            EnableWindow(window->Handle(), wParam != 0);
         }
         if (wParam) {
             PostMessageW(hwnd_, kVariablesMessage, 0, 0);
@@ -575,23 +573,25 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             POINT corner{part.left, part.top};
             ClientToScreen(status_, &corner);
             if (Designing()) {
-                designer_.ShowZoomMenu(corner);
-            } else if (file_.HasText()) {
-                file_.ShowZoomMenu(corner);
+                editor_->designer.ShowZoomMenu(corner);
+            } else if (editor_->file.HasText()) {
+                editor_->file.ShowZoomMenu(corner);
             }
             return 0;
         }
         break;
     case WM_SETFOCUS:
         // To what can be seen in this window
-        if (const SidePages& pages = view_.pages; maximized_) {
+        if (const SidePages& pages = view_.pages; maximized_ == Zone::Files) {
+            FocusEditor(mainEditor_);
+        } else if (maximized_) {
             FocusPanel(PanelOnTop(*maximized_));
         } else if (pages.Visible(focusPage_) && !pages.Floating(focusPage_)) {
             SetFocus(PageHandle(focusPage_));
         } else if (pages.LeftVisible() || pages.RightVisible()) {
             SetFocus(PageHandle(pages.Active(!pages.LeftVisible())));
         } else {
-            FocusFile();
+            FocusEditor(mainEditor_);
         }
         return 0;
     case WM_ACTIVATE:
@@ -600,17 +600,17 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 lastFocus_ = focus;
             }
         } else if (IsFloat(reinterpret_cast<HWND>(lParam)) && IsChild(hwnd_, lastFocus_) && IsWindowVisible(lastFocus_) &&
-                   IsWindowEnabled(lastFocus_)) { // coming from the window of a panel
+                   IsWindowEnabled(lastFocus_)) { // coming from the window of a panel or a file
             SetFocus(lastFocus_);
             return 0;
         }
         break;
     case WM_INITMENU: // also for the keys of a command that is disabled now
-        file_.CancelChord();
+        editor_->file.CancelChord();
         break;
     case WM_COMMAND:
         if (lParam == 0 || reinterpret_cast<HWND>(lParam) == toolbar_) {
-            file_.CancelChord();
+            editor_->file.CancelChord();
         }
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
             FinishEditing();
@@ -676,7 +676,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (LOWORD(wParam) == kTitleId) {
-            if (maximized_ && HIWORD(wParam) == PanelTitle::kFloat) {
+            if (maximized_ == Zone::Files && HIWORD(wParam) == PanelTitle::kFloat) {
+                FloatDocument(DockedDocument());
+            } else if (maximized_ && HIWORD(wParam) == PanelTitle::kFloat) {
                 FloatPanel(PanelOnTop(*maximized_));
             } else if (maximized_) {
                 ToggleMaximized(*maximized_);
@@ -696,7 +698,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // The button is for the file.
         if ((LOWORD(wParam) == IDM_EDIT_FIND || LOWORD(wParam) == IDM_EDIT_FIND_NEXT ||
              LOWORD(wParam) == IDM_EDIT_FIND_PREVIOUS) &&
-            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputVisible() && (output_.HasFocus() || !file_.HasText())) {
+            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputVisible() && (output_.HasFocus() || !editor_->file.HasText())) {
             if (LOWORD(wParam) == IDM_EDIT_FIND) {
                 output_.ShowFind();
             } else {
@@ -705,13 +707,24 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (LOWORD(wParam) == kFileId && HIWORD(wParam) > FileView::kFindToggled) {
-            OnFileCommand(HIWORD(wParam));
+            if (Editor* editor = EditorWith(reinterpret_cast<HWND>(lParam))) { // otherwise it is being closed
+                OnFileCommand(HIWORD(wParam), *editor);
+            }
             return 0;
         }
+        if (LOWORD(wParam) == kFileTabsId) {
+            const Editor* editor = EditorWith(reinterpret_cast<HWND>(lParam));
+            if (!editor || HIWORD(wParam) != TabStrip::kChanged) {
+                return 0;
+            }
+            if (editor != editor_) {
+                ActivateDocument(documents_.Find(editor->document), false);
+            }
+        }
         // The button closes the search bar as well; Ctrl+F and the menu only open it.
-        if (LOWORD(wParam) == IDM_EDIT_FIND && reinterpret_cast<HWND>(lParam) == toolbar_ && file_.FindVisible() &&
+        if (LOWORD(wParam) == IDM_EDIT_FIND && reinterpret_cast<HWND>(lParam) == toolbar_ && editor_->file.FindVisible() &&
             !Designing()) {
-            file_.HideFind();
+            editor_->file.HideFind();
             return 0;
         }
         OnCommand(LOWORD(wParam));
@@ -785,7 +798,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             const bool onNode = TreeView_HitTest(tree_.Handle(), &hit) && (hit.flags & TVHT_ONITEM);
             if (onNode && tree_.SelectedSource() && documents_.Active() &&
                 SamePath(documents_.Active()->path, tree_.SelectedFile())) {
-                OnTabKept(documents_.ActiveIndex());
+                KeepDocument(documents_.ActiveIndex());
                 PostMessageW(hwnd_, kToFileMessage, 0, 0);
                 break;
             }
@@ -973,8 +986,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
         started_ = false;
-        for (const FloatingPanel& window : floats_) {
-            ShowWindow(window.Handle(), SW_HIDE);
+        for (const FloatingPanel* window : Windows()) {
+            ShowWindow(window->Handle(), SW_HIDE);
         }
         ShowWindow(hwnd_, SW_HIDE);
         DestroyWindow(hwnd_);
@@ -1005,9 +1018,7 @@ bool MainWindow::CreateControls()
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
         !working_.Create(hwnd_, kWorkingId, *this) || !tabs_.Create(hwnd_, kTabsId, {}) ||
-        !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !file_.Create(hwnd_, kFileId) ||
-        !fileTabs_.Create(hwnd_, kFileTabsId, {L"Design", L"Text"}) ||
-        !designer_.Create(hwnd_, kDesignerId, kFormPanelId, *this) ||
+        !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !CreateEditor(mainEditor_, hwnd_) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
         !referencesView_.Create(hwnd_, kReferencesId, view_.references) ||
@@ -1015,7 +1026,6 @@ bool MainWindow::CreateControls()
         !title_.Create(hwnd_, kTitleId)) {
         return false;
     }
-    file_.SetFindOperator([this](size_t position) { return OperatorAt(position); });
     tabs_.AllowDragging();
     rightTabs_.AllowDragging();
     for (TabStrip* tabs : {&tabs_, &rightTabs_, &bottomTabs_}) {
@@ -1063,9 +1073,9 @@ void MainWindow::ApplyDpi()
     bottomTabs_.SetFont(font, dpi_);
     title_.SetFont(font, dpi_);
     documentTabs_.SetFont(font, dpi_);
-    file_.SetFont(font, dpi_);
-    fileTabs_.SetFont(font, dpi_);
-    designer_.SetViewFont(font, dpi_);
+    mainEditor_.file.SetFont(font, dpi_);
+    mainEditor_.tabs.SetFont(font, dpi_);
+    mainEditor_.designer.SetViewFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (font_) {
@@ -1130,9 +1140,11 @@ void MainWindow::ApplyTheme()
     tabs_.ApplyTheme();
     rightTabs_.ApplyTheme();
     documentTabs_.ApplyTheme();
-    file_.ApplyTheme();
-    fileTabs_.ApplyTheme();
-    designer_.ApplyTheme();
+    for (Editor* editor : editors_) {
+        editor->file.ApplyTheme();
+        editor->tabs.ApplyTheme();
+        editor->designer.ApplyTheme();
+    }
     properties_.ApplyTheme();
     output_.ApplyTheme();
     monitor_.ApplyTheme();
@@ -1143,10 +1155,8 @@ void MainWindow::ApplyTheme()
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
-    for (FloatingPanel& window : floats_) {
-        if (window.Handle()) {
-            window.ApplyTheme();
-        }
+    for (FloatingPanel* window : Windows()) {
+        window->ApplyTheme();
     }
     settingsPage_.Refresh();
 }
@@ -1154,15 +1164,18 @@ void MainWindow::ApplyTheme()
 void MainWindow::SaveView()
 {
     view_.theme = Theme::Mode();
-    view_.zoom  = file_.Zoom();
-    view_.miniMapWidth = file_.MiniMapWidth();
-    view_.structureHeight = designer_.StructureHeight();
+    view_.zoom  = editor_->file.Zoom();
+    view_.miniMapWidth = editor_->file.MiniMapWidth();
+    view_.structureHeight = editor_->designer.StructureHeight();
     for (size_t i = 0; i < kPanels; ++i) {
         if (floats_[i].Handle()) {
             view_.floatBounds[i] = floats_[i].Bounds();
         }
     }
     Settings::SaveView(view_);
+    for (const std::unique_ptr<Editor>& editor : fileWindows_) {
+        RememberFloat(*editor, true);
+    }
 }
 
 /// Without a change to its state and its picture.
@@ -1178,10 +1191,12 @@ static void SetMenuText(HMENU menu, UINT id, const wchar_t* text)
 void MainWindow::ApplyTextOptions()
 {
     const TextOptions& options = view_.text;
-    file_.SetOptions(options);
     HMENU menu = GetMenu(hwnd_);
-    designer_.SetAids(view_.formGrid, view_.formGuidelines);
-    designer_.SetLocked(view_.lockControls);
+    for (Editor* editor : editors_) {
+        editor->file.SetOptions(options);
+        editor->designer.SetAids(view_.formGrid, view_.formGuidelines);
+        editor->designer.SetLocked(view_.lockControls);
+    }
     for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
                                  {IDM_VIEW_FORM_GRID, view_.formGrid},
                                  {IDM_VIEW_FORM_GUIDES, view_.formGuidelines},
@@ -1449,7 +1464,7 @@ void MainWindow::Layout()
     const RECT splitter = TreeSplitterRect();
     const LONG shift    = CoveredShift();
     if (maximized_) {
-        title_.SetText(PanelCaption(PanelOnTop(*maximized_)));
+        title_.SetText(MaximizedTitle());
         place(title_.Handle(), {0, splitter.top, client.right, splitter.top + title_.Height()});
     }
     ShowWindow(title_.Handle(), maximized_ ? SW_SHOWNA : SW_HIDE);
@@ -1480,20 +1495,18 @@ void MainWindow::Layout()
         }
         middle.bottom = OutputSplitterRect().top;
     }
-    OffsetRect(&middle, shift, 0);
-    if (!documents_.Empty()) {
+    if (maximized_ == Zone::Files) {
+        middle = {0, std::min<LONG>(splitter.bottom, splitter.top + title_.Height()), client.right, splitter.bottom};
+    } else {
+        OffsetRect(&middle, shift, 0);
+    }
+    if (DockedDocument() != Documents::kNone) {
         const int below = std::min<int>(middle.bottom, middle.top + documentTabs_.Height());
         MoveWindow(documentTabs_.Handle(), middle.left, middle.top, std::max(0L, middle.right - middle.left),
                    below - middle.top, TRUE);
         middle.top = below;
     }
-    if (FormShown()) { // with tabs like those on the left
-        const int top = std::max<int>(middle.top, middle.bottom - fileTabs_.Height());
-        MoveWindow(fileTabs_.Handle(), middle.left, top, std::max(0L, middle.right - middle.left), middle.bottom - top, TRUE);
-        middle.bottom = top;
-    }
-    file_.Move(middle);
-    designer_.MoveView(middle);
+    LayoutEditor(mainEditor_, middle);
     // These have moved over each other, which leaves remains of one on the other.
     if (maximized_ != covering_ || view_.pages.LeftVisible() != leftShown_) {
         if (maximized_ || covering_) {
@@ -1583,7 +1596,7 @@ void MainWindow::OnCommand(int id)
     }
     if (id >= IDM_FORM_ALIGN_GRID && id < IDM_FORM_LOCK) {
         if (Designing()) {
-            designer_.Run(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
+            editor_->designer.Run(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
         }
         return;
     }
@@ -1668,7 +1681,9 @@ void MainWindow::OnCommand(int id)
     case IDM_FORM_HIDE:
         if (Designing()) {
             iconsHidden_ = !iconsHidden_;
-            designer_.ShowNonVisual(!iconsHidden_);
+            for (Editor* editor : editors_) {
+                editor->designer.ShowNonVisual(!iconsHidden_);
+            }
             SetMenuText(GetMenu(hwnd_), IDM_FORM_HIDE,
                         iconsHidden_ ? L"Show Non-Visual Co&mponents\tCtrl+H" : L"Hide Non-Visual Co&mponents\tCtrl+H");
         }
@@ -1698,9 +1713,11 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_RELOAD:
         if (view_.filesystem) {
             explorer_.Refresh();
-            KeepState();
-            file_.Clear(); // so that it is read again
-            designer_.Clear();
+            for (Editor* editor : editors_) {
+                KeepState(*editor);
+                editor->file.Clear(); // so that it is read again
+                editor->designer.Clear();
+            }
             ShowSelection();
         } else if (!open_.files.empty() && ConfirmDiscard()) {
             LoadRequest request = open_;
@@ -1729,13 +1746,13 @@ void MainWindow::OnCommand(int id)
         UndoRedo(id == IDM_EDIT_UNDO);
         break;
     case IDM_EDIT_COMMENT_LINES:
-        file_.Comment(FileView::CommentCommand::ToggleLines);
+        editor_->file.Comment(FileView::CommentCommand::ToggleLines);
         break;
     case IDM_EDIT_COMMENT_BLOCK:
-        file_.Comment(FileView::CommentCommand::AddBlock);
+        editor_->file.Comment(FileView::CommentCommand::AddBlock);
         break;
     case IDM_EDIT_UNCOMMENT_BLOCK:
-        file_.Comment(FileView::CommentCommand::RemoveBlock);
+        editor_->file.Comment(FileView::CommentCommand::RemoveBlock);
         break;
     case IDM_PROJECT_ADD_FILES:
         AddFiles();
@@ -1839,9 +1856,9 @@ void MainWindow::OnCommand(int id)
                 ShowMonitor(false);
                 SaveView();
             }
-        } else if (IsChild(file_.Handle(), GetFocus())) {
-            file_.HideFind();
-        } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
+        } else if (IsChild(editor_->file.Handle(), GetFocus())) {
+            editor_->file.HideFind();
+        } else if (IsChild(editor_->designer.PanelHandle(), GetFocus())) {
             FocusFile();
         } else if (IsChild(working_.Handle(), GetFocus())) {
             working_.OnEscape();
@@ -1857,13 +1874,12 @@ void MainWindow::OnCommand(int id)
         UpdateFindCommands();
         break;
     case kFileTabsId:
-        SwitchDesigner(fileTabs_.Active() == 0);
+        SwitchDesigner(editor_->tabs.Active() == 0);
         SaveView();
         break;
     case IDM_VIEW_DESIGNER: {
-        const bool focused = GetFocus() == designer_.ViewHandle() || IsChild(designer_.PanelHandle(), GetFocus()) ||
-                             IsChild(file_.Handle(), GetFocus());
-        SwitchDesigner(!view_.designer);
+        const bool focused = editor_->Contains(GetFocus());
+        SwitchDesigner(!editor_->design);
         if (focused && FormShown()) {
             FocusFile();
         }
@@ -1874,8 +1890,8 @@ void MainWindow::OnCommand(int id)
         if (Designing()) { // what is to be found is in the text
             SwitchDesigner(false);
         }
-        RestorePanels();
-        file_.ShowFind();
+        UncoverFiles();
+        editor_->file.ShowFind();
         UpdateFindCommands(); // a click on the button has changed it
         break;
     case IDM_VIEW_PROJECTS:
@@ -1930,9 +1946,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PANE_NEXT:
     case IDM_PANE_PREVIOUS:
-        if (!IsChild(hwnd_, GetFocus())) { // from the window of a panel back to this one
+        if (!IsChild(hwnd_, GetFocus())) { // from another window back to this one
             SetFocus(hwnd_);
-            FocusFile();
+            FocusEditor(mainEditor_);
         } else if (const HWND next = GetNextDlgTabItem(hwnd_, GetFocus(), id == IDM_PANE_PREVIOUS)) {
             SetFocus(next);
         }
@@ -1962,8 +1978,8 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_LIST_SYMBOLS:
         if (!Designing()) {
-            RestorePanels();
-            file_.ShowSymbols();
+            UncoverFiles();
+            editor_->file.ShowSymbols();
         }
         break;
     case IDM_GO_TO_SYMBOL:
@@ -1980,7 +1996,7 @@ void MainWindow::OnCommand(int id)
         if (Designing()) {
             SwitchDesigner(false);
         }
-        file_.FindNext(id == IDM_EDIT_FIND_NEXT);
+        editor_->file.FindNext(id == IDM_EDIT_FIND_NEXT);
         break;
     case IDM_HELP_TOPIC:
         ShowHelp();
@@ -2041,14 +2057,14 @@ void MainWindow::ShowHelp()
 {
     const HWND focus = GetFocus();
     docwiki::Topic topic; // the main page
-    if (Designing() && (focus == designer_.ViewHandle() || IsChild(designer_.PanelHandle(), focus))) {
-        topic = designer_.HelpTopic();
+    if (Designing() && (focus == editor_->designer.ViewHandle() || IsChild(editor_->designer.PanelHandle(), focus))) {
+        topic = editor_->designer.HelpTopic();
     } else if (properties_.HasFocus()) {
         topic = docwiki::ForOption(properties_.SelectedName());
-    } else if (!Designing() && file_.HasText() && IsChild(file_.Handle(), focus)) {
-        const std::string text = file_.Text();
-        const size_t caret     = file_.CaretPosition();
-        const std::filesystem::path path(file_.Path());
+    } else if (!Designing() && editor_->file.HasText() && IsChild(editor_->file.Handle(), focus)) {
+        const std::string text = editor_->file.Text();
+        const size_t caret     = editor_->file.CaretPosition();
+        const std::filesystem::path path(editor_->file.Path());
         const Language language = LanguageOf(path);
         if (language == Language::Form) {
             topic = docwiki::ForForm(text, caret);
@@ -2279,7 +2295,7 @@ void MainWindow::Load(LoadRequest request)
         }
     }
     if (!request.add) {
-        file_.SetLocked(true); // what is typed now would get lost
+        LockFiles(true); // what is typed now would get lost
     }
     loader_.Start(std::move(request), hwnd_, kLoadedMessage);
     SetTimer(hwnd_, kProgressTimer, kProgressInterval, nullptr);
@@ -2293,7 +2309,7 @@ void MainWindow::OnLoaded(WPARAM run)
     }
     HideProgress();
     PostMessageW(hwnd_, kHandOverMessage, 0, 0);
-    file_.SetLocked(false);
+    LockFiles(false);
     FinishEditing();
     LoadRequest& request = result->request;
     std::optional<Place> place = std::exchange(request.place, std::nullopt);
@@ -2337,7 +2353,9 @@ void MainWindow::OnLoaded(WPARAM run)
         }
     } else {
         RecordPlace();
-        KeepState();
+        for (const Editor* editor : editors_) {
+            KeepState(*editor);
+        }
         const std::wstring selected = tree_.SelectedFile();
         const std::filesystem::path project = tree_.SelectedProject() ? tree_.SelectedProject()->path : std::filesystem::path();
         if (!reload) {
@@ -2345,8 +2363,10 @@ void MainWindow::OnLoaded(WPARAM run)
             documents_.Clear();
             followedNode_.clear();
         }
-        file_.Clear(); // so that a reload reads the file again, although it is the same one
-        designer_.Clear();
+        for (Editor* editor : editors_) {
+            editor->file.Clear(); // so that a reload reads the file again, although it is the same one
+            editor->designer.Clear();
+        }
         edited_.Clear();
         tree_.Show(std::move(result->group), reload);
         if (reload) { // what is open stays open, and nothing else is opened
@@ -2410,7 +2430,7 @@ void MainWindow::CancelLoading()
 {
     if (loader_.Running()) {
         loader_.Cancel();
-        file_.SetLocked(false);
+        LockFiles(false);
         HideProgress();
         PostMessageW(hwnd_, kHandOverMessage, 0, 0);
     }
@@ -2601,7 +2621,7 @@ void MainWindow::SetStatusPart(int part, const std::wstring& text)
 void MainWindow::ShowFileStatus()
 {
     const bool designing = Designing();
-    const std::wstring selection = designing ? designer_.SelectionText() : file_.SelectionText();
+    const std::wstring selection = designing ? editor_->designer.SelectionText() : editor_->file.SelectionText();
     SIZE size{};
     HDC dc = GetDC(status_);
     const HGDIOBJ previous = SelectObject(dc, font_);
@@ -2614,24 +2634,24 @@ void MainWindow::ShowFileStatus()
         LayoutStatus();
     }
     SetStatusPart(kSelectionPart, selection);
-    SetStatusPart(kDescriptionPart, designing ? designer_.Description() : file_.Description());
-    const bool zoom = designing ? designer_.HasForm() : file_.HasText();
-    SetStatusPart(kZoomPart, zoom ? std::format(L"Zoom {}%", designing ? designer_.Zoom() : file_.ZoomPercent()) : L"");
+    SetStatusPart(kDescriptionPart, designing ? editor_->designer.Description() : editor_->file.Description());
+    const bool zoom = designing ? editor_->designer.HasForm() : editor_->file.HasText();
+    SetStatusPart(kZoomPart, zoom ? std::format(L"Zoom {}%", designing ? editor_->designer.Zoom() : editor_->file.ZoomPercent()) : L"");
     SetTimer(hwnd_, kPlaceTimer, kPlaceDelay, nullptr); // everything that leads to another place comes through here
 }
 
 /// On the zoom, a click opens a menu and a double click goes back to 100 %, as in ClipWatch.
 void MainWindow::OnStatusClick(const NMMOUSE& mouse)
 {
-    if (mouse.dwItemSpec != kZoomPart || !(Designing() ? designer_.HasForm() : file_.HasText())) {
+    if (mouse.dwItemSpec != kZoomPart || !(Designing() ? editor_->designer.HasForm() : editor_->file.HasText())) {
         return;
     }
     if (mouse.hdr.code == NM_DBLCLK) {
         KillTimer(hwnd_, kZoomMenuTimer);
         if (Designing()) {
-            designer_.SetZoom(100);
+            editor_->designer.SetZoom(100);
         } else {
-            file_.SetZoom(0);
+            editor_->file.SetZoom(0);
         }
         zoomReset_ = true;
     } else if (!std::exchange(zoomReset_, false)) {
@@ -2678,7 +2698,7 @@ void MainWindow::UpdateTitle()
     const bool open = !open_.files.empty();
     const std::wstring name =
         open_.temporary ? tree_.Content().name : open ? open_.files.front().filename().wstring() : L"";
-    const bool modified = file_.Changed() || !edited_.Modified().empty();
+    const bool modified = Typed() || !edited_.Modified().empty();
     const std::wstring title = (modified ? L"*" : L"") + (open ? name + L" - " + kTitle : std::wstring(kTitle));
     SetWindowTextW(hwnd_, title.c_str());
     const bool any = open || view_.filesystem;
@@ -2720,19 +2740,19 @@ void MainWindow::ShowSelection(bool open)
     looseNamed_ = !loose_.empty();
     ShowDesigner();
     if (const Document* shown = documents_.Active(); another && shown && shown->designed && Designing()) {
-        designer_.Reveal(*shown->designed);
+        editor_->designer.Reveal(*shown->designed);
     }
     if (!view_.filesystem) {
         // The place of what the filter has found; not away from where the user types.
         const std::optional<TextPosition> position = tree_.SelectedPosition();
-        if (position && (open || another) && SamePath(tree_.SelectedFile(), file_.Path()) &&
-            !IsChild(file_.Handle(), GetFocus())) {
+        if (position && (open || another) && SamePath(tree_.SelectedFile(), editor_->file.Path()) &&
+            !IsChild(editor_->file.Handle(), GetFocus())) {
             RevealInFile(*position);
         }
     } else if (const std::optional<TextPosition> position = explorer_.SelectedPosition();
-               position && (open || another) && !IsChild(file_.Handle(), GetFocus())) {
+               position && (open || another) && !IsChild(editor_->file.Handle(), GetFocus())) {
         if (const std::vector<ExplorerItem> selection = explorer_.Selection();
-            selection.size() == 1 && file_.HasText() && documents_.Active() &&
+            selection.size() == 1 && editor_->file.HasText() && documents_.Active() &&
             EqualNoCase(selection.front().Title(), documents_.Active()->title)) {
             RevealInFile(*position);
         }
@@ -2761,59 +2781,78 @@ void MainWindow::ShowProjectSelection(bool open)
 /// Without showing it yet, see ShowDocument().
 void MainWindow::OpenDocument(Document document)
 {
-    KeepState();
+    KeepState(*editor_);
     // A new file, for example. A project only shows its changes there.
     if (edited_.Modified(document.path) && !AffectsTree(document.path)) {
         document.preview = false;
     }
     const std::filesystem::path path = document.path;
     documents_.Open(std::move(document));
+    if (Document& opened = *documents_.At(documents_.ActiveIndex()); !opened.preview && !opened.floating) {
+        opened.floating = opened.problem.empty() && FloatWanted(opened.path);
+    }
     if (symbols::IsCppFile(path) && !symbolFiles_.contains(symbols::KeyOf(path)) && !symbols_.Get()->FindFile(path)) {
         UpdateSymbolSources();
     }
 }
 
 /// Remembers where the user is in the file that is shown.
-void MainWindow::KeepState()
+void MainWindow::KeepState(const Editor& editor)
 {
-    Document* document = documents_.At(documents_.Find(file_.Path()));
-    if (!document || !file_.HasText()) {
+    Document* document = documents_.At(documents_.Find(editor.file.Path()));
+    if (!document || !editor.file.HasText()) {
         return;
     }
-    document->state = file_.GetState();
-    document->designed = Designing() ? designer_.SelectedPosition() : std::nullopt;
+    document->state = editor.file.GetState();
+    document->designed = Designing(editor) ? editor.designer.SelectedPosition() : std::nullopt;
 }
 
-/// The active one in the middle, or nothing. Returns whether another one was shown before.
+/// The active one in the middle or in its own window, or nothing. Returns whether another one was shown before.
 bool MainWindow::ShowDocument()
 {
+    UpdateEditors();
     const Document* document = documents_.Active();
     if (!document) {
-        file_.Clear();
+        mainEditor_.document.clear();
+        mainEditor_.file.Clear();
         return false;
     }
-    const bool another = document->path.native() != file_.Path();
-    if (another) {
-        KeepState(); // if that did not happen yet
-    }
-    if (document->problem.empty()) {
-        ShowFile(document->path, document->editable);
-    } else if (another) {
-        file_.ShowProblem(document->path.native(), document->problem);
-        fileEditable_ = false;
-    }
-    if (another && document->state) {
-        file_.Restore(*document->state);
-    }
+    Editor& editor = EditorOf(*document);
+    const bool another = &editor != editor_ || document->path.native() != editor.file.Path();
+    editor_ = &editor;
+    ShowDocumentIn(editor, *document);
+    ShowOtherEditors();
+    ShowEditorWindows();
     return another;
+}
+
+void MainWindow::ShowDocumentIn(Editor& editor, const Document& document)
+{
+    editor.document = document.path;
+    const bool another = document.path.native() != editor.file.Path();
+    if (another) {
+        KeepState(editor); // if that did not happen yet
+    }
+    if (document.problem.empty()) {
+        ShowFile(editor, document.path, document.editable);
+    } else if (another) {
+        editor.file.ShowProblem(document.path.native(), document.problem);
+        editor.editable = false;
+    }
+    if (another && document.state) {
+        editor.file.Restore(*document.state);
+    }
 }
 
 /// With what is typed at the moment.
 std::vector<std::filesystem::path> MainWindow::ChangedFiles() const
 {
     std::vector<std::filesystem::path> files = edited_.Modified();
-    if (file_.Changed() && std::ranges::none_of(files, [this](const auto& file) { return SamePath(file, file_.Path()); })) {
-        files.emplace_back(file_.Path());
+    for (const Editor* editor : editors_) {
+        const std::filesystem::path shown = editor->file.Path();
+        if (editor->file.Changed() && std::ranges::none_of(files, [&shown](const auto& file) { return SamePath(file, shown); })) {
+            files.push_back(shown);
+        }
     }
     return files;
 }
@@ -2848,6 +2887,7 @@ void MainWindow::ShowDocuments()
     };
     const std::vector<Document>& all = documents_.All();
     std::vector<DocumentTabs::Tab> tabs;
+    tabDocuments_.clear();
     std::vector<WorkingFilesView::Entry> entries;
     for (size_t i = 0; i < all.size(); ++i) {
         const Document& document = all[i];
@@ -2856,7 +2896,13 @@ void MainWindow::ShowDocuments()
         if (std::ranges::count_if(all, [&](const Document& other) { return EqualNoCase(nameOf(other), name); }) > 1) {
             name += L" (" + std::filesystem::path(document.title).parent_path().filename().wstring() + L")";
         }
-        tabs.push_back({name + (star ? L"*" : L""), document.title, document.preview});
+        name += star ? L"*" : L"";
+        if (Editor& editor = EditorOf(document); &editor != &mainEditor_) {
+            editor.window.SetTitle(name);
+        } else {
+            tabs.push_back({name, document.title, document.preview});
+            tabDocuments_.push_back(i);
+        }
         entries.push_back({document.path, document.title, ProjectName(document.path, document.project), star, true,
                            i == documents_.ActiveIndex()});
     }
@@ -2865,7 +2911,12 @@ void MainWindow::ShowDocuments()
             entries.push_back({file, file.wstring(), ProjectName(file, {}), true, false, false});
         }
     }
-    documentTabs_.Set(std::move(tabs), documents_.ActiveIndex());
+    const bool docked = !tabs.empty();
+    const auto shownTab = std::ranges::find(tabDocuments_, documents_.Find(mainEditor_.document));
+    documentTabs_.Set(std::move(tabs), static_cast<size_t>(shownTab - tabDocuments_.begin()));
+    if (maximized_) {
+        title_.SetText(MaximizedTitle());
+    }
     working_.Set(std::move(entries));
     const HMENU menu = GetMenu(hwnd_);
     for (const auto& [id, enabled] : {std::pair{IDM_DOCUMENT_NEXT, all.size() > 1},
@@ -2875,7 +2926,7 @@ void MainWindow::ShowDocuments()
                                       {IDM_DOCUMENT_CLOSE_ALL, !all.empty()}}) {
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
-    if (const bool shown = GetWindowLongPtrW(documentTabs_.Handle(), GWL_STYLE) & WS_VISIBLE; shown == all.empty()) {
+    if (const bool shown = GetWindowLongPtrW(documentTabs_.Handle(), GWL_STYLE) & WS_VISIBLE; shown != docked) {
         ShowWindow(documentTabs_.Handle(), shown ? SW_HIDE : SW_SHOWNA);
         Layout();
     }
@@ -2907,7 +2958,7 @@ void MainWindow::ActivateDocument(size_t index, bool focus, bool use)
     if (index != documents_.ActiveIndex()) {
         FinishEditing();
         RecordPlace(); // for the way back
-        KeepState();
+        KeepState(*editor_);
         index = documents_.Find(path);
         documents_.Activate(index, use);
         loose_ = SelectNode(Document(documents_.All()[index])) ? std::filesystem::path() : path;
@@ -2923,14 +2974,6 @@ void MainWindow::ActivateDocument(size_t index, bool focus, bool use)
     }
 }
 
-void MainWindow::FocusFile()
-{
-    if (Designing() || file_.HasText()) {
-        RestorePanels();
-        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
-    }
-}
-
 /// What is not saved yet is not lost by that, as it is only saved with everything else.
 void MainWindow::CloseDocument(size_t index)
 {
@@ -2938,15 +2981,16 @@ void MainWindow::CloseDocument(size_t index)
         return;
     }
     const std::filesystem::path path = documents_.All()[index].path;
-    const HWND focus = GetFocus();
-    const bool focused = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
-                         IsChild(designer_.PanelHandle(), focus);
+    const bool focused = editor_->Contains(GetFocus());
     FinishEditing();
     RecordPlace();
     index = documents_.Find(path);
     const bool active = index == documents_.ActiveIndex();
     documents_.Close(index);
     if (active) {
+        if (const size_t next = DockedDocument(); next != Documents::kNone) { // rather than in another window
+            documents_.Activate(next, false);
+        }
         loose_.clear();
         if (const Document* next = documents_.Active()) {
             loose_ = SelectNode(Document(*next)) || !next->editable ? std::filesystem::path() : next->path;
@@ -2956,6 +3000,8 @@ void MainWindow::CloseDocument(size_t index)
             SetFocus(hwnd_); // if there is no other one
             FocusFile();
         }
+    } else {
+        ShowDocument();
     }
     ShowDocuments();
     if (edited_.Modified(path)) {
@@ -2968,6 +3014,7 @@ void MainWindow::CloseOtherDocuments(size_t index)
     ActivateDocument(index, false);
     if (documents_.Active()) {
         documents_.CloseOthers(documents_.ActiveIndex());
+        ShowDocument();
         ShowDocuments();
     }
 }
@@ -3005,16 +3052,33 @@ void MainWindow::EndCycle()
     }
 }
 
-void MainWindow::OnTabKept(size_t index)
+/// It is no longer a preview, and gets its window again if it had one.
+void MainWindow::KeepDocument(size_t index)
 {
-    if (Document* document = documents_.At(index)) {
+    Document* document = documents_.At(index);
+    if (!document) {
+        return;
+    }
+    if (std::exchange(document->preview, false) && document->problem.empty() && FloatWanted(document->path)) {
+        FloatDocument(index);
+    }
+    ShowDocuments();
+}
+
+void MainWindow::OnTabMaximized(size_t index)
+{
+    if (Document* document = documents_.At(TabDocument(index))) {
         document->preview = false;
+        ActivateDocument(TabDocument(index), true);
+        ToggleMaximized(Zone::Files);
         ShowDocuments();
     }
 }
 
 void MainWindow::OnTabMoved(size_t from, size_t to)
 {
+    from = TabDocument(from);
+    to   = TabDocument(to);
     if (documents_.At(from) && documents_.At(to)) {
         documents_.Move(from, to);
         ShowDocuments();
@@ -3023,8 +3087,8 @@ void MainWindow::OnTabMoved(size_t from, size_t to)
 
 void MainWindow::OnTabMenu(size_t index, POINT point)
 {
-    if (documents_.At(index)) {
-        OnWorkingFileMenu(std::filesystem::path(documents_.All()[index].path), point);
+    if (const Document* document = documents_.At(TabDocument(index))) {
+        OnWorkingFileMenu(std::filesystem::path(document->path), point);
     }
 }
 
@@ -3068,6 +3132,16 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
     add(IDM_DOCUMENT_CLOSE_ALL, L"Close &All", !documents_.Empty());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(IDM_DOCUMENT_KEEP, L"&Keep Open", document && document->preview);
+    enum : UINT { kMaximize = 1, kFloat, kDock };
+    if (document) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
+    if (document && document->floating) {
+        add(kDock, L"&Dock", true);
+    } else if (document) {
+        add(kMaximize, maximized_ == Zone::Files ? L"&Dock\tDouble-click" : L"Ma&ximize\tDouble-click", true);
+        add(kFloat, L"&Own Window\tCtrl+Double-click", true);
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(IDM_DOCUMENT_COPY_PATH, L"Copy Full &Path", true);
     add(IDM_DOCUMENT_SHOW_FOLDER, L"Show in File &Explorer", onDisk);
@@ -3086,7 +3160,18 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
         CloseAllDocuments();
         break;
     case IDM_DOCUMENT_KEEP:
-        OnTabKept(index);
+        KeepDocument(index);
+        break;
+    case kMaximize:
+        KeepDocument(index);
+        ActivateDocument(documents_.Find(path), true);
+        ToggleMaximized(Zone::Files);
+        break;
+    case kFloat:
+        FloatDocument(index);
+        break;
+    case kDock:
+        DockDocument(index);
         break;
     case IDM_DOCUMENT_COPY_PATH:
         CopyToClipboard(hwnd_, title);
@@ -3104,56 +3189,64 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
 /// In the designer as well, but there only once, since a change shows the selection of the tree again.
 void MainWindow::RevealInFile(const TextPosition& position)
 {
-    file_.Reveal(position);
-    const std::wstring place = std::format(L"{}|{}|{}", file_.Path(), position.line, position.column);
-    if (Designing() && place != revealed_) {
+    editor_->file.Reveal(position);
+    const std::wstring place = std::format(L"{}|{}|{}", editor_->file.Path(), position.line, position.column);
+    if (Designing() && place != editor_->revealed) {
         ShowDesigner();
-        designer_.Reveal(position);
+        editor_->designer.Reveal(position);
     }
-    revealed_ = place;
+    editor_->revealed = place;
 }
 
 /// Shows the file with what is not saved yet.
-void MainWindow::ShowFile(const std::filesystem::path& path, bool editable)
+void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, bool editable)
 {
-    if (path.native() != file_.Path() && !AffectsTree(path)) { // for the others the tree has to be read, too
+    if (path.native() != editor.file.Path() && !AffectsTree(path)) { // for the others the tree has to be read, too
         edited_.Refresh(path);
     }
     if (const std::string* text = edited_.Text(path)) {
-        file_.Show(path.native(), *text);
+        editor.file.Show(path.native(), *text);
     } else {
-        file_.Show(path.native());
+        editor.file.Show(path.native());
     }
-    file_.SetEditable(editable);
-    fileEditable_ = editable;
+    editor.file.SetEditable(editable);
+    editor.editable = editable;
 }
 
 // --- The designer ---
 
-/// Whether the file in the middle is a form of the VCL.
-bool MainWindow::FormShown() const
+/// Whether the file is a form of the VCL.
+bool MainWindow::FormShown(const Editor& editor)
 {
-    return file_.Visible() && EqualNoCase(std::filesystem::path(file_.Path()).extension().native(), L".dfm");
+    return editor.file.Visible() && EqualNoCase(std::filesystem::path(editor.file.Path()).extension().native(), L".dfm");
 }
 
 /// Shows the file in the designer if it is a form, otherwise only the text and the properties.
 void MainWindow::ShowDesigner()
 {
-    const bool form      = FormShown();
-    const bool designing = Designing();
-    const bool tabs      = GetWindowLongPtrW(fileTabs_.Handle(), GWL_STYLE) & WS_VISIBLE;
+    ShowDesignerIn(*editor_);
+    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_DESIGNER, MF_BYCOMMAND | (editor_->design ? MF_CHECKED : MF_UNCHECKED));
+}
+
+void MainWindow::ShowDesignerIn(Editor& editor)
+{
+    const bool form      = FormShown(editor);
+    const bool designing = Designing(editor);
+    const bool tabs      = GetWindowLongPtrW(editor.tabs.Handle(), GWL_STYLE) & WS_VISIBLE;
     if (designing) {
         std::string bytes;
-        if (OnReadForm(file_.Path(), bytes)) {
-            designer_.Show(file_.Path(), bytes, fileEditable_);
+        if (OnReadForm(editor.file.Path(), bytes)) {
+            editor.designer.Show(editor.file.Path(), bytes, editor.editable);
         }
     } else if (!form) {
-        designer_.Clear();
+        editor.designer.Clear();
     }
-    file_.SetHidden(designing);
+    editor.file.SetHidden(designing);
     ShowProperties();
-    ShowWindow(fileTabs_.Handle(), form ? SW_SHOWNA : SW_HIDE);
-    if (form != tabs) {
+    ShowWindow(editor.tabs.Handle(), form ? SW_SHOWNA : SW_HIDE);
+    if (form != tabs && editor.window.Handle()) {
+        OnFloatLayout(editor.window);
+    } else if (form != tabs) {
         Layout();
     }
 }
@@ -3161,22 +3254,22 @@ void MainWindow::ShowDesigner()
 /// Between the designer and the text of form files. What is selected in one of them is so in the other.
 void MainWindow::SwitchDesigner(bool designer)
 {
-    const bool changed = view_.designer != designer && FormShown();
+    const bool changed = editor_->design != designer && FormShown();
     if (changed) {
-        designer_.FinishEdit();
+        editor_->designer.FinishEdit();
         CommitText();
     }
-    view_.designer = designer;
-    fileTabs_.SetActive(designer ? 0 : 1);
-    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_DESIGNER, MF_BYCOMMAND | (designer ? MF_CHECKED : MF_UNCHECKED));
+    editor_->design = designer;
+    view_.designer  = designer; // for the next window
+    editor_->tabs.SetActive(designer ? 0 : 1);
     ShowDesigner();
     if (changed && designer) {
-        if (file_.HasText()) {
-            designer_.Reveal(file_.CaretPosition());
+        if (editor_->file.HasText()) {
+            editor_->designer.Reveal(editor_->file.CaretPosition());
         }
     } else if (changed) {
-        if (const std::optional<TextPosition> position = designer_.SelectedPosition()) {
-            file_.Reveal(*position);
+        if (const std::optional<TextPosition> position = editor_->designer.SelectedPosition()) {
+            editor_->file.Reveal(*position);
         }
     }
     ShowFileStatus();
@@ -3187,8 +3280,8 @@ void MainWindow::OnShowFormText()
 {
     SwitchDesigner(false);
     SaveView();
-    RestorePanels();
-    SetFocus(file_.Handle());
+    UncoverFiles();
+    SetFocus(editor_->file.Handle());
 }
 
 bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string& before, const std::string& after,
@@ -3208,10 +3301,11 @@ bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string
     if (!Edit(file, TextHash(before), [&after](const std::string&) { return after; }, edits)) {
         return false;
     }
-    if (SamePath(file, file_.Path())) {
-        ShowFile(file, fileEditable_);
+    if (SamePath(file, editor_->file.Path())) {
+        ShowFile(*editor_, file, editor_->editable);
         ShowDesigner();
     }
+    ShowOtherEditors(); // the unit may be in one of them
     if (Document* document = documents_.At(documents_.Find(file))) {
         document->preview = false;
     }
@@ -3272,12 +3366,12 @@ void MainWindow::OnShowCode(const std::filesystem::path& file, size_t position)
 /// Nothing if there is no text, or if it cannot be found again, as in an archive.
 std::optional<Place> MainWindow::CurrentPlace() const
 {
-    if (!file_.HasText() || !fileEditable_) {
+    if (!editor_->file.HasText() || !editor_->editable) {
         return std::nullopt;
     }
     Place place;
     const Document* document = documents_.Active();
-    place.file = file_.Path();
+    place.file = editor_->file.Path();
     if (document) {
         place.filesystem = document->filesystem;
         place.project    = document->filesystem ? std::filesystem::path() : document->project;
@@ -3287,10 +3381,10 @@ std::optional<Place> MainWindow::CurrentPlace() const
     } else if (!open_.files.empty()) {
         place.group = open_.files.front();
     }
-    place.position = file_.Caret();
+    place.position = editor_->file.Caret();
     if (FormShown()) {
         place.designer = Designing();
-        if (const std::optional<TextPosition> position = Designing() ? designer_.SelectedPosition() : std::nullopt) {
+        if (const std::optional<TextPosition> position = Designing() ? editor_->designer.SelectedPosition() : std::nullopt) {
             place.position = position;
         }
     }
@@ -3380,7 +3474,7 @@ bool MainWindow::GoTo(const Place& place, bool focus, bool keep)
         return place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
     }
     Document document{.path = place.file, .project = place.project, .title = place.file.wstring(),
-                      .filesystem = place.filesystem, .preview = !keep};
+                      .filesystem = place.filesystem, .preview = !keep && !FloatWanted(place.file)};
     if (!SelectNode(document)) { // it belongs to no project, or a filter hides it
         loose_ = place.file;
     } else if (const Project* project = place.filesystem ? nullptr : tree_.SelectedProject()) {
@@ -3388,20 +3482,20 @@ bool MainWindow::GoTo(const Place& place, bool focus, bool keep)
     }
     OpenDocument(std::move(document));
     ShowSelection();
-    if (place.designer && FormShown() && *place.designer != view_.designer) {
+    if (place.designer && FormShown() && *place.designer != editor_->design) {
         SwitchDesigner(*place.designer);
         SaveView();
     }
     if (place.position) {
-        file_.Reveal(*place.position);
+        editor_->file.Reveal(*place.position);
         if (Designing()) {
-            designer_.Reveal(*place.position);
+            editor_->designer.Reveal(*place.position);
         }
     }
     ShowFileStatus();
     if (focus) {
-        RestorePanels();
-        SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+        UncoverFiles();
+        SetFocus(Designing() ? editor_->designer.ViewHandle() : editor_->file.Handle());
     }
     return true;
 }
@@ -3501,7 +3595,7 @@ HWND MainWindow::PageHandle(Page page) const
     case Page::Searches:
         return searches_.Handle();
     case Page::Properties:
-        return Designing() ? designer_.PanelHandle() : properties_.ListHandle();
+        return Designing() ? editor_->designer.PanelHandle() : properties_.ListHandle();
     default:
         return tree_.Handle();
     }
@@ -3767,7 +3861,7 @@ void MainWindow::OnExplorerSelection(bool focus)
     ShowSelection(true);
     if (focus) {
         if (const std::vector<ExplorerItem> selection = explorer_.Selection(); selection.size() == 1 && !selection.front().folder) {
-            OnTabKept(documents_.ActiveIndex());
+            KeepDocument(documents_.ActiveIndex());
         }
         FocusFile();
         PostMessageW(hwnd_, kToFileMessage, 0, 0);
@@ -3915,18 +4009,20 @@ void MainWindow::OnLeaveFilter()
 
 void MainWindow::UpdateFindCommands()
 {
-    const bool text = file_.HasText();
+    const bool text = editor_->file.HasText();
     for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || OutputVisible() ? MF_ENABLED : MF_GRAYED));
     }
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
-    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && file_.FindVisible(), 0));
+    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && editor_->file.FindVisible(), 0));
 }
 
 void MainWindow::ShowMiniMap(bool show)
 {
     view_.miniMap = show;
-    file_.SetMiniMap(show);
+    for (Editor* editor : editors_) {
+        editor->file.SetMiniMap(show);
+    }
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_MINIMAP, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
 }
 
@@ -3935,7 +4031,9 @@ void MainWindow::ShowProperties()
 {
     const bool visible = view_.pages.Visible(Page::Properties);
     properties_.SetVisible(visible && !Designing());
-    designer_.SetVisible(Designing(), visible && Designing());
+    for (Editor* editor : editors_) {
+        editor->designer.SetVisible(Designing(*editor), visible && editor == editor_ && Designing());
+    }
 }
 
 /// Hides them with their side or their window, or on the left behind the projects. The focus stays in the file.
@@ -4126,44 +4224,54 @@ void MainWindow::ShowActiveProject()
     UpdateState();
 }
 
-/// What the editor tells.
-void MainWindow::OnFileCommand(int code)
+/// What an editor tells.
+void MainWindow::OnFileCommand(int code, Editor& editor)
 {
     switch (code) {
     case FileView::kStatusChanged:
-        ShowFileStatus();
+        if (&editor == editor_) {
+            ShowFileStatus();
+        }
         break;
     case FileView::kStepDone:
         CommitText();
         break;
     case FileView::kEdited:
-        if (Document* document = documents_.At(documents_.Find(file_.Path())); document && document->preview) {
+        if (&editor != editor_) { // another one was activated without the focus
+            followedFocus_ = nullptr;
+        }
+        if (Document* document = documents_.At(documents_.Find(editor.file.Path())); document && document->preview) {
             document->preview = false;
             marked_.clear(); // so that the tab shows it
         }
-        if (marked_ != file_.Path()) {
-            marked_ = file_.Path();
+        if (marked_ != editor.file.Path()) {
+            marked_ = editor.file.Path();
             PostMessageW(hwnd_, kTextMessage, 0, 0); // Scintilla is in the middle of the change
         }
-        if (AffectsTree(file_.Path())) {
+        if (AffectsTree(editor.file.Path())) {
             SetTimer(hwnd_, kTreeTimer, kTreeDelay, nullptr);
         }
         break;
     case FileView::kReadOnly:
-        SetStatus(file_.ReadOnlyReason());
+        SetStatus(editor.file.ReadOnlyReason());
         break;
     case FileView::kFollow:
-        GoToSymbol(true);
+        if (&editor == editor_) {
+            GoToSymbol(true);
+        }
         break;
     case FileView::kSymbolChosen:
+        if (&editor != editor_) {
+            break;
+        }
         RecordPlace(); // for the way back
-        RevealInFile(file_.ChosenSymbol());
+        RevealInFile(editor.file.ChosenSymbol());
         break;
     case FileView::kMessage:
-        if (file_.Message().empty()) {
+        if (editor.file.Message().empty()) {
             ShowUsualStatus();
         } else {
-            SetStatus(file_.Message());
+            SetStatus(editor.file.Message());
         }
         break;
     case FileView::kLeft:
@@ -4177,16 +4285,18 @@ void MainWindow::OnFileCommand(int code)
 /// Takes over what was typed as a step to undo.
 void MainWindow::CommitText()
 {
-    std::optional<FileView::Edit> edit = file_.TakeEdit();
-    if (!edit) {
-        return;
-    }
-    const std::filesystem::path file = file_.Path();
-    std::vector<EditedFiles::Edit> edits;
-    edits.push_back({file, std::move(edit->before), std::move(edit->after)});
-    edited_.Change(std::move(edits));
-    if (AffectsTree(file)) {
-        stale_ = file;
+    for (Editor* editor : editors_) {
+        std::optional<FileView::Edit> edit = editor->file.TakeEdit();
+        if (!edit) {
+            continue;
+        }
+        const std::filesystem::path file = editor->file.Path();
+        std::vector<EditedFiles::Edit> edits;
+        edits.push_back({file, std::move(edit->before), std::move(edit->after)});
+        edited_.Change(std::move(edits));
+        if (AffectsTree(file)) {
+            stale_ = file;
+        }
     }
 }
 
@@ -4258,7 +4368,9 @@ void MainWindow::FinishEditing()
 {
     CommitText();
     UpdateTree();
-    designer_.FinishEdit();
+    for (Editor* editor : editors_) {
+        editor->designer.FinishEdit();
+    }
     properties_.FinishEdit();
     std::vector<PropertyPanel::Edit> edits = properties_.TakeEdits();
     for (size_t i = 0; i < edits.size(); ++i) {
@@ -4291,10 +4403,8 @@ void MainWindow::FinishEditing()
 void MainWindow::UndoRedo(bool undo)
 {
     // In the editor for its file, elsewhere for whatever was last.
-    const HWND focus = GetFocus();
-    const bool typing = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
-                        IsChild(designer_.PanelHandle(), focus);
-    const std::filesystem::path scope = typing ? std::filesystem::path(file_.Path()) : std::filesystem::path();
+    const bool typing = editor_->Contains(GetFocus());
+    const std::filesystem::path scope = typing ? std::filesystem::path(editor_->file.Path()) : std::filesystem::path();
     std::vector<std::filesystem::path> files;
     try {
         files = undo ? edited_.Undo(scope) : edited_.Redo(scope);
@@ -4317,7 +4427,7 @@ void MainWindow::UndoRedo(bool undo)
     MarkModified();
     UpdateState();
     for (const std::filesystem::path& file : files) {
-        shown = shown || SamePath(file, file_.Path());
+        shown = shown || SamePath(file, editor_->file.Path());
     }
     if (!shown) {
         SetStatus((undo ? L"Undone in " : L"Redone in ") + names);
@@ -4534,22 +4644,21 @@ void MainWindow::UpdateEditCommands()
     wchar_t name[16]{};
     GetClassNameW(focus, name, ARRAYSIZE(name));
     const bool typing = _wcsicmp(name, WC_EDITW) == 0;
-    const bool inFile = IsChild(file_.Handle(), focus) || focus == designer_.ViewHandle() ||
-                        IsChild(designer_.PanelHandle(), focus);
-    const std::filesystem::path scope = inFile ? file_.Path() : std::wstring();
-    const auto canComment = [this](FileView::CommentCommand command) { return !Designing() && file_.CanComment(command); };
-    for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
+    const bool inFile = editor_->Contains(focus);
+    const std::filesystem::path scope = inFile ? editor_->file.Path() : std::wstring();
+    const auto canComment = [this](FileView::CommentCommand command) { return !Designing() && editor_->file.CanComment(command); };
+    for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || Typed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
                                       {IDM_EDIT_COMMENT_LINES, canComment(FileView::CommentCommand::ToggleLines)},
                                       {IDM_EDIT_COMMENT_BLOCK, canComment(FileView::CommentCommand::AddBlock)},
                                       {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
-                                      {IDM_LIST_SYMBOLS, !Designing() && file_.SymbolsVisible()},
-                                      {IDM_GO_TO_SYMBOL, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
-                                      {IDM_FIND_REFERENCES, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
-                                      {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(file_.Path())},
-                                      {IDM_GO_TO_FORM, FormShown() || symbols::IsCppFile(file_.Path())},
-                                      {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
+                                      {IDM_LIST_SYMBOLS, !Designing() && editor_->file.SymbolsVisible()},
+                                      {IDM_GO_TO_SYMBOL, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_FIND_REFERENCES, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_GO_TO_FORM, FormShown() || symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_FILE_SAVE, typing || Typed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
                                       {IDM_REFERENCE_ADD, CanAddReference()},
                                       {IDM_NEW_FORM, writable},
@@ -4580,7 +4689,7 @@ void MainWindow::UpdateEditCommands()
     UpdateRunCommands();
     const bool designing = Designing();
     for (int id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_HIDE; ++id) {
-        const bool enabled = designing && designer_.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
+        const bool enabled = designing && editor_->designer.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
     const HMENU projectMenu = GetSubMenu(menu, kProjectMenu);
@@ -4763,7 +4872,7 @@ void MainWindow::StartBuild(BuildAction action, bool group)
     if (generator_.Running() || loader_.Running() || build_ || !building_.empty() || !BuildProject(group)) {
         return;
     }
-    if ((file_.Changed() || !edited_.Modified().empty()) && !Save()) {
+    if ((Typed() || !edited_.Modified().empty()) && !Save()) {
         return;
     }
     const Project* project = BuildProject(group); // saving may have read it again
@@ -4958,8 +5067,8 @@ void MainWindow::ShowReferences(bool show)
 /// The focus goes back to the file.
 void MainWindow::LeaveBottom()
 {
-    RestorePanels();
-    SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+    UncoverFiles();
+    SetFocus(Designing() ? editor_->designer.ViewHandle() : editor_->file.Handle());
 }
 
 /// What is to be seen below the file.
@@ -4990,7 +5099,7 @@ void MainWindow::ShowBottom()
     }
     UpdateFindCommands();
     Layout();
-    OnFloatLayout(Panel::Output); // the monitor may have come or gone
+    OnFloatLayout(floats_[static_cast<size_t>(Panel::Output)]); // the monitor may have come or gone
     ShowFloats();
 }
 
@@ -5630,7 +5739,7 @@ void MainWindow::ConfigureOutputColors()
 
 void MainWindow::RunTool(const Tool& tool)
 {
-    if (tool.saveFirst && (file_.Changed() || !edited_.Modified().empty()) && !Save()) {
+    if (tool.saveFirst && (Typed() || !edited_.Modified().empty()) && !Save()) {
         return;
     }
     std::wstring error;
@@ -5780,10 +5889,10 @@ const Project* MainWindow::ToolProject() const
     if (!view_.filesystem) {
         return StartProject();
     }
-    if (file_.Visible()) {
-        const auto shown = [this](const SourceFile& file) { return EqualNoCase(file.path, file_.Path()); };
+    if (editor_->file.Visible()) {
+        const auto shown = [this](const SourceFile& file) { return EqualNoCase(file.path, editor_->file.Path()); };
         for (const Project& project : group.projects) {
-            if (EqualNoCase(project.path.native(), file_.Path()) ||
+            if (EqualNoCase(project.path.native(), editor_->file.Path()) ||
                 std::ranges::any_of(project.files, [&shown](const SourceFile& file) {
                     return shown(file) || std::ranges::any_of(file.members, shown);
                 })) {
@@ -5812,7 +5921,7 @@ tools::Values MainWindow::ToolValues() const
 {
     const ProjectGroup& group  = tree_.Content();
     const Project* project     = ToolProject();
-    const std::filesystem::path file = file_.Path();
+    const std::filesystem::path file = editor_->file.Path();
     std::vector<Property> values;
     const auto add = [&values](const wchar_t* name, std::wstring value) { values.push_back({name, std::move(value)}); };
     const auto addPath = [&add](const std::wstring& name, const std::filesystem::path& path) {
@@ -5827,12 +5936,12 @@ tools::Values MainWindow::ToolValues() const
 
     std::optional<std::pair<size_t, size_t>> place;
     if (Designing()) {
-        if (const std::optional<TextPosition> position = designer_.SelectedPosition()) {
+        if (const std::optional<TextPosition> position = editor_->designer.SelectedPosition()) {
             place = {position->line + 1, position->column + 1};
         }
-    } else if (file_.HasText()) {
-        place = file_.CaretPlace();
-        add(L"Selection", file_.SelectedText());
+    } else if (editor_->file.HasText()) {
+        place = editor_->file.CaretPlace();
+        add(L"Selection", editor_->file.SelectedText());
     }
     add(L"Selection", {}); // the first one of a name counts
     add(L"Line", file.empty() ? std::wstring() : std::to_wstring(place ? place->first : 1));

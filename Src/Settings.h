@@ -92,6 +92,8 @@ struct ReferenceOptions {
 ///     SearchRegex=0
 ///     [Recent]
 ///     File1=C:\Projects\Sample.groupproj
+///     [FloatingFiles]
+///     File1=1,200,150,900,700,C:\Projects\Unit1.cpp
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
@@ -108,6 +110,8 @@ struct ReferenceOptions {
 /// saved searches are in CbprojEditor.searches, see SavedSearches. Floating has the panels with a window of their own,
 /// FloatingOpen those pages of them whose window is open. FloatFilesystem and the like are the place and the size of these
 /// windows in pixels, which also stay when the panel is docked again.
+/// FloatingFiles has the same for the files that had a window of their own, the latest first, with a 1 before it if the
+/// file gets that window again when it is opened, and not if it was docked in the meantime.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
 /// of the explorer are there only if the user has chosen some. ScriptWidth and
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
@@ -193,6 +197,19 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+constexpr size_t kMaxFloatingFiles = 100;
+
+/// A file that has or had a window of its own.
+struct FloatingFile {
+    std::filesystem::path path;
+    RECT bounds{};         ///< Of the window, on the screen in pixels.
+    bool floating = false; ///< It gets that window again when it is opened.
+};
+/// The latest first.
+std::vector<FloatingFile> LoadFloatingFiles();
+/// Puts the file at the top, or in its place if it is there already.
+void SaveFloatingFile(const FloatingFile& file);
 
 /// The file of the saved searches, see SavedSearches.
 std::filesystem::path SearchesFile();

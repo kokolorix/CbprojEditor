@@ -17,8 +17,8 @@ constexpr size_t kPanels = 7;
 constexpr Panel PanelOf(Page page) { return static_cast<Panel>(page); }
 constexpr bool IsPage(Panel panel) { return static_cast<size_t>(panel) < kPages; }
 
-/// Where the panels are that are not in a window of their own.
-enum class Zone { Left, Bottom, Right };
+/// Where the panels are that are not in a window of their own, and the files with their tabs.
+enum class Zone { Left, Bottom, Right, Files };
 
 /// Which page is where, and which ones are to be seen.
 class SidePages {

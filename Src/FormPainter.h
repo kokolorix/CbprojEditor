@@ -43,7 +43,7 @@ TEXTMETRICW MetricsOf(const Font& font);
 /// must be running.
 class Painter {
 public:
-    Painter() = default;
+    Painter();
     ~Painter();
     Painter(const Painter&) = delete;
     Painter& operator=(const Painter&) = delete;

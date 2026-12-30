@@ -128,7 +128,11 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     }
     case WM_LBUTTONDBLCLK:
         if (const Hit hit = HitAt(point); hit.tab < tabs_.size() && !hit.cross) {
-            owner_->OnTabKept(hit.tab);
+            if (wParam & MK_CONTROL) {
+                owner_->OnTabFloated(hit.tab);
+            } else {
+                owner_->OnTabMaximized(hit.tab);
+            }
         } else { // the second one of two quick clicks
             return HandleMessage(WM_LBUTTONDOWN, wParam, lParam);
         }

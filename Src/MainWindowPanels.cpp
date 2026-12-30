@@ -1,8 +1,10 @@
-// The panels around the file: hiding their sides, maximizing them, and windows of their own.
+// The panels around the file: hiding their sides, maximizing them, and windows of their own. Those of the files are in
+// MainWindowEditors.cpp.
 
 #include "MainWindow.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "Theme.h"
@@ -45,9 +47,12 @@ Zone MainWindow::ZoneOf(Panel panel) const
 
 bool MainWindow::ZoneVisible(Zone zone) const
 {
-    return zone == Zone::Bottom ? BottomVisible() : view_.pages.SideVisible(zone == Zone::Right);
+    return zone == Zone::Files    ? DockedDocument() != Documents::kNone
+           : zone == Zone::Bottom ? BottomVisible()
+                                  : view_.pages.SideVisible(zone == Zone::Right);
 }
 
+/// @param zone  Not the one of the files.
 Panel MainWindow::PanelOnTop(Zone zone) const
 {
     return zone != Zone::Bottom ? PanelOf(view_.pages.Active(zone == Zone::Right))
@@ -80,8 +85,12 @@ std::vector<HWND> MainWindow::PanelWindows(Panel panel) const
         return {explorer_.Handle()};
     case Panel::Searches:
         return {searches_.Handle()};
-    case Panel::Properties:
-        return {properties_.ListHandle(), properties_.ValueHandle(), designer_.PanelHandle()};
+    case Panel::Properties: {
+        std::vector<HWND> windows{properties_.ListHandle(), properties_.ValueHandle()};
+        std::ranges::transform(editors_, std::back_inserter(windows),
+                               [](const Editor* editor) { return editor->designer.PanelHandle(); });
+        return windows;
+    }
     case Panel::Output:
         return {monitor_.Handle(), output_.Handle()};
     default:
@@ -109,7 +118,9 @@ void MainWindow::SetPanelFont(Panel panel, HFONT font, UINT dpi)
         break;
     case Panel::Properties:
         properties_.SetFont(font, dpi);
-        designer_.SetPanelFont(font, dpi);
+        for (Editor* editor : editors_) {
+            editor->designer.SetPanelFont(font, dpi);
+        }
         break;
     case Panel::Output:
         output_.SetFont(font, dpi);
@@ -143,7 +154,9 @@ void MainWindow::MovePanel(Panel panel, RECT area)
         break;
     case Panel::Properties:
         properties_.Move(area);
-        designer_.MovePanel(area);
+        for (Editor* editor : editors_) {
+            editor->designer.MovePanel(area);
+        }
         break;
     case Panel::Output: {
         const RECT splitter = MonitorVisible() ? MonitorSplitterIn(area) : RECT{};
@@ -250,10 +263,20 @@ void MainWindow::ToggleMaximized(Zone zone)
         maximized_ = zone;
     }
     Layout();
-    FocusPanel(PanelOnTop(zone));
+    if (zone == Zone::Files) {
+        FocusEditor(mainEditor_);
+    } else {
+        FocusPanel(PanelOnTop(zone));
+    }
 }
 
-/// Before the focus goes to something that a maximized panel covers.
+/// Of the panel on top, or of the file.
+std::wstring MainWindow::MaximizedTitle() const
+{
+    return maximized_ == Zone::Files ? mainEditor_.document.filename().wstring() : PanelCaption(PanelOnTop(*maximized_));
+}
+
+/// Back to the usual places.
 void MainWindow::RestorePanels()
 {
     if (maximized_) {
@@ -262,7 +285,15 @@ void MainWindow::RestorePanels()
     }
 }
 
-/// Likewise, if a panel is to be seen that another one covers.
+/// If the active file is one that a maximized panel covers.
+void MainWindow::UncoverFiles()
+{
+    if (maximized_ && *maximized_ != Zone::Files && editor_ == &mainEditor_) {
+        RestorePanels();
+    }
+}
+
+/// If a panel is to be seen that another one or the files cover.
 void MainWindow::Uncover(Panel panel)
 {
     if (maximized_ && !Floating(panel) && *maximized_ != ZoneOf(panel)) {
@@ -345,7 +376,7 @@ void MainWindow::UpdateFloats()
                 bounds.right  = bounds.left + Scale(kFloatWidth);
                 bounds.bottom = bounds.top + Scale(kFloatHeight);
             }
-            if (!window.Create(hwnd_, panel, PanelCaption(panel), Settings::OntoMonitor(bounds), *this)) {
+            if (!window.Create(hwnd_, PanelCaption(panel), Settings::OntoMonitor(bounds), *this)) {
                 continue;
             }
         } else {
@@ -356,7 +387,7 @@ void MainWindow::UpdateFloats()
             EnableWindow(part, TRUE); // see EnableCovered()
         }
         if (create) {
-            OnFloatLayout(panel);
+            OnFloatLayout(window);
         } else {
             SetPanelFont(panel, font_, dpi_);
             floatsShown_[i] = false;
@@ -381,14 +412,44 @@ void MainWindow::ShowFloats()
     }
 }
 
-bool MainWindow::IsFloat(HWND window) const
+/// Of the panels and the files that have one of their own.
+std::vector<FloatingPanel*> MainWindow::Windows()
 {
-    return window && std::ranges::any_of(floats_, [window](const FloatingPanel& panel) { return panel.Handle() == window; });
+    std::vector<FloatingPanel*> windows;
+    for (FloatingPanel& window : floats_) {
+        if (window.Handle()) {
+            windows.push_back(&window);
+        }
+    }
+    std::ranges::transform(fileWindows_, std::back_inserter(windows),
+                           [](const std::unique_ptr<Editor>& editor) { return &editor->window; });
+    return windows;
 }
 
-void MainWindow::OnFloatLayout(Panel panel)
+bool MainWindow::IsFloat(HWND window)
 {
-    const FloatingPanel& window = floats_[static_cast<size_t>(panel)];
+    return window &&
+           std::ranges::any_of(Windows(), [window](const FloatingPanel* floating) { return floating->Handle() == window; });
+}
+
+void MainWindow::OnFloatLayout(FloatingPanel& window)
+{
+    if (Editor* editor = EditorIn(window)) {
+        if (editor->font != window.Font()) {
+            editor->font = window.Font();
+            editor->file.SetFont(window.Font(), window.Dpi());
+            editor->tabs.SetFont(window.Font(), window.Dpi());
+            editor->designer.SetViewFont(window.Font(), window.Dpi());
+        }
+        RECT client{};
+        GetClientRect(window.Handle(), &client);
+        LayoutEditor(*editor, client);
+        return;
+    }
+    if (!IsPanel(window)) { // of a file, and just being created or closed
+        return;
+    }
+    const Panel panel = PanelIn(window);
     if (!window.Handle() || GetParent(PanelWindows(panel).front()) != window.Handle()) { // is just being created
         return;
     }
@@ -400,8 +461,41 @@ void MainWindow::OnFloatLayout(Panel panel)
     MovePanel(panel, client);
 }
 
-void MainWindow::OnFloatClosed(Panel panel)
+void MainWindow::OnFloatMoving(FloatingPanel& window)
 {
+    if (Editor* editor = EditorIn(window)) {
+        editor->file.CloseSymbols();
+    }
+}
+
+void MainWindow::OnFloatFocus(FloatingPanel& window)
+{
+    if (Editor* editor = EditorIn(window)) {
+        FocusEditor(*editor);
+    } else if (IsPanel(window)) {
+        FocusPanel(PanelIn(window));
+    }
+}
+
+void MainWindow::OnFloatDocked(FloatingPanel& window)
+{
+    if (const Editor* editor = EditorIn(window)) {
+        DockDocument(documents_.Find(editor->document));
+    } else if (IsPanel(window)) {
+        DockPanel(PanelIn(window));
+    }
+}
+
+void MainWindow::OnFloatClosed(FloatingPanel& window)
+{
+    if (const Editor* editor = EditorIn(window)) {
+        CloseDocument(documents_.Find(editor->document));
+        return;
+    }
+    if (!IsPanel(window)) {
+        return;
+    }
+    const Panel panel = PanelIn(window);
     FinishEditing();
     SetActiveWindow(hwnd_); // Windows might choose another program otherwise
     if (IsPage(panel)) {
@@ -415,21 +509,22 @@ void MainWindow::OnFloatClosed(Panel panel)
     SaveView();
 }
 
-void MainWindow::OnFloatSplitter(Panel panel, int left)
+/// Only the output has a splitter.
+void MainWindow::OnFloatSplitter(FloatingPanel& window, int left)
 {
     RECT client{};
-    GetClientRect(floats_[static_cast<size_t>(panel)].Handle(), &client);
+    GetClientRect(window.Handle(), &client);
     SetMonitorShare(left, client.right);
-    OnFloatLayout(panel);
+    OnFloatLayout(window);
     // These have moved over each other, which leaves remains of one on the other.
-    RedrawWindow(floats_[static_cast<size_t>(panel)].Handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    RedrawWindow(window.Handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
 bool MainWindow::HandleDialogKeys(MSG& message)
 {
-    for (const FloatingPanel& window : floats_) {
-        if (window.Handle() && (message.hwnd == window.Handle() || IsChild(window.Handle(), message.hwnd))) {
-            return IsDialogMessageW(window.Handle(), &message) != FALSE;
+    for (const FloatingPanel* window : Windows()) {
+        if (message.hwnd == window->Handle() || IsChild(window->Handle(), message.hwnd)) {
+            return IsDialogMessageW(window->Handle(), &message) != FALSE;
         }
     }
     return IsDialogMessageW(hwnd_, &message) != FALSE;
