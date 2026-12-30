@@ -42,8 +42,8 @@ bool PaletteView::Create(HWND parent, int id, Owner& owner)
                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, this)) {
         return false;
     }
-    edit_ = CreateWindowExW(0, WC_EDITW, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 0, 0,
-                            hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEdit)), instance, nullptr);
+    edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0,
+                            0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEdit)), instance, nullptr);
     tree_ = CreateWindowExW(0, WC_TREEVIEWW, nullptr,
                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS |
                                 TVS_FULLROWSELECT | TVS_DISABLEDRAGDROP,
