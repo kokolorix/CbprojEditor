@@ -452,6 +452,10 @@ LRESULT CALLBACK SymbolBar::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 /// The row under the mouse is the selected one, and a click chooses it. The list itself would take the focus.
 bool SymbolBar::OnListMouse(UINT msg, LPARAM lParam)
 {
+    // First of all, as the messages that are sent to the list below come through here, too.
+    if (msg != WM_MOUSEMOVE && msg != WM_LBUTTONDOWN && msg != WM_LBUTTONDBLCLK && msg != WM_LBUTTONUP) {
+        return false;
+    }
     POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     RECT client{};
     GetClientRect(list_, &client);
