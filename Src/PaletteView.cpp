@@ -6,6 +6,7 @@
 #include <cwctype>
 #include <map>
 
+#include "ClearButton.h"
 #include "ComponentIcon.h"
 #include "Theme.h"
 
@@ -53,6 +54,7 @@ bool PaletteView::Create(HWND parent, int id, Owner& owner)
     SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search components"));
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     SetWindowSubclass(edit_, ChildProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    AddClearButton(edit_);
     SetWindowSubclass(tree_, ChildProc, 0, reinterpret_cast<DWORD_PTR>(this));
     return true;
 }

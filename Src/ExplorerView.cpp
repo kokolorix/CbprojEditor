@@ -7,12 +7,16 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <format>
 #include <iterator>
+#include <mutex>
+#include <stop_token>
 #include <thread>
 #include <utility>
 
+#include "ClearButton.h"
 #include "Clipboard.h"
 #include "NamePattern.h"
 #include "Theme.h"
@@ -27,11 +31,13 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr wchar_t kClassName[]   = L"CbprojEditorExplorerView";
-constexpr UINT kScanMessage      = WM_APP; // lParam owns a ScanBatch
 constexpr UINT_PTR kScanTimer    = 1;
-constexpr UINT kScanDelay        = 350; // ms after the last key
+constexpr UINT kScanDelay        = 250; // ms after the last key
 constexpr UINT_PTR kSelectTimer  = 2;
 constexpr UINT kSelectDelay      = 200; // ms, so that the arrow keys can run through the tree
+constexpr UINT_PTR kShowTimer    = 3;
+constexpr UINT kShowInterval     = 30; // ms
+constexpr auto kShowTime         = std::chrono::milliseconds(12); // for the hits of one interval
 constexpr size_t kMaxChildren    = 5000; // of a folder; the filter finds the rest
 constexpr uint64_t kMaxCopySize  = 512ull * 1024 * 1024;
 
@@ -119,6 +125,15 @@ std::wstring NameOf(std::wstring path)
 }
 
 } // namespace
+
+/// Shared by the window and the thread of the scan. The window lets go of it to forget about the scan.
+struct ExplorerView::Scan {
+    std::stop_source stop;
+    std::mutex mutex; ///< For all below.
+    std::vector<ExplorerScan::Hit> hits;
+    bool done = false;
+    ExplorerScan::Summary summary;
+};
 
 bool ShowInFileExplorer(const fs::path& path)
 {
@@ -263,12 +278,11 @@ LRESULT ExplorerView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_TIMER:
         if (wParam == kScanTimer) {
             Rebuild();
+        } else if (wParam == kShowTimer) {
+            ShowHits();
         } else {
             NotifySelection(false);
         }
-        return 0;
-    case kScanMessage:
-        OnScanBatch(*std::unique_ptr<ScanBatch>(reinterpret_cast<ScanBatch*>(lParam)));
         return 0;
     case WM_COMMAND:
         OnCommand(LOWORD(wParam), HIWORD(wParam));
@@ -349,6 +363,7 @@ bool ExplorerView::CreateControls()
         if (field) {
             SendMessageW(created, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(text));
             SetWindowSubclass(created, EditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+            AddClearButton(created);
         }
         TTTOOLINFOW info{};
         info.cbSize   = sizeof(info);
@@ -468,7 +483,7 @@ void ExplorerView::OnCommand(int id, int code)
     case kFilter:
     case kSearch:
         if (code == EN_CHANGE) {
-            SetTimer(hwnd_, kScanTimer, kScanDelay, nullptr);
+            OnFieldChanged(id);
         }
         break;
     case kFilterCase:
@@ -495,6 +510,17 @@ void ExplorerView::OnCommand(int id, int code)
     default:
         break;
     }
+}
+
+/// The scan for the text before is of no use any more. The next one starts when the user stops typing.
+void ExplorerView::OnFieldChanged(int id)
+{
+    CancelScan();
+    stopped_ = false;
+    if (!Text(kFilter).empty() || !Text(kSearch).empty()) {
+        SetStatus(L"Searching...", false);
+    }
+    SetTimer(hwnd_, kScanTimer, Text(id).empty() ? USER_TIMER_MINIMUM : kScanDelay, nullptr);
 }
 
 void ExplorerView::Show(bool show)
@@ -588,6 +614,20 @@ void ExplorerView::FocusSearch() const
     SendDlgItemMessageW(hwnd_, kSearch, EM_SETSEL, 0, -1);
 }
 
+void ExplorerView::OnEscape()
+{
+    if (!scan_ && ClearField()) {
+        return;
+    }
+    const bool waiting = KillTimer(hwnd_, kScanTimer);
+    if (scan_ || waiting) {
+        CancelScan();
+        stopped_ = true;
+        UpdateStatus();
+    }
+}
+
+/// The one with the focus. Returns false if there was nothing to clear.
 bool ExplorerView::ClearField()
 {
     const int id = GetDlgCtrlID(GetFocus());
@@ -707,6 +747,7 @@ void ExplorerView::Rebuild()
 {
     KillTimer(hwnd_, kScanTimer);
     outdated_ = false;
+    stopped_  = false;
     CancelScan();
     owner_->OnExplorerSearch();
     if (Text(kFilter).empty() && Text(kSearch).empty()) {
@@ -794,9 +835,10 @@ HTREEITEM ExplorerView::Insert(HTREEITEM parent, Kind kind, const std::wstring& 
     node.file  = std::move(file);
     node.entry = std::move(entry);
 
+    Node* above = parent == TVI_ROOT ? nullptr : NodeOf(parent);
     TVINSERTSTRUCTW insert{};
     insert.hParent      = parent;
-    insert.hInsertAfter = TVI_LAST;
+    insert.hInsertAfter = above && above->last ? above->last : TVI_LAST; // which goes through all children
     TVITEMEXW& item     = insert.itemex;
     item.mask           = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_EXPANDEDIMAGE | TVIF_STATE |
                 TVIF_CHILDREN;
@@ -809,7 +851,11 @@ HTREEITEM ExplorerView::Insert(HTREEITEM parent, Kind kind, const std::wstring& 
     item.state          = expanded ? TVIS_EXPANDED : 0;
     // A folder gets its button before it is read.
     item.cChildren = expanded || kind == Kind::Folder || kind == Kind::Archive || kind == Kind::ArchiveFolder;
-    return TreeView_InsertItem(tree_, &insert);
+    const HTREEITEM inserted = TreeView_InsertItem(tree_, &insert);
+    if (above && inserted) {
+        above->last = inserted;
+    }
+    return inserted;
 }
 
 const ExplorerView::Archive& ExplorerView::ArchiveOf(const fs::path& file)
@@ -961,22 +1007,25 @@ ExplorerScan::Query ExplorerView::MakeQuery() const
     return query;
 }
 
+/// Does not wait for the thread, which may hang on a network drive.
 void ExplorerView::CancelScan()
 {
-    stop_.request_stop();
-    scanning_ = false;
-    ++generation_; // drops what it has sent already
+    KillTimer(hwnd_, kShowTimer);
+    if (scan_) {
+        scan_->stop.request_stop();
+        scan_.reset();
+    }
+    hits_.clear();
 }
 
 void ExplorerView::StartScan()
 {
-    stop_ = std::stop_source();
     SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
     DeleteItems();
     SendMessageW(tree_, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(tree_, nullptr, TRUE);
+    scan_         = std::make_shared<Scan>();
     scanMode_     = true;
-    scanning_     = true;
     summary_      = {};
     shownFiles_   = 0;
     shownFolders_ = 0;
@@ -984,47 +1033,53 @@ void ExplorerView::StartScan()
     UpdateStatus();
 
     // Detached, since a network drive that does not answer must not block the window.
-    std::thread([window = hwnd_, generation = generation_, query = MakeQuery(), stop = stop_.get_token()] {
-        const auto post = [window, generation](ScanBatch batch) {
-            batch.generation = generation;
-            auto owned = std::make_unique<ScanBatch>(std::move(batch));
-            if (PostMessageW(window, kScanMessage, 0, reinterpret_cast<LPARAM>(owned.get()))) {
-                static_cast<void>(owned.release());
-            }
-        };
-        ScanBatch last;
-        last.done = true;
+    std::thread([scan = scan_, query = MakeQuery()] {
+        ExplorerScan::Summary summary;
         try {
-            last.summary = ExplorerScan::Run(query, stop, [&post](std::vector<ExplorerScan::Hit>&& hits) {
-                ScanBatch batch;
-                batch.hits = std::move(hits);
-                post(std::move(batch));
+            summary = ExplorerScan::Run(query, scan->stop.get_token(), [&scan](std::vector<ExplorerScan::Hit>&& hits) {
+                const std::lock_guard lock(scan->mutex);
+                std::ranges::move(hits, std::back_inserter(scan->hits));
             });
         } catch (const std::exception&) { // such as no memory; it must not end the process
-            last.summary.limited = true;
+            summary.limited = true;
         }
-        if (!stop.stop_requested()) {
-            post(std::move(last));
-        }
+        const std::lock_guard lock(scan->mutex);
+        scan->summary = summary;
+        scan->done    = true;
     }).detach();
+    SetTimer(hwnd_, kShowTimer, kShowInterval, nullptr);
 }
 
-void ExplorerView::OnScanBatch(const ScanBatch& batch)
+/// Adds what the scan has found to the tree, for a few milliseconds each time. Windows hands out a timer only when
+/// there is no key or click waiting. Messages from the thread would come before these and keep them waiting.
+void ExplorerView::ShowHits()
 {
-    if (batch.generation != generation_) {
+    if (!scan_) {
         return;
     }
-    if (!batch.hits.empty()) {
-        SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
-        for (const ExplorerScan::Hit& hit : batch.hits) {
-            AddHit(hit);
+    bool all = false; // nothing comes after hits_
+    {
+        const std::lock_guard lock(scan_->mutex);
+        if (hits_.empty()) {
+            std::ranges::move(scan_->hits, std::back_inserter(hits_));
+            scan_->hits.clear();
         }
+        all      = scan_->done && scan_->hits.empty();
+        summary_ = scan_->summary;
+    }
+    if (!hits_.empty()) {
+        const auto end = std::chrono::steady_clock::now() + kShowTime;
+        SendMessageW(tree_, WM_SETREDRAW, FALSE, 0);
+        do {
+            AddHit(hits_.front());
+            hits_.pop_front();
+        } while (!hits_.empty() && std::chrono::steady_clock::now() < end);
         SendMessageW(tree_, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(tree_, nullptr, TRUE);
     }
-    if (batch.done) {
-        scanning_ = false;
-        summary_  = batch.summary;
+    if (all && hits_.empty()) {
+        KillTimer(hwnd_, kShowTimer);
+        scan_.reset();
     }
     UpdateStatus();
 }
@@ -1101,20 +1156,22 @@ void ExplorerView::AddHit(const ExplorerScan::Hit& hit)
 
 void ExplorerView::SetStatus(const std::wstring& text, bool problem)
 {
-    problem_ = problem;
-    SetDlgItemTextW(hwnd_, kStatus, text.c_str());
+    if (text != Text(kStatus) || problem != problem_) { // it would flicker during a scan
+        problem_ = problem;
+        SetDlgItemTextW(hwnd_, kStatus, text.c_str());
+    }
 }
 
 void ExplorerView::UpdateStatus()
 {
     if (!scanMode_) {
-        SetStatus(roots_.empty() ? L"Open a project or drop a folder here" : L"", false);
+        SetStatus(stopped_ ? L"Stopped" : roots_.empty() ? L"Open a project or drop a folder here" : L"", false);
         return;
     }
     const bool searching = !Text(kSearch).empty();
     const size_t found   = searching ? shownMatches_ : shownFiles_ + shownFolders_;
     std::wstring status;
-    if (found > 0 || scanning_) {
+    if (found > 0 || scan_) {
         status = searching ? Plural(shownMatches_, L"line") + L" in " + Plural(shownFiles_, L"file")
                            : Plural(shownFiles_, L"file");
         if (!searching && shownFolders_ > 0) {
@@ -1123,8 +1180,8 @@ void ExplorerView::UpdateStatus()
     } else {
         status = L"No results";
     }
-    status += scanning_ ? L", searching..." : summary_.limited ? L" (there are more)" : L"";
-    SetStatus(status, found == 0 && !scanning_);
+    status += scan_ ? L", searching..." : stopped_ ? L", stopped" : summary_.limited ? L" (there are more)" : L"";
+    SetStatus(status, found == 0 && !scan_ && !stopped_);
 }
 
 // --- Selection ---
