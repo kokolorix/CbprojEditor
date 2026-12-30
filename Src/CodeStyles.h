@@ -49,6 +49,8 @@ struct TextOptions {
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
 /// Marks the matches of the search.
 constexpr int kFindIndicator = INDICATOR_CONTAINER + 1;
+/// Underlines what Ctrl+click goes to.
+constexpr int kLinkIndicator = INDICATOR_CONTAINER + 2;
 
 /// Fonts, margins for line numbers and folding, and colors, as in ClipWatch. The control is
 /// read-only afterwards.

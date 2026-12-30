@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <windowsx.h>
+#include <SciLexer.h>
 
 #include <algorithm>
 #include <functional>
@@ -193,6 +194,9 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
 {
     auto& self = *reinterpret_cast<FileView*>(data);
+    if (const std::optional<LRESULT> result = self.OnLinkMessage(msg, wParam, lParam)) {
+        return *result;
+    }
     switch (msg) {
     case WM_GETDLGCODE:
         if (self.chord_) { // whatever follows Ctrl+K, Escape as well
@@ -335,6 +339,8 @@ void FileView::SetText()
     search_.Reset();
     linesFiltered_ = false; // SCI_CLEARALL shows all lines
     filterPaused_  = false;
+    link_.reset();
+    pressed_.reset();
     changed_       = false;
     step_.reset();
     KillTimer(hwnd_, kSearchTimer);
@@ -504,6 +510,15 @@ void FileView::OnNewLine()
     sci_(SCI_REPLACESEL, 0, indent.c_str());
 }
 
+POINT FileView::MenuPoint() const
+{
+    const auto caret = sci_(SCI_GETCURRENTPOS);
+    POINT point{static_cast<LONG>(sci_(SCI_POINTXFROMPOSITION, 0, caret)),
+                static_cast<LONG>(sci_(SCI_POINTYFROMPOSITION, 0, caret) + sci_(SCI_TEXTHEIGHT))};
+    ClientToScreen(editor_, &point);
+    return point;
+}
+
 /// Ctrl+§, and Ctrl+K with C or U after it, with or without Ctrl. Returns whether the key is one of them.
 bool FileView::OnCommentKey(WPARAM key, LPARAM data)
 {
@@ -625,10 +640,7 @@ void FileView::Comment(CommentCommand command)
 void FileView::ShowEditMenu(POINT point)
 {
     if (point.x == -1 && point.y == -1) { // opened with the keyboard
-        const auto caret = sci_(SCI_GETCURRENTPOS);
-        point = {static_cast<LONG>(sci_(SCI_POINTXFROMPOSITION, 0, caret)),
-                 static_cast<LONG>(sci_(SCI_POINTYFROMPOSITION, 0, caret) + sci_(SCI_TEXTHEIGHT))};
-        ClientToScreen(editor_, &point);
+        point = MenuPoint();
     }
     const bool writable = !sci_(SCI_GETREADONLY);
     const bool selected = !sci_(SCI_GETSELECTIONEMPTY);
@@ -646,17 +658,188 @@ void FileView::ShowEditMenu(POINT point)
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (language_ == Language::Cpp) {
+        add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tF12", true);
+        add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
     add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
-    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC) {
+    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
+        command == IDM_GO_TO_SYMBOL || command == IDM_GO_TO_OTHER_FILE) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
     } else if (command != 0) {
         sci_(command);
     }
+}
+
+// --- Ctrl+click ---
+
+/// The name at the point, or all of an #include. Nothing in a comment or a string, or for a keyword.
+std::optional<FileView::Range> FileView::LinkAt(POINT point) const
+{
+    if (language_ != Language::Cpp || !HasText()) {
+        return std::nullopt;
+    }
+    const sptr_t position = sci_(SCI_CHARPOSITIONFROMPOINTCLOSE, static_cast<uptr_t>(point.x), point.y);
+    if (position < 0) {
+        return std::nullopt;
+    }
+    const sptr_t line  = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
+    const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    const std::string text = TextOf(first, sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line)));
+    const auto at = static_cast<size_t>(position - first);
+    if (at >= text.size()) {
+        return std::nullopt;
+    }
+    size_t word = text.find_first_not_of(" \t");
+    const bool directive = text[word] == '#';
+    if (directive) {
+        word = text.find_first_not_of(" \t", word + 1);
+        if (word != std::string::npos && text.compare(word, 7, "include") == 0) {
+            const size_t open  = text.find_first_of("<\"", word);
+            const size_t close = open == std::string::npos ? open : text.find(text[open] == '<' ? '>' : '"', open + 1);
+            return close != std::string::npos && at >= open && at <= close
+                       ? std::optional(Range{first + static_cast<sptr_t>(open), first + static_cast<sptr_t>(close + 1)})
+                       : std::nullopt;
+        }
+    }
+    const sptr_t style = sci_(SCI_GETSTYLEINDEXAT, static_cast<uptr_t>(position));
+    if (style != SCE_C_IDENTIFIER && style != SCE_C_PREPROCESSOR && style != SCE_C_GLOBALCLASS && style != SCE_C_WORD2) {
+        return std::nullopt;
+    }
+    const Range range{sci_(SCI_WORDSTARTPOSITION, static_cast<uptr_t>(position), 1),
+                      sci_(SCI_WORDENDPOSITION, static_cast<uptr_t>(position), 1)};
+    const auto letter = [](char c) { return IsCharAlphaA(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+    if (range.start >= range.end || !letter(text[static_cast<size_t>(range.start - first)]) ||
+        (directive && range.start == first + static_cast<sptr_t>(word))) {
+        return std::nullopt;
+    }
+    return range;
+}
+
+void FileView::SetLink(const std::optional<Range>& link)
+{
+    if (link == link_) {
+        return;
+    }
+    const sptr_t indicator = sci_(SCI_GETINDICATORCURRENT);
+    sci_(SCI_SETINDICATORCURRENT, kLinkIndicator);
+    if (link_) {
+        sci_(SCI_INDICATORCLEARRANGE, 0, sci_(SCI_GETLENGTH));
+    }
+    if (link) {
+        sci_(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(link->start), link->end - link->start);
+    }
+    sci_(SCI_SETINDICATORCURRENT, static_cast<uptr_t>(indicator));
+    link_ = link;
+}
+
+/// What is under the mouse, if only Ctrl is held.
+void FileView::UpdateLink()
+{
+    POINT point{};
+    GetCursorPos(&point);
+    const bool over = WindowFromPoint(point) == editor_;
+    ScreenToClient(editor_, &point);
+    const bool control = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0;
+    SetLink(over && control ? LinkAt(point) : std::nullopt);
+}
+
+void FileView::FollowLink()
+{
+    const Range link = pressed_->link;
+    pressed_.reset();
+    ReleaseCapture();
+    SetLink(std::nullopt);
+    sci_(SCI_SETEMPTYSELECTION, static_cast<uptr_t>(link.start)); // where Back returns to
+    sci_(SCI_CHOOSECARETX);
+    Notify(kFollow);
+}
+
+/// The mouse with Ctrl goes to what a name stands for. In Scintilla it adds a selection, which remains so if the mouse is
+/// dragged or if there is no name.
+///
+/// @return Nothing if Scintilla is to get the message.
+std::optional<LRESULT> FileView::OnLinkMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    const auto point = [lParam] { return POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}; };
+    switch (msg) {
+    case WM_LBUTTONDOWN:
+        if ((wParam & (MK_CONTROL | MK_SHIFT)) == MK_CONTROL && GetKeyState(VK_MENU) >= 0) {
+            if (const std::optional<Range> link = LinkAt(point())) {
+                SetChord(false);
+                SetFocus(editor_);
+                pressed_ = Press{wParam, lParam, *link};
+                SetCapture(editor_);
+                return 0;
+            }
+        }
+        break;
+    case WM_MOUSEMOVE:
+        if (pressed_) {
+            const Press press = *pressed_;
+            if (std::abs(GET_X_LPARAM(lParam) - GET_X_LPARAM(press.lParam)) < GetSystemMetrics(SM_CXDRAG) &&
+                std::abs(GET_Y_LPARAM(lParam) - GET_Y_LPARAM(press.lParam)) < GetSystemMetrics(SM_CYDRAG)) {
+                return 0;
+            }
+            pressed_.reset();
+            SetLink(std::nullopt);
+            DefSubclassProc(editor_, WM_LBUTTONDOWN, press.wParam, press.lParam);
+            break;
+        }
+        if (link_ || (wParam & MK_CONTROL)) {
+            const LRESULT result = DefSubclassProc(editor_, msg, wParam, lParam);
+            if (wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) {
+                SetLink(std::nullopt);
+            } else {
+                UpdateLink();
+            }
+            if (link_) {
+                SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            }
+            return result;
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (pressed_) {
+            FollowLink();
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        pressed_.reset();
+        break;
+    case WM_SETCURSOR:
+        if (link_ && LOWORD(lParam) == HTCLIENT) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        break;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        if (wParam == VK_CONTROL) {
+            if (!link_ && !(HIWORD(lParam) & KF_REPEAT)) {
+                UpdateLink();
+            }
+        } else {
+            SetLink(std::nullopt);
+        }
+        break;
+    case WM_KEYUP:
+    case WM_MOUSELEAVE:
+    case WM_MOUSEWHEEL:
+    case WM_KILLFOCUS:
+        SetLink(std::nullopt);
+        break;
+    default:
+        break;
+    }
+    return std::nullopt;
 }
 
 void FileView::Reveal(const TextPosition& position)

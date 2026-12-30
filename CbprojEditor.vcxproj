@@ -162,6 +162,10 @@
     <ClCompile Include="Src\MainWindow.cpp" />
     <ClCompile Include="Src\MainWindowStart.cpp" />
     <ClCompile Include="Src\MainWindowToolbar.cpp" />
+    <ClCompile Include="Src\MainWindowSymbols.cpp" />
+    <ClCompile Include="Src\SymbolIndex.cpp" />
+    <ClCompile Include="Src\SymbolSearch.cpp" />
+    <ClCompile Include="Src\Symbols.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
     <ClCompile Include="Src\Project.cpp" />
     <ClCompile Include="Src\ProjectEdit.cpp" />
@@ -339,6 +343,9 @@
     <ClInclude Include="Src\WorkingFilesView.h" />
     <ClInclude Include="Src\SidePages.h" />
     <ClInclude Include="Src\TabStrip.h" />
+    <ClInclude Include="Src\SymbolIndex.h" />
+    <ClInclude Include="Src\SymbolSearch.h" />
+    <ClInclude Include="Src\Symbols.h" />
     <ClInclude Include="Src\Theme.h" />
     <ClInclude Include="Src\TreeText.h" />
     <ClInclude Include="Src\UnitCode.h" />

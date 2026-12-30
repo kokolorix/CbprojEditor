@@ -294,6 +294,7 @@ void ApplyEditorColors(const Sci& sci)
     }
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
+    sci(SCI_INDICSETFORE, kLinkIndicator, static_cast<sptr_t>(colors.accent));
     sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE, Opaque(colors.symbol));
     for (const auto& [lineEnd, name] : std::initializer_list<std::pair<const char*, const char*>>{
              {"\r\n", "CRLF"}, {"\r", "CR"}, {"\n", "LF"}}) {
@@ -417,6 +418,8 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_INDICSETALPHA, kFindIndicator, 110);
     sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 230);
     sci(SCI_INDICSETUNDER, kFindIndicator, 1);
+
+    sci(SCI_INDICSETSTYLE, kLinkIndicator, INDIC_PLAIN);
 
     ApplyStyles(sci, Language::None, pointSize);
 }

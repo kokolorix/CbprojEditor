@@ -46,6 +46,9 @@ BEGIN
         MENUITEM "Save &This Search...",       IDM_EDIT_SAVE_SEARCH
         MENUITEM "Search for Units...\tCtrl+F12", IDM_SEARCH_UNITS
         MENUITEM SEPARATOR
+        MENUITEM "Go to &Definition or Declaration\tF12", IDM_GO_TO_SYMBOL
+        MENUITEM "S&witch between Header and Source\tAlt+O", IDM_GO_TO_OTHER_FILE
+        MENUITEM SEPARATOR
         MENUITEM "Align to &Grid",             IDM_FORM_ALIGN_GRID
         MENUITEM "Bring to F&ront",            IDM_FORM_FRONT
         MENUITEM "Send to &Back",              IDM_FORM_BACK
@@ -259,6 +262,8 @@ BEGIN
     VK_F11, IDM_PROJECT_OPTIONS, VIRTKEY, CONTROL, SHIFT
     VK_F12, IDM_VIEW_DESIGNER, VIRTKEY, ALT
     VK_F12, IDM_SEARCH_UNITS,  VIRTKEY, CONTROL
+    VK_F12, IDM_GO_TO_SYMBOL,  VIRTKEY
+    "O",   IDM_GO_TO_OTHER_FILE, VIRTKEY, ALT
     VK_LEFT, IDM_VIEW_BACK,    VIRTKEY, ALT
     VK_RIGHT, IDM_VIEW_FORWARD, VIRTKEY, ALT
     "H",   IDM_VIEW_HISTORY,   VIRTKEY, CONTROL, SHIFT

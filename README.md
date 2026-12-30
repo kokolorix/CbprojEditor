@@ -109,6 +109,18 @@ the file and selects it in the project tree. A unit is listed once, with its sou
 when only that one matches, as with `main.h` or `*.dfm`. The list has the files of the project that the toolbar shows, see
 *Lists in the toolbar*, and with *All files in project group* those of all projects.
 
+In C++ files, Ctrl+click or F12 goes from a name to its definition, from the definition to the declaration, and from there
+back again. While Ctrl is held, the name under the mouse is underlined. This works for classes, methods, properties,
+variables, types and macros, also through the ancestors of a class and with overloads, and on an `#include` it opens
+the header. If it is not clear which one is meant, a menu lists them, and otherwise the status bar tells why there is
+nowhere to go. Dragging with Ctrl still adds a selection, and a click next to a name another caret.
+Alt+O switches between header and source, also from a form to its source. Back returns to
+where you were.
+
+For that, the C++ files of all open projects and the headers they include, also those of C++Builder, are read in the
+background, and again when they have changed; what is not saved yet counts as well. It is not a compiler: macros
+are not expanded, and of `#if` both branches count.
+
 The minimap on the right shows the file in tiny print, with the visible lines
 shaded and the matches marked. Dragging the shaded part goes through the whole
 file, as in Visual Studio Code, and a click elsewhere goes there. Dragging its
