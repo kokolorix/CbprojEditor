@@ -347,6 +347,7 @@ void FileView::SetText()
     linesFiltered_ = false; // SCI_CLEARALL shows all lines
     filterPaused_  = false;
     link_.reset();
+    asked_.reset();
     pressed_.reset();
     changed_       = false;
     step_.reset();
@@ -690,8 +691,19 @@ void FileView::ShowEditMenu(POINT point)
 
 // --- Ctrl+click ---
 
-/// The name at the point, or all of an #include. Nothing in a comment or a string, or for a keyword.
-std::optional<FileView::Range> FileView::LinkAt(POINT point) const
+std::optional<FileView::Range> FileView::OperatorAt(sptr_t position)
+{
+    if (!asked_ || asked_->position != position) {
+        asked_ = Asked{position, std::nullopt};
+        if (const auto found = findOperator_ ? findOperator_(static_cast<size_t>(position)) : std::nullopt) {
+            asked_->link = Range{static_cast<sptr_t>(found->first), static_cast<sptr_t>(found->second)};
+        }
+    }
+    return asked_->link;
+}
+
+/// The name or the operator at the point, or all of an #include. Nothing in a comment or a string, or for a keyword.
+std::optional<FileView::Range> FileView::LinkAt(POINT point)
 {
     if (language_ != Language::Cpp || !HasText()) {
         return std::nullopt;
@@ -720,11 +732,14 @@ std::optional<FileView::Range> FileView::LinkAt(POINT point) const
         }
     }
     const sptr_t style = sci_(SCI_GETSTYLEINDEXAT, static_cast<uptr_t>(position));
+    const Range range{sci_(SCI_WORDSTARTPOSITION, static_cast<uptr_t>(position), 1),
+                      sci_(SCI_WORDENDPOSITION, static_cast<uptr_t>(position), 1)};
+    if (style == SCE_C_OPERATOR || (style == SCE_C_WORD && TextOf(range.start, range.end) == "operator")) {
+        return OperatorAt(position);
+    }
     if (style != SCE_C_IDENTIFIER && style != SCE_C_PREPROCESSOR && style != SCE_C_GLOBALCLASS && style != SCE_C_WORD2) {
         return std::nullopt;
     }
-    const Range range{sci_(SCI_WORDSTARTPOSITION, static_cast<uptr_t>(position), 1),
-                      sci_(SCI_WORDENDPOSITION, static_cast<uptr_t>(position), 1)};
     const auto letter = [](char c) { return IsCharAlphaA(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
     if (range.start >= range.end || !letter(text[static_cast<size_t>(range.start - first)]) ||
         (directive && range.start == first + static_cast<sptr_t>(word))) {
@@ -833,6 +848,9 @@ std::optional<LRESULT> FileView::OnLinkMessage(UINT msg, WPARAM wParam, LPARAM l
         break;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        if (!(HIWORD(lParam) & KF_REPEAT)) {
+            asked_.reset(); // the text or the symbols may be other ones now
+        }
         if (wParam == VK_CONTROL) {
             if (!link_ && !(HIWORD(lParam) & KF_REPEAT)) {
                 UpdateLink();

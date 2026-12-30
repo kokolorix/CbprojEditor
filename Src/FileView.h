@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -135,6 +136,9 @@ public:
     void SetZoom(int points) { sci_(SCI_SETZOOM, static_cast<uptr_t>(points)); }
     /// Relative to the size without zoom.
     int ZoomPercent() const;
+    /// Tells which bytes of the text belong to the operator at a place; nothing if there is no function for it to go to.
+    using FindOperator = std::function<std::optional<std::pair<size_t, size_t>>(size_t position)>;
+    void SetFindOperator(FindOperator find) { findOperator_ = std::move(find); }
     /// Below the caret, in screen coordinates, for a menu.
     POINT MenuPoint() const;
     /// Opens a menu above the point, in screen coordinates.
@@ -195,7 +199,8 @@ private:
         sptr_t end = 0;
         bool operator==(const Range&) const = default;
     };
-    std::optional<Range> LinkAt(POINT point) const;
+    std::optional<Range> LinkAt(POINT point);
+    std::optional<Range> OperatorAt(sptr_t position);
     void SetLink(const std::optional<Range>& link);
     void UpdateLink();
     void FollowLink();
@@ -240,6 +245,12 @@ private:
     bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
 
+    FindOperator findOperator_;
+    struct Asked {
+        sptr_t position = 0;
+        std::optional<Range> link;
+    };
+    std::optional<Asked> asked_;    ///< The last answer, as long as the mouse is there.
     std::optional<Range> link_;     ///< Under the mouse while Ctrl is held; Ctrl+click goes there.
     struct Press {
         WPARAM wParam = 0;

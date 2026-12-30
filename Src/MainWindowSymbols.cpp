@@ -266,8 +266,22 @@ void MainWindow::GoToReference()
     GoFrom(selected->path, position, false);
 }
 
-/// From the name at the caret to its definition, or from there to the declaration and back.
-void MainWindow::GoToSymbol()
+/// What Ctrl+click underlines, see FileView::FindOperator.
+std::optional<std::pair<size_t, size_t>> MainWindow::OperatorAt(size_t position) const
+{
+    if (!symbols::IsCppFile(file_.Path())) {
+        return std::nullopt;
+    }
+    const symbols::Found found =
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), position, true);
+    const bool any = found.end > found.begin && !found.targets.empty();
+    return any ? std::optional(std::pair(found.begin, found.end)) : std::nullopt;
+}
+
+/// From the name or the operator at the caret to its definition, or from there to the declaration and back.
+///
+/// @param exact  See symbols::Find().
+void MainWindow::GoToSymbol(bool exact)
 {
     if (Designing() || !file_.HasText() || !symbols::IsCppFile(file_.Path())) {
         return;
@@ -275,7 +289,7 @@ void MainWindow::GoToSymbol()
     ShowUsualStatus(); // not what was said about another name
     CommitText();
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), file_.CaretPosition());
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), file_.CaretPosition(), exact);
     if (!found.targets.empty()) {
         if (const std::optional<symbols::Target> target = ChooseTarget(found.targets)) {
             GoToTarget(*target);

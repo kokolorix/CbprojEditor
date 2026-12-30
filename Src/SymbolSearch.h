@@ -26,6 +26,8 @@ struct Found {
     std::vector<Target> targets; ///< The best ones; more than one if it is not clear which is meant.
     bool here = false;           ///< The place declares the word itself, and there is no other one.
     bool definition = false;     ///< Likewise, whether it is the definition.
+    size_t begin = 0;            ///< Of an operator in the text, with "operator" where it is declared.
+    size_t end = 0;              ///< 0 if it is something else.
 };
 
 /// A file with changes that the index does not know.
@@ -34,11 +36,14 @@ using Unsaved = std::vector<std::shared_ptr<const FileSymbols>>;
 /// Where to go from a place in a C++ file: from the use of a name to its definition, from there to the declaration and
 /// back again.
 ///
+/// The use of an operator, such as "==" or the "(" behind an object, leads to its function if the operands have one.
+///
 /// @param text      Of the file, in UTF-8.
 /// @param position  In the word or at its end.
+/// @param exact     Only what begins at the position or is around it, not a word that ends there.
 /// @param unsaved   Other files than this one.
 Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const std::filesystem::path& path, std::string_view text,
-           size_t position);
+           size_t position, bool exact = false);
 
 /// Where a target is in a text that may be newer than the index: the symbol with the same name and the same parameters that is
 /// the nearest one. Without one it stays where it was.

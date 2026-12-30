@@ -820,6 +820,12 @@ private:
             }
             return;
         }
+        if (first == "friend" && std::ranges::any_of(s, [](const Token& token) { return token.text == "operator"; })) {
+            if (const std::optional<size_t> parameters = FindParameters(s, at + 1)) {
+                DeclareFunction(at + 1, *parameters, body, true);
+            }
+            return;
+        }
         if (first == "namespace" || first == "friend" || first == "static_assert" || first == "return" || first == "goto") {
             return;
         }
@@ -953,7 +959,8 @@ private:
         return true;
     }
 
-    void DeclareFunction(size_t at, size_t open, bool body)
+    /// @param isFriend  Of the class around it, so that it belongs to what is around that.
+    void DeclareFunction(size_t at, size_t open, bool body, bool isFriend = false)
     {
         const Tokens& s = state_.statement;
         const size_t close = MatchForward(s, open);
@@ -986,7 +993,12 @@ private:
             }
         }
         const std::string type  = from < name->begin ? TypeText(s, from, name->begin) : std::string();
-        const std::string scope = Inside(name->scope);
+        std::string scope = Inside(name->scope);
+        if (isFriend) {
+            const auto outer = std::ranges::find_if(state_.scopes.rbegin(), state_.scopes.rend(),
+                                                    [](const Scope& s) { return s.kind != Scope::Kind::Class; });
+            scope = !name->scope.empty() ? name->scope : outer == state_.scopes.rend() ? std::string() : outer->name;
+        }
         if (type.empty() && !name->name.starts_with('~') && !name->name.starts_with("operator")) {
             const size_t last = scope.rfind("::");
             if (scope.substr(last == scope.npos ? 0 : last + 2) != name->name) { // no constructor, but a macro
