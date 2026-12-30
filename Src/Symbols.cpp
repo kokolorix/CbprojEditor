@@ -521,6 +521,21 @@ private:
         }
     }
 
+    /// Behind macros without a semicolon, such as "_DELPHI_END_STL_INCLUDES", if what follows cannot belong to them.
+    static size_t SkipMacros(const Tokens& s, size_t at)
+    {
+        size_t next = at;
+        while (next < s.size() && IsWordToken(s[next].text) && LooksLikeMacro(s[next].text)) {
+            ++next;
+            if (next < s.size() && s[next].text == "(") {
+                next = MatchForward(s, next) + 1;
+            }
+        }
+        constexpr std::array<std::string_view, 9> kBeginnings{"namespace", "class", "struct", "union", "enum",
+                                                              "typedef",   "using", "template", "extern"};
+        return next < s.size() && In(s[next].text, kBeginnings) ? next : at;
+    }
+
     /// Where the declaration begins, behind "template <...>" and attributes.
     static size_t SkipPrefix(const Tokens& s)
     {
@@ -532,6 +547,8 @@ private:
                 at = MatchForward(s, at) + 1;
             } else if (at < s.size() && (s[at].text == "export" || (s[at].text == "extern" && at + 1 < s.size() && s[at + 1].text == "\""))) {
                 at += s[at].text == "export" ? 1 : 2;
+            } else if (const size_t behind = SkipMacros(s, at); behind > at) {
+                at = behind;
             } else {
                 return std::min(at, s.size());
             }
@@ -555,7 +572,9 @@ private:
         if (first < s.size() && s[first].text == "namespace") {
             std::string name;
             for (size_t i = first + 1; i < s.size(); ++i) {
-                if (IsWordToken(s[i].text) && s[i].text != "inline" && !LooksLikeMacro(s[i].text)) {
+                if (s[i].text == "(") { // of a macro behind the name
+                    i = MatchForward(s, i);
+                } else if (IsWordToken(s[i].text) && s[i].text != "inline" && !LooksLikeMacro(s[i].text)) {
                     name += (name.empty() ? "" : "::") + std::string(s[i].text);
                 }
             }

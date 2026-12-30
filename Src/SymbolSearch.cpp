@@ -4,8 +4,9 @@
 #include <array>
 #include <climits>
 #include <deque>
-#include <tuple>
+#include <iterator>
 #include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -847,10 +848,15 @@ private:
                         return;
                     }
                 }
-                std::vector<Entry> entries = Lookup(word);
+                const std::vector<Entry> all = Lookup(word);
+                std::vector<Entry> entries = all;
                 std::erase_if(entries, [&](const Entry& entry) {
                     return entry.symbol->scope.empty() || !ScopesFit(entry.symbol->scope, qualifier);
                 });
+                if (entries.empty() && qualifier == "std") { // the standard library may open its namespace with a macro
+                    std::ranges::copy_if(all, std::back_inserter(entries),
+                                         [](const Entry& entry) { return entry.symbol->scope.empty(); });
+                }
                 Usage(Best(std::move(entries), scope, true), arguments, found);
                 return;
             }
