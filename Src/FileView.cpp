@@ -195,6 +195,9 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     auto& self = *reinterpret_cast<FileView*>(data);
     switch (msg) {
     case WM_GETDLGCODE:
+        if (self.chord_) { // whatever follows Ctrl+K, Escape as well
+            return DLGC_WANTALLKEYS;
+        }
         // Scintilla wants all keys. While nothing can be typed, Tab goes to the next pane and Escape
         // to the window.
         if (self.sci_(SCI_GETREADONLY)) {
@@ -470,6 +473,9 @@ void FileView::OnTyped(const SCNotification& change)
         step_.reset();
     }
     changed_ = true;
+    if (!note_.empty()) {
+        Tell({});
+    }
     if (findVisible_) {
         SetTimer(hwnd_, kSearchTimer, kSearchDelay, nullptr);
     }
@@ -512,6 +518,9 @@ bool FileView::OnCommentKey(WPARAM key, LPARAM data)
     const bool control = GetKeyState(VK_CONTROL) < 0;
     const bool others  = GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0; // AltGr is Ctrl+Alt
     if (chord_) {
+        if (key == 'K' && (HIWORD(data) & KF_REPEAT)) { // still held down
+            return true;
+        }
         SetChord(false);
         if (!others && (key == 'C' || key == 'U')) {
             Comment(key == 'C' ? CommentCommand::AddBlock : CommentCommand::RemoveBlock);
@@ -577,7 +586,7 @@ void FileView::Comment(CommentCommand command)
                                   : command == CommentCommand::AddBlock  ? comments::AddBlock(language_, text, ranges)
                                                                          : comments::RemoveBlock(language_, text, ranges);
     if (edits.empty()) {
-        Tell(problem);
+        Tell(problem.empty() ? L"There is nothing to comment out" : problem);
         MessageBeep(MB_OK);
         return;
     }

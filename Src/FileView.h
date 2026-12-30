@@ -106,6 +106,8 @@ public:
     bool CanComment(CommentCommand command) const;
     /// Why a command did nothing, or which key is to follow; empty if that is over.
     const std::wstring& Message() const { return note_; }
+    /// Another command has come after Ctrl+K.
+    void CancelChord() { SetChord(false); }
 
     void SetFont(HFONT font, UINT dpi);
     void SetOptions(const TextOptions& options);

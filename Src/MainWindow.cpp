@@ -528,7 +528,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                  : view_.filesystem ? explorer_.Handle()
                                     : tree_.Handle());
         return 0;
+    case WM_INITMENU: // also for the keys of a command that is disabled now
+        file_.CancelChord();
+        break;
     case WM_COMMAND:
+        if (lParam == 0 || reinterpret_cast<HWND>(lParam) == toolbar_) {
+            file_.CancelChord();
+        }
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
             FinishEditing();
             return 0;
@@ -3167,7 +3173,9 @@ void MainWindow::OnFileCommand(int code)
         SetStatus(file_.ReadOnlyReason());
         break;
     case FileView::kMessage:
-        SetStatus(file_.Message().empty() ? summary_ : file_.Message());
+        SetStatus(!file_.Message().empty() ? file_.Message()
+                  : loose_.empty()         ? summary_
+                                           : loose_.wstring() + L" (not in the tree)");
         break;
     case FileView::kLeft:
         PostMessageW(hwnd_, kLeftMessage, 0, 0);
