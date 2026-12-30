@@ -45,8 +45,8 @@
 #include "VisualStudio.h"
 #include "WorkingFilesView.h"
 
-/// The application window: menu, toolbar, on the left the project tree, then the open files with their tabs and the
-/// properties, and the status bar. The other pages, see SidePages, are on the left as well or on the right.
+/// The application window: menu, toolbar, on the left the project tree, then the open files with their tabs,
+/// and the status bar. The other pages, such as the properties, see SidePages, are on the left as well or on the right.
 class MainWindow : private FilterBar::Owner,
                    private ExplorerView::Owner,
                    private SearchesView::Owner,
@@ -194,6 +194,7 @@ private:
     void UpdatePages();
     void FollowPage(bool filesystem, bool select = false);
     HWND PageHandle(Page page) const;
+    bool PageFocused(Page page) const;
     void OnPageTabs(bool right, int code);
     void FocusPage(Page page);
     bool SourceVisible() const { return view_.pages.Visible(view_.filesystem ? Page::Filesystem : Page::Projects); }
@@ -204,7 +205,8 @@ private:
     void SearchContents();
     void OnContentsSearched(WPARAM run);
     void ShowFilterStatus();
-    void ShowProperties(bool show);
+    void ShowProperties();
+    void ToggleProperties();
     void ShowMiniMap(bool show);
     void UpdateFindCommands();
 
@@ -297,6 +299,7 @@ private:
     void OnReferencesFound(WPARAM run);
     void GoToReference();
     void GoToOtherFile();
+    void GoToForm();
     void GoToTarget(const symbols::Target& target);
     std::optional<symbols::Target> ChooseTarget(const std::vector<symbols::Target>& targets);
     std::wstring NoTargetText(const symbols::Found& found) const;
@@ -379,7 +382,6 @@ private:
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT TreeSplitterRect() const;
     RECT RightSplitterRect() const;
-    RECT PropertiesSplitterRect() const;
     RECT OutputSplitterRect() const;
     RECT MonitorSplitterRect() const;
     void StartDragging(POINT point);
@@ -398,7 +400,7 @@ private:
     TabStrip tabs_;         ///< Below the pages on the left.
     TabStrip rightTabs_;    ///< Below those on the right.
     std::array<bool, kPages> shownPages_{};
-    std::array<LONG, 2> edges_{}; ///< Where the properties and the pages on the right began at the last layout.
+    LONG edge_ = 0; ///< Where the pages on the right began at the last layout.
     Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
     Documents documents_;
     DocumentTabs documentTabs_; ///< Above the file.
@@ -425,7 +427,7 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     Settings::View view_; ///< The widths are at 96 DPI, so they survive a change of monitor.
-    enum class Splitter { None, Tree, Right, Properties, Output, Monitor };
+    enum class Splitter { None, Tree, Right, Output, Monitor };
     Splitter dragging_ = Splitter::None;
     int dragOffset_ = 0;  ///< Cursor to splitter edge while dragging, in pixels.
     bool dropping_ = false;         ///< The selected file is dragged to a virtual folder.

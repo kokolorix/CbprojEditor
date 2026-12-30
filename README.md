@@ -45,8 +45,9 @@ goes to the first place in the selected one, *Search within Requires* includes
 the required files. Escape clears the field, and so does the gray cross at its right end, which all
 fields for a search or a filter have; the tree is then as it was before.
 
-The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, at first on the right,
-see *Open files*), the *Filesystem* (Ctrl+Shift+E) and the *Saved Searches* (Ctrl+Shift+S). Each of these pages
+The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, see *Open files*), the
+*Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S) and the *Properties* (F4). At first the working files
+and the properties are on the right. Each of these pages
 except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
 of the tab, in View → Pages on the Right or in the settings. View → Right Side hides and shows the right one. With
 the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
@@ -109,12 +110,13 @@ the file and selects it in the project tree. A unit is listed once, with its sou
 when only that one matches, as with `main.h` or `*.dfm`. The list has the files of the project that the toolbar shows, see
 *Lists in the toolbar*, and with *All files in project group* those of all projects.
 
-In C++ files, Ctrl+click or F12 goes from a name to its definition, from the definition to the declaration, and from there
+In C++ files, Ctrl+click or Alt+G goes from a name to its definition, from the definition to the declaration, and from there
 back again. While Ctrl is held, the name under the mouse is underlined. This works for classes, methods, properties,
 variables, types and macros, also through the ancestors of a class and with overloads, and on an `#include` it opens
 the header. If it is not clear which one is meant, a menu lists them, and otherwise the status bar tells why there is
 nowhere to go. Dragging with Ctrl still adds a selection, and a click next to a name another caret.
-Alt+O switches between header and source, also from a form to its source. Back returns to
+Alt+O switches between header and source, also from a form to its source. F12 switches between a form and its source, as
+in C++Builder; from a header it goes to the form as well. Back returns to
 where you were.
 
 A C++ file with symbols has a bar above the text, which names the function or the class at the caret. A click in it, or
@@ -178,9 +180,9 @@ those with changes, and a file that has changes but no tab is gray; a click open
 
 F6 and Shift+F6 go from one pane to the next.
 
-Beside the text are the properties of the selected node as the file sets them, by
+The page *Properties*, at first on the right, has those of the selected node as the file sets them, by
 platform or configuration; inherited values are not repeated. F4, or View →
-Properties, hides them and shows them again. The selected value is shown in full
+Properties, shows them, and hides them again together with their side. The selected value is shown in full
 below the list. Option sets (`.optset`) are nodes below the configuration that
 imports them, and their values are listed there as well.
 

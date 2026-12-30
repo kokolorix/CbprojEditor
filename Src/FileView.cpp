@@ -667,9 +667,10 @@ void FileView::ShowEditMenu(POINT point)
     add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (language_ == Language::Cpp) {
-        add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tF12", true);
-        add(IDM_FIND_REFERENCES, L"&Find References\tShift+Alt+F", true);
+        add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tAlt+G", true);
+        add(IDM_FIND_REFERENCES, L"Find &References\tShift+Alt+F", true);
         add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
+        add(IDM_GO_TO_FORM, L"Switch between &Form and Source\tF12", true);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
     add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
@@ -677,7 +678,8 @@ void FileView::ShowEditMenu(POINT point)
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
     if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
-        command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE) {
+        command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
+        command == IDM_GO_TO_FORM) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
@@ -1070,10 +1072,10 @@ void FileView::ShowZoomMenu(POINT point)
 
 void FileView::SetFont(HFONT font, UINT dpi)
 {
-    // The size of the message font, in points and thus independent of the DPI.
+    // From the message font, in points and thus independent of the DPI.
     LOGFONTW info{};
     if (GetObjectW(font, sizeof(info), &info)) {
-        pointSize_ = std::max(8, MulDiv(std::abs(info.lfHeight), 72, static_cast<int>(dpi)));
+        pointSize_ = std::max(8, MulDiv(std::abs(info.lfHeight), 72, static_cast<int>(dpi))) + kLarger;
     }
     dpi_ = dpi;
     SendMessageW(message_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);

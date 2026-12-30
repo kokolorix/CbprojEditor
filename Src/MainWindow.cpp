@@ -79,7 +79,6 @@ constexpr int kSplitterWidth   = 5;   // at 96 DPI
 constexpr int kMinTreeWidth    = 120; // at 96 DPI
 constexpr int kMinFileWidth    = 320; // at 96 DPI
 constexpr int kMinRightWidth   = 160; // at 96 DPI
-constexpr int kMinPropertiesWidth = 200; // at 96 DPI
 constexpr int kMinFileHeight   = 100; // at 96 DPI
 constexpr int kMinOutputHeight = 60;  // at 96 DPI
 constexpr int kMinMonitorWidth = 100; // at 96 DPI, also for the output beside it
@@ -434,7 +433,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         designer_.SetStructureHeight(view_.structureHeight);
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
-        ShowProperties(view_.properties);
         output_.SetFindVisible(view_.outputFind);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
@@ -840,8 +838,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        for (const RECT& splitter : {TreeSplitterRect(), RightSplitterRect(), PropertiesSplitterRect(),
-                                     OutputSplitterRect(), MonitorSplitterRect()}) {
+        for (const RECT& splitter : {TreeSplitterRect(), RightSplitterRect(), OutputSplitterRect(),
+                                     MonitorSplitterRect()}) {
             FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
         }
         EndPaint(hwnd_, &ps);
@@ -853,10 +851,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         ScreenToClient(hwnd_, &point);
         const RECT treeSplitter = TreeSplitterRect();
         const RECT rightSplitter = RightSplitterRect();
-        const RECT propertiesSplitter = PropertiesSplitterRect();
         const RECT monitorSplitter = MonitorSplitterRect();
         if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&rightSplitter, point) ||
-                                           PtInRect(&propertiesSplitter, point) || PtInRect(&monitorSplitter, point))) {
+                                           PtInRect(&monitorSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return TRUE;
         }
@@ -1218,7 +1215,7 @@ RECT MainWindow::TreeSplitterRect() const
             client.bottom - (status.bottom - status.top)};
 }
 
-/// Between the file, or the properties, and the pages on the right; empty while these are hidden.
+/// Between the file and the pages on the right; empty while these are hidden.
 RECT MainWindow::RightSplitterRect() const
 {
     if (!view_.pages.RightVisible()) {
@@ -1229,31 +1226,12 @@ RECT MainWindow::RightSplitterRect() const
     const RECT tree = TreeSplitterRect();
     const int width = Scale(kSplitterWidth);
     // In a narrow window these pages give way first, but not completely.
-    const int properties = view_.properties ? width + Scale(view_.propertiesWidth) : 0;
     const int rest = client.right - tree.right - width;
-    int widest = std::max(rest - Scale(kMinFileWidth) - properties, Scale(kMinRightWidth));
-    const int least = view_.properties ? width + Scale(kMinPropertiesWidth) : 0;
-    if (rest - widest - least < Scale(kMinFileWidth) / 2) { // the file would be gone
+    int widest = std::max(rest - Scale(kMinFileWidth), Scale(kMinRightWidth));
+    if (rest - widest < Scale(kMinFileWidth) / 2) { // the file would be gone
         widest = 0;
     }
     const int left   = std::max<int>(client.right - std::min(Scale(view_.rightWidth), widest) - width, tree.right);
-    return {left, tree.top, left + width, tree.bottom};
-}
-
-/// Between the file and the properties; empty while these are hidden.
-RECT MainWindow::PropertiesSplitterRect() const
-{
-    if (!view_.properties) {
-        return {};
-    }
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const RECT tree = TreeSplitterRect();
-    const int width = Scale(kSplitterWidth);
-    const int right = view_.pages.RightVisible() ? RightSplitterRect().left : client.right;
-    // In a narrow window the properties give way to the file, but not completely.
-    const int widest = std::max<int>(right - tree.right - width - Scale(kMinFileWidth), Scale(kMinPropertiesWidth));
-    const int left   = std::max<int>(right - std::min(Scale(view_.propertiesWidth), widest) - width, tree.right);
     return {left, tree.top, left + width, tree.bottom};
 }
 
@@ -1267,9 +1245,7 @@ RECT MainWindow::OutputSplitterRect() const
     GetClientRect(hwnd_, &client);
     const RECT tree  = TreeSplitterRect();
     const int width  = Scale(kSplitterWidth);
-    const int right  = view_.properties             ? PropertiesSplitterRect().left
-                       : view_.pages.RightVisible() ? RightSplitterRect().left
-                                                    : client.right;
+    const int right  = view_.pages.RightVisible() ? RightSplitterRect().left : client.right;
     // In a low window the output gives way to the file, but not completely.
     const int highest = std::max<int>(tree.bottom - tree.top - width - Scale(kMinFileHeight), Scale(kMinOutputHeight));
     const int top     = std::max<int>(tree.bottom - std::min(Scale(view_.outputHeight), highest) - width, tree.top);
@@ -1307,7 +1283,6 @@ void MainWindow::StartDragging(POINT point)
     }
     const RECT treeSplitter = TreeSplitterRect();
     const RECT rightSplitter = RightSplitterRect();
-    const RECT propertiesSplitter = PropertiesSplitterRect();
     if (PtInRect(&rightSplitter, point)) {
         SetCapture(hwnd_);
         dragging_   = Splitter::Right;
@@ -1316,10 +1291,6 @@ void MainWindow::StartDragging(POINT point)
         SetCapture(hwnd_);
         dragging_   = Splitter::Tree;
         dragOffset_ = point.x - treeSplitter.left;
-    } else if (PtInRect(&propertiesSplitter, point)) {
-        SetCapture(hwnd_);
-        dragging_   = Splitter::Properties;
-        dragOffset_ = point.x - propertiesSplitter.left;
     }
 }
 
@@ -1331,26 +1302,16 @@ void MainWindow::Drag(POINT point)
     if (dragging_ == Splitter::Tree) {
         RECT client{};
         GetClientRect(hwnd_, &client);
-        const int right = (view_.properties ? kSplitterWidth + view_.propertiesWidth : 0) +
-                          (view_.pages.RightVisible() ? kSplitterWidth + view_.rightWidth : 0);
+        const int right = view_.pages.RightVisible() ? kSplitterWidth + view_.rightWidth : 0;
         const int limit = unscale(client.right) - kSplitterWidth - kMinFileWidth - right;
         view_.treeWidth = std::max(kMinTreeWidth, std::min(unscale(point.x - dragOffset_), limit));
         Layout();
     } else if (dragging_ == Splitter::Right) {
         RECT client{};
         GetClientRect(hwnd_, &client);
-        const int properties = view_.properties ? kSplitterWidth + view_.propertiesWidth : 0;
-        const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth - properties;
+        const int limit = unscale(client.right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
         const int width = unscale(client.right - (point.x - dragOffset_)) - kSplitterWidth;
         view_.rightWidth = std::max(kMinRightWidth, std::min(width, limit));
-        Layout();
-    } else if (dragging_ == Splitter::Properties) {
-        RECT client{};
-        GetClientRect(hwnd_, &client);
-        const LONG right = view_.pages.RightVisible() ? RightSplitterRect().left : client.right;
-        const int limit = unscale(right - TreeSplitterRect().right) - kSplitterWidth - kMinFileWidth;
-        const int width = unscale(right - (point.x - dragOffset_)) - kSplitterWidth;
-        view_.propertiesWidth = std::max(kMinPropertiesWidth, std::min(width, limit));
         Layout();
     } else if (dragging_ == Splitter::Output) {
         const RECT tree  = TreeSplitterRect();
@@ -1395,8 +1356,9 @@ void MainWindow::Layout()
     working_.Move(area(Page::WorkingFiles));
     explorer_.Move(area(Page::Filesystem));
     searches_.Move(area(Page::Searches));
-    const RECT right = PropertiesSplitterRect();
-    RECT middle{splitter.right, splitter.top, view_.properties ? right.left : side, splitter.bottom};
+    properties_.Move(area(Page::Properties));
+    designer_.MovePanel(area(Page::Properties));
+    RECT middle{splitter.right, splitter.top, side, splitter.bottom};
     if (BottomVisible()) {
         const RECT output = OutputSplitterRect();
         RECT below{output.left, output.bottom, output.right, splitter.bottom};
@@ -1406,7 +1368,7 @@ void MainWindow::Layout()
             below.bottom = top;
         }
         referencesView_.Move(below);
-        if (view_.monitor) {
+        if (OutputOnTop() && view_.monitor) {
             const RECT monitor = MonitorSplitterRect();
             monitor_.Move({below.left, below.top, monitor.left, below.bottom});
             below.left = monitor.right;
@@ -1427,16 +1389,11 @@ void MainWindow::Layout()
     }
     file_.Move(middle);
     designer_.MoveView(middle);
-    if (view_.properties) {
-        const RECT panel{right.right, splitter.top, side, splitter.bottom};
-        properties_.Move(panel);
-        designer_.MovePanel(panel);
-    }
     // These have moved over each other, which leaves remains of one on the other.
-    if (const LONG edge = view_.properties ? right.left : side; edge != edges_[0] || side != edges_[1]) {
-        const RECT moved{std::min(edge, edges_[0]), splitter.top, client.right, splitter.bottom};
+    if (side != edge_) {
+        const RECT moved{std::min(side, edge_), splitter.top, client.right, splitter.bottom};
         RedrawWindow(hwnd_, &moved, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-        edges_ = {edge, side};
+        edge_ = side;
     }
 
     LayoutStatus();
@@ -1832,6 +1789,9 @@ void MainWindow::OnCommand(int id)
     case IDM_RIGHT_SEARCHES:
         MovePage(Page::Searches, !view_.pages.OnRight(Page::Searches));
         break;
+    case IDM_RIGHT_PROPERTIES:
+        MovePage(Page::Properties, !view_.pages.OnRight(Page::Properties));
+        break;
     case IDM_DOCUMENT_NEXT:
     case IDM_DOCUMENT_PREVIOUS:
         NextDocument(id == IDM_DOCUMENT_NEXT);
@@ -1889,6 +1849,9 @@ void MainWindow::OnCommand(int id)
     case IDM_GO_TO_OTHER_FILE:
         GoToOtherFile();
         break;
+    case IDM_GO_TO_FORM:
+        GoToForm();
+        break;
     case IDM_EDIT_FIND_NEXT:
     case IDM_EDIT_FIND_PREVIOUS:
         if (Designing()) {
@@ -1919,8 +1882,7 @@ void MainWindow::OnCommand(int id)
         properties_.CopyAllAsJson();
         break;
     case IDM_VIEW_PROPERTIES:
-        ShowProperties(!view_.properties);
-        SaveView();
+        ToggleProperties();
         break;
     case IDM_THEME_SYSTEM:
     case IDM_THEME_LIGHT:
@@ -3065,8 +3027,7 @@ void MainWindow::ShowDesigner()
         designer_.Clear();
     }
     file_.SetHidden(designing);
-    designer_.SetVisible(designing, designing && view_.properties);
-    properties_.SetVisible(view_.properties && !designing);
+    ShowProperties();
     ShowWindow(fileTabs_.Handle(), form ? SW_SHOWNA : SW_HIDE);
     if (form != tabs) {
         Layout();
@@ -3413,20 +3374,27 @@ HWND MainWindow::PageHandle(Page page) const
         return explorer_.Handle();
     case Page::Searches:
         return searches_.Handle();
+    case Page::Properties:
+        return Designing() ? designer_.PanelHandle() : properties_.ListHandle();
     default:
         return tree_.Handle();
     }
 }
 
+bool MainWindow::PageFocused(Page page) const
+{
+    const HWND focus = GetFocus();
+    return focus == PageHandle(page) || IsChild(PageHandle(page), focus) ||
+           (page == Page::Projects && IsChild(filter_.Handle(), focus)) ||
+           (page == Page::Properties && properties_.HasFocus());
+}
+
 /// Puts a page on top on its side. The project tree and the explorer are also what the commands are for then.
 void MainWindow::ShowPage(Page page)
 {
-    const HWND focus = GetFocus();
-    bool focused = false; // in one that may be hidden now
-    for (const Page other : view_.pages.On(view_.pages.OnRight(page))) {
-        focused = focused || focus == PageHandle(other) || IsChild(PageHandle(other), focus) ||
-                  (other == Page::Projects && IsChild(filter_.Handle(), focus));
-    }
+    // In one that may be hidden now
+    const bool focused = std::ranges::any_of(view_.pages.On(view_.pages.OnRight(page)),
+                                             [this](Page other) { return PageFocused(other); });
     const bool shown = view_.pages.Visible(page);
     view_.pages.Show(page);
     if (page == Page::Searches) {
@@ -3468,7 +3436,7 @@ void MainWindow::MovePage(Page page, bool right)
     if (view_.pages.OnRight(page) == right || page == Page::Projects) {
         return;
     }
-    const bool focused = IsChild(PageHandle(page), GetFocus());
+    const bool focused = PageFocused(page);
     view_.pages.Move(page, right);
     UpdatePages();
     if (focused) {
@@ -3483,7 +3451,7 @@ void MainWindow::ShowRight(bool show)
         view_.pages.Move(Page::WorkingFiles, true);
     }
     const Page page = view_.pages.Active(true);
-    const bool focused = IsChild(PageHandle(page), GetFocus());
+    const bool focused = PageFocused(page);
     view_.pages.ShowRight(show);
     UpdatePages();
     if (focused && !show) {
@@ -3494,7 +3462,8 @@ void MainWindow::ShowRight(bool show)
 /// Shows and hides the pages and their tabs, and says so in the menu.
 void MainWindow::UpdatePages()
 {
-    constexpr const wchar_t* kNames[kPages]{L"Projects", L"Working Files", L"Filesystem", L"Saved Searches"};
+    constexpr const wchar_t* kNames[kPages]{L"Projects", L"Working Files", L"Filesystem", L"Saved Searches",
+                                              L"Properties"};
     for (const bool right : {false, true}) {
         const std::vector<Page> pages = view_.pages.On(right);
         std::vector<std::wstring> captions;
@@ -3516,6 +3485,8 @@ void MainWindow::UpdatePages()
                 working_.Show(visible);
             } else if (page == Page::Filesystem) {
                 explorer_.Show(visible);
+            } else if (page == Page::Properties) {
+                ShowProperties();
             } else {
                 searches_.Show(visible);
             }
@@ -3530,9 +3501,12 @@ void MainWindow::UpdatePages()
                                  {IDM_VIEW_RIGHT, view_.pages.RightVisible()},
                                  {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
                                  {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
-                                 {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)}}) {
+                                 {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)},
+                                 {IDM_VIEW_PROPERTIES, view_.pages.Visible(Page::Properties)},
+                                 {IDM_RIGHT_PROPERTIES, view_.pages.OnRight(Page::Properties)}}) {
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
     }
+    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(view_.pages.Visible(Page::Properties), 0));
     Layout();
     // The commands are for what can be seen, if possible.
     if (!SourceVisible() && view_.pages.Visible(view_.filesystem ? Page::Projects : Page::Filesystem)) {
@@ -3804,14 +3778,29 @@ void MainWindow::ShowMiniMap(bool show)
     CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_MINIMAP, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
 }
 
-void MainWindow::ShowProperties(bool show)
+/// On their page, those of the node or, in the designer, those of the components.
+void MainWindow::ShowProperties()
 {
-    view_.properties = show;
-    properties_.SetVisible(show && !Designing());
-    designer_.SetVisible(Designing(), show && Designing());
-    CheckMenuItem(GetMenu(hwnd_), IDM_VIEW_PROPERTIES, MF_BYCOMMAND | (show ? MF_CHECKED : MF_UNCHECKED));
-    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(show, 0));
-    Layout();
+    const bool visible = view_.pages.Visible(Page::Properties);
+    properties_.SetVisible(visible && !Designing());
+    designer_.SetVisible(Designing(), visible && Designing());
+}
+
+/// Hides them with their side, or on the left behind the projects. The focus stays in the file.
+void MainWindow::ToggleProperties()
+{
+    FinishEditing();
+    if (!view_.pages.Visible(Page::Properties)) {
+        ShowPage(Page::Properties);
+        if (RECT area{}; GetClientRect(PageHandle(Page::Properties), &area) && IsRectEmpty(&area)) {
+            SetStatus(L"The window is too narrow for the right side");
+        }
+    } else if (view_.pages.OnRight(Page::Properties)) {
+        ShowRight(false);
+    } else {
+        ShowPage(Page::Projects);
+    }
+    SaveView();
 }
 
 // --- Changing the projects and the group ---
@@ -4402,6 +4391,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_GO_TO_SYMBOL, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
                                       {IDM_FIND_REFERENCES, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
                                       {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(file_.Path())},
+                                      {IDM_GO_TO_FORM, FormShown() || symbols::IsCppFile(file_.Path())},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
                                       {IDM_REFERENCE_ADD, CanAddReference()},

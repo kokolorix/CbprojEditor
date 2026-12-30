@@ -361,6 +361,34 @@ void MainWindow::GoToOtherFile()
               (symbols_.Busy() ? L", or it has not been read yet" : L""));
 }
 
+/// From a form to its source, and from a source or a header to its form, as in C++Builder. The form is shown as it was
+/// the last time, in the designer or as text.
+void MainWindow::GoToForm()
+{
+    const std::filesystem::path file = file_.Path();
+    if (file.empty()) {
+        return;
+    }
+    if (FormShown()) {
+        GoToOtherFile();
+        return;
+    }
+    ShowUsualStatus();
+    // The header can be in another folder than the source and the form.
+    for (const std::optional<std::filesystem::path>& unit : {std::optional(file), symbols::OtherFile(*symbols_.Get(), file)}) {
+        if (!unit) {
+            continue;
+        }
+        std::filesystem::path form = *unit;
+        form.replace_extension(L".dfm");
+        if (std::string bytes; OnReadForm(form, bytes)) {
+            GoFrom(form, std::nullopt, true);
+            return;
+        }
+    }
+    SetStatus(L"There is no form that belongs to " + file.filename().wstring());
+}
+
 /// From the file that is shown to another one, on the same page.
 ///
 /// @param position  Without it the file is where the user has left it.

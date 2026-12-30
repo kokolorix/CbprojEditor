@@ -172,7 +172,7 @@ void SaveWindow(HWND hwnd)
 
 static const wchar_t* PageName(Page page)
 {
-    constexpr const wchar_t* kNames[kPages]{L"Projects", L"WorkingFiles", L"Filesystem", L"Searches"};
+    constexpr const wchar_t* kNames[kPages]{L"Projects", L"WorkingFiles", L"Filesystem", L"Searches", L"Properties"};
     return kNames[static_cast<size_t>(page)];
 }
 
@@ -180,10 +180,16 @@ static const wchar_t* PageName(Page page)
 static SidePages LoadPages(bool filesystem)
 {
     SidePages pages;
-    if (const std::wstring right = Read(kView, L"PagesOnRight"); !right.empty()) { // otherwise the defaults
+    const auto listed = [](const std::wstring& names, Page page) {
+        return (L"," + names + L",").find(L"," + std::wstring(PageName(page)) + L",") != std::wstring::npos;
+    };
+    const std::wstring right = Read(kView, L"PagesOnRight");
+    const bool properties = listed(right, Page::Properties) || listed(Read(kView, L"PagesOnLeft"), Page::Properties);
+    if (!right.empty()) { // otherwise the defaults
         for (const Page page : {Page::WorkingFiles, Page::Filesystem, Page::Searches}) {
-            pages.Move(page, (L"," + right + L",").find(L"," + std::wstring(PageName(page)) + L",") != std::wstring::npos);
+            pages.Move(page, listed(right, page));
         }
+        pages.Move(Page::Properties, !properties || listed(right, Page::Properties));
     }
     const std::wstring left  = Read(kView, L"LeftPage");
     const std::wstring above = Read(kView, L"RightPage");
@@ -198,7 +204,18 @@ static SidePages LoadPages(bool filesystem)
                    : filesystem                              ? Page::Filesystem
                                                              : Page::Projects);
     }
-    pages.ShowRight(ReadInt(kView, L"RightSide", 1, 0, 1) != 0);
+    bool visible = ReadInt(kView, L"RightSide", 1, 0, 1) != 0;
+    if (!properties) { // from a version where they had a pane of their own: they stay as they were
+        if (ReadInt(kView, L"Properties", 1, 0, 1) != 0) {
+            pages.Show(Page::Properties);
+            visible = true;
+        } else if (pages.Active(true) == Page::Properties) {
+            const Page first = pages.On(true).front();
+            pages.Show(first);
+            visible = visible && first != Page::Properties;
+        }
+    }
+    pages.ShowRight(visible);
     return pages;
 }
 
@@ -206,15 +223,16 @@ View LoadView()
 {
     View view;
     view.theme           = Theme::ModeFromName(Read(kView, L"Theme"));
-    view.properties      = ReadInt(kView, L"Properties", view.properties, 0, 1) != 0;
     view.treeWidth       = ReadInt(kView, L"TreeWidth", view.treeWidth, 1, kMaxPaneWidth);
-    view.propertiesWidth = ReadInt(kView, L"PropertiesWidth", view.propertiesWidth, 1, kMaxPaneWidth);
     view.output          = ReadInt(kView, L"Output", view.output, 0, 1) != 0;
     view.outputHeight    = ReadInt(kView, L"OutputHeight", view.outputHeight, 1, kMaxPaneWidth);
     view.outputFind      = ReadInt(kView, L"OutputFind", view.outputFind, 0, 1) != 0;
     view.monitor         = ReadInt(kView, L"Monitor", view.monitor, 0, 1) != 0;
     view.monitorShare    = ReadInt(kView, L"MonitorShare", view.monitorShare, 5, 95);
-    view.zoom            = ReadInt(kView, L"Zoom", view.zoom, -10, 60);
+    // From a version with a smaller font: a size that the user has chosen stays.
+    const int zoom       = ReadInt(kView, L"Zoom", 0, FileView::kMinZoom, FileView::kMaxZoom);
+    view.zoom            = zoom == 0 ? 0 : std::max(zoom - FileView::kLarger, FileView::kMinZoom);
+    view.zoom            = ReadInt(kView, L"TextZoom", view.zoom, FileView::kMinZoom, FileView::kMaxZoom);
     view.miniMap         = ReadInt(kView, L"MiniMap", view.miniMap, 0, 1) != 0;
     view.miniMapWidth    = ReadInt(kView, L"MiniMapWidth", view.miniMapWidth, FileView::kMinMiniMapWidth,
                                    FileView::kMaxMiniMapWidth);
@@ -233,6 +251,9 @@ View LoadView()
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
     view.pages          = LoadPages(view.filesystem);
+    if (Read(kView, L"PagesOnLeft").empty() && view.pages.Visible(Page::Properties)) { // likewise
+        view.rightWidth = std::max(view.rightWidth, ReadInt(kView, L"PropertiesWidth", 1, 1, kMaxPaneWidth));
+    }
     view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
@@ -258,15 +279,13 @@ void SaveView(const View& view)
 {
     Prepare();
     Write(kView, L"Theme", Theme::ModeName(view.theme));
-    WriteInt(kView, L"Properties", view.properties);
     WriteInt(kView, L"TreeWidth", view.treeWidth);
-    WriteInt(kView, L"PropertiesWidth", view.propertiesWidth);
     WriteInt(kView, L"Output", view.output);
     WriteInt(kView, L"OutputHeight", view.outputHeight);
     WriteInt(kView, L"OutputFind", view.outputFind);
     WriteInt(kView, L"Monitor", view.monitor);
     WriteInt(kView, L"MonitorShare", view.monitorShare);
-    WriteInt(kView, L"Zoom", view.zoom);
+    WriteInt(kView, L"TextZoom", view.zoom);
     WriteInt(kView, L"MiniMap", view.miniMap);
     WriteInt(kView, L"MiniMapWidth", view.miniMapWidth);
     WriteInt(kView, L"Designer", view.designer);
@@ -281,11 +300,13 @@ void SaveView(const View& view)
     WriteInt(kView, L"ShowIndentGuides", view.text.showIndentGuides);
     WriteInt(kView, L"Filesystem", view.filesystem);
     WriteInt(kView, L"RightWidth", view.rightWidth);
-    std::wstring right;
-    for (const Page page : view.pages.On(true)) {
-        right += (right.empty() ? L"" : L",") + std::wstring(PageName(page));
+    for (const bool right : {false, true}) {
+        std::wstring names;
+        for (const Page page : view.pages.On(right)) {
+            names += (names.empty() ? L"" : L",") + std::wstring(PageName(page));
+        }
+        Write(kView, right ? L"PagesOnRight" : L"PagesOnLeft", names.empty() ? L"None" : names);
     }
-    Write(kView, L"PagesOnRight", right.empty() ? L"None" : right);
     Write(kView, L"LeftPage", PageName(view.pages.Active(false)));
     Write(kView, L"RightPage", PageName(view.pages.Active(true)));
     WriteInt(kView, L"RightSide", view.pages.RightWanted());

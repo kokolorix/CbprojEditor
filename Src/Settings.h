@@ -39,16 +39,14 @@ struct ReferenceOptions {
 ///     ScriptHeight=600
 ///     [View]
 ///     Theme=system
-///     Properties=1
 ///     TreeWidth=320
-///     PropertiesWidth=400
-///     RightWidth=240
+///     RightWidth=400
 ///     Output=0
 ///     OutputHeight=200
 ///     OutputFind=1
 ///     Monitor=1
 ///     MonitorShare=45
-///     Zoom=0
+///     TextZoom=0
 ///     MiniMap=1
 ///     MiniMapWidth=60
 ///     Designer=1
@@ -63,9 +61,10 @@ struct ReferenceOptions {
 ///     ShowIndentGuides=0
 ///     Filesystem=0
 ///     LeftPage=Projects
-///     RightPage=WorkingFiles
+///     RightPage=Properties
 ///     RightSide=1
-///     PagesOnRight=WorkingFiles
+///     PagesOnRight=WorkingFiles,Properties
+///     PagesOnLeft=Projects,Filesystem,Searches
 ///     ProjectsByName=0
 ///     SearchContents=0
 ///     SearchRequires=1
@@ -91,13 +90,15 @@ struct ReferenceOptions {
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///
-/// Theme is system, light or dark. The widths and OutputHeight are at 96 DPI, and Zoom is in points, added to the
-/// font size of the file view. Designer is 1 if form files are shown in the designer and not as text;
+/// Theme is system, light or dark. The widths and OutputHeight are at 96 DPI, and TextZoom is in points, added to the
+/// font size of the file view. Zoom is from versions with a smaller font. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent, like MonitorShare, the part of the output that the build monitor takes. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
 /// HiddenButtons are those that the user has removed from the toolbar, see MainWindowToolbar.cpp for the names.
 /// LockControls is 1 if the designer neither moves nor resizes them. LeftPage and RightPage are those on top,
-/// RightSide is 1 if the right side is shown, and PagesOnRight has its pages, see SidePages. Filesystem is 1 if the commands are for that
+/// RightSide is 1 if the right side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
+/// a page that was moved there from one that the version before did not have: until then the properties had a pane of
+/// their own, with Properties and PropertiesWidth. Filesystem is 1 if the commands are for that
 /// page and not for the projects. Before there was a right side, Filesystem and Searches told the page on the left. The
 /// saved searches are in CbprojEditor.searches, see SavedSearches.
 /// ProjectsByName is 1 if a group shows its projects by name and not in the order in which they are built. The roots
@@ -118,10 +119,8 @@ struct Window {
 
 struct View {
     ThemeMode theme = ThemeMode::System;
-    bool properties = true;
     int treeWidth = 320;
-    int propertiesWidth = 400;
-    int rightWidth = 240;        ///< Of the pages on the right.
+    int rightWidth = 400;        ///< Of the pages on the right.
     bool output = false;         ///< The pane with the output of the last build.
     int outputHeight = 200;
     bool outputFind = true;      ///< The search bar above the output.

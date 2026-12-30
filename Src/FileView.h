@@ -46,6 +46,7 @@ public:
 
     static constexpr int kMinZoom = -10; ///< In points, as Scintilla limits it.
     static constexpr int kMaxZoom = 60;
+    static constexpr int kLarger  = 2; ///< Points more than the font of the window: usually 11, as in C++Builder.
 
     /// Registers the window classes, also those of Scintilla; once, before the first Create().
     static bool Register(HINSTANCE instance);
@@ -223,7 +224,7 @@ private:
     SymbolBar symbolBar_; ///< Above the search bar.
     FindBar find_;
     MiniMap miniMap_;
-    int pointSize_ = 9;
+    int pointSize_ = 9 + kLarger;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     std::wstring path_; ///< Empty if nothing is shown.
