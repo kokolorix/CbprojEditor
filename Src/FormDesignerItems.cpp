@@ -207,7 +207,7 @@ void FormDesigner::EditSelectedImages()
         known.emplace(bytes, format);
         return true;
     };
-    EditImages(GetAncestor(panel_, GA_ROOT), model_->root->name + L"." + component->name + L" - Images", images::Strip(before, format), apply);
+    EditImages(Window(), model_->root->name + L"." + component->name + L" - Images", images::Strip(before, format), apply);
 }
 
 // --- Items of collections, and the order ---

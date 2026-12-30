@@ -22,9 +22,11 @@
 #include "ExplorerView.h"
 #include "FileView.h"
 #include "FilterBar.h"
+#include "FloatingPanel.h"
 #include "FormDesigner.h"
 #include "Loader.h"
 #include "NavigationHistory.h"
+#include "PanelTitle.h"
 #include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
@@ -52,7 +54,8 @@ class MainWindow : private FilterBar::Owner,
                    private SearchesView::Owner,
                    private DocumentTabs::Owner,
                    private WorkingFilesView::Owner,
-                   private FormDesigner::Owner {
+                   private FormDesigner::Owner,
+                   private FloatingPanel::Owner {
 public:
     MainWindow() = default;
     ~MainWindow();
@@ -62,6 +65,9 @@ public:
     /// Shows the window as well, where it was the last time.
     bool Create(HINSTANCE instance, const Settings::View& view, int showCommand);
     HWND Handle() const { return hwnd_; }
+    /// Moves the focus between the panes with the Tab key, also in the windows of the panels. Returns true if the message
+    /// is done.
+    bool HandleDialogKeys(MSG& message);
     /// After the window was closed: whether an update asks to start the program again.
     bool RestartWanted() const { return restart_; }
     /// What was open, for that.
@@ -129,6 +135,12 @@ private:
     void OnFormStatus() override;
     void OnFormMessage(const std::wstring& text) override { SetStatus(text); }
     void OnShowFormText() override;
+    void OnFloatLayout(Panel panel) override;
+    void OnFloatMoved(Panel) override { SaveView(); }
+    void OnFloatClosed(Panel panel) override;
+    void OnFloatDocked(Panel panel) override { DockPanel(panel); }
+    void OnFloatFocus(Panel panel) override { FocusPanel(panel); }
+    void OnFloatSplitter(Panel panel, int left) override;
 
     bool CreateControls();
     void ApplyDpi();
@@ -190,9 +202,8 @@ private:
     std::vector<std::filesystem::path> ChangedFiles() const;
 
     // The pages beside the file
-    void ShowPage(Page page);
+    void ShowPage(Page page, bool reveal = true);
     void MovePage(Page page, bool right);
-    void ShowRight(bool show);
     void UpdatePages();
     void FollowPage(bool filesystem, bool select = false);
     HWND PageHandle(Page page) const;
@@ -201,6 +212,32 @@ private:
     void FocusPage(Page page);
     bool SourceVisible() const { return view_.pages.Visible(view_.filesystem ? Page::Filesystem : Page::Projects); }
     bool SearchesMeant() const;
+
+    // All panels around the file, see MainWindowPanels.cpp
+    static const wchar_t* PanelCaption(Panel panel);
+    bool Floating(Panel panel) const;
+    bool PanelVisible(Panel panel) const;
+    Zone ZoneOf(Panel panel) const;
+    bool ZoneVisible(Zone zone) const;
+    Panel PanelOnTop(Zone zone) const;
+    std::vector<Panel> BottomPanels() const;
+    std::vector<HWND> PanelWindows(Panel panel) const;
+    void SetPanelFont(Panel panel, HFONT font, UINT dpi);
+    void MovePanel(Panel panel, RECT area);
+    void FocusPanel(Panel panel);
+    void ShowSide(bool right, bool show);
+    void ShowBottomSide(bool show);
+    void ToggleZone(Zone zone);
+    void ToggleMaximized(Zone zone);
+    void RestorePanels();
+    void Uncover(Panel panel);
+    void EnableCovered();
+    void FloatPanel(Panel panel);
+    void DockPanel(Panel panel);
+    void UpdateFloats();
+    void ShowFloats();
+    bool IsFloat(HWND window) const;
+    void ShowTabMenu(Panel panel, POINT point);
     std::optional<SearchParameters> CurrentSearch() const;
     void KeepSearch();
     void FilterProjects(ContentHits contents);
@@ -364,9 +401,16 @@ private:
     void ShowMonitor(bool show);
     void ShowReferences(bool show);
     void ShowBottom();
-    /// Below the file there is the output or the list of references, or both with tabs.
-    bool BottomVisible() const { return view_.output || references_; }
-    bool OutputOnTop() const { return view_.output && !(references_ && referencesOnTop_); }
+    /// Below the file there is the output or the list of references, or both, with tabs.
+    bool BottomVisible() const { return !BottomPanels().empty(); }
+    bool OutputOnTop() const
+    {
+        return view_.output && !view_.outputFloats && !(references_ && !view_.referencesFloat && referencesOnTop_);
+    }
+    /// There or in a window of its own.
+    bool OutputVisible() const { return view_.output && (view_.outputFloats || OutputOnTop()); }
+    bool ReferencesVisible() const { return references_ && (view_.referencesFloat || !OutputOnTop()); }
+    bool MonitorVisible() const { return OutputVisible() && view_.monitor; }
     void LeaveBottom();
     void GoToMessage();
     bool CanActivateSelected() const;
@@ -386,7 +430,11 @@ private:
     RECT TreeSplitterRect() const;
     RECT RightSplitterRect() const;
     RECT OutputSplitterRect() const;
+    RECT BottomArea() const;
+    RECT MonitorSplitterIn(const RECT& area) const;
     RECT MonitorSplitterRect() const;
+    void SetMonitorShare(int left, int width);
+    LONG CoveredShift() const;
     void StartDragging(POINT point);
     void Drag(POINT point);
 
@@ -404,6 +452,22 @@ private:
     TabStrip rightTabs_;    ///< Below those on the right.
     std::array<bool, kPages> shownPages_{};
     LONG edge_ = 0; ///< Where the pages on the right began at the last layout.
+    bool leftShown_ = true;          ///< Likewise whether there were pages on the left.
+    std::optional<Zone> covering_;   ///< Likewise what was maximized.
+    std::optional<Zone> maximized_;  ///< Its panels cover the file and the other ones.
+    PanelTitle title_;               ///< Above them.
+    std::array<FloatingPanel, kPanels> floats_; ///< The windows of the panels that have one of their own.
+    std::array<bool, kPanels> floatsShown_{};
+    std::array<HFONT, kPanels> panelFonts_{};
+    bool started_ = false;           ///< The window was shown, so that those of the panels can be as well.
+    HWND lastFocus_ = nullptr;       ///< In this window, when another one became active.
+    /// What was below the file when that was hidden.
+    struct HiddenBottom {
+        bool output = false;
+        bool references = false;
+        bool referencesOnTop = false;
+    };
+    HiddenBottom hiddenBottom_;
     Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
     Documents documents_;
     DocumentTabs documentTabs_; ///< Above the file.
@@ -418,7 +482,7 @@ private:
     BuildOutput output_; ///< Below the file.
     BuildMonitor monitor_; ///< On the left of the output.
     ReferencesView referencesView_; ///< In the place of these two.
-    TabStrip bottomTabs_;    ///< Below them, if there is both.
+    TabStrip bottomTabs_;    ///< Below them.
     bool references_ = false; ///< The list of references is open.
     bool referencesOnTop_ = false;
     HWND status_ = nullptr;

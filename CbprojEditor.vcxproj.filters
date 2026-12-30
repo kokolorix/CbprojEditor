@@ -366,6 +366,15 @@
     <ClCompile Include="Src\WorkingFilesView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FloatingPanel.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindowPanels.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\PanelTitle.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\TabStrip.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -731,6 +740,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SidePages.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\FloatingPanel.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\PanelTitle.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TabStrip.h">

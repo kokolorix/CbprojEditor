@@ -71,6 +71,10 @@ constexpr Entry kEntries[]{
     {IDM_VIEW_PROPERTIES, Icon::Properties, BTNS_AUTOSIZE | BTNS_CHECK, L"Show properties (F4)", L"Properties", L"Properties"},
     {IDM_EDIT_COPY_JSON, Icon::CopyJson, BTNS_AUTOSIZE, L"Copy all properties as JSON (Ctrl+Shift+C)", L"CopyJson", L"Copy All as JSON"},
     kSeparator,
+    {IDM_VIEW_LEFT, Icon::PanelLeft, BTNS_AUTOSIZE | BTNS_CHECK, L"Left side (Ctrl+B)", L"LeftSide", L"Left Side"},
+    {IDM_VIEW_BOTTOM, Icon::PanelBottom, BTNS_AUTOSIZE | BTNS_CHECK, L"Bottom (Ctrl+J)", L"Bottom", L"Bottom"},
+    {IDM_VIEW_RIGHT, Icon::PanelRight, BTNS_AUTOSIZE | BTNS_CHECK, L"Right side (Ctrl+Alt+B)", L"RightSide", L"Right Side"},
+    kSeparator,
     {IDM_FILE_SETTINGS, Icon::Configuration, BTNS_AUTOSIZE, L"Settings (Ctrl+,)", L"Settings", L"Settings"},
     {IDM_HELP_UPDATES, Icon::Update, BTNS_AUTOSIZE | BTNS_SHOWTEXT, L"Update", nullptr, nullptr}, // only for a newer version
     {IDM_TOOLBAR_BUTTONS, Icon::More, BTNS_AUTOSIZE, L"Show or hide buttons", nullptr, nullptr},

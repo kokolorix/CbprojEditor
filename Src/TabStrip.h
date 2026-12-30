@@ -14,6 +14,9 @@ public:
     static constexpr int kMenu = 2;
     /// The mouse has dragged a tab out of the strip and dropped it, see Pressed(). GetMessagePos() tells where.
     static constexpr int kDropped = 3;
+    /// After a double click on a tab, see AllowDoubleClicks() and Pressed(), and after one with Ctrl.
+    static constexpr int kMaximize = 4;
+    static constexpr int kFloat = 5;
 
     static bool Register(HINSTANCE instance);
     bool Create(HWND parent, int id, std::vector<std::wstring> captions);
@@ -23,9 +26,10 @@ public:
     void SetCaptions(std::vector<std::wstring> captions);
     /// Lets the user drag a tab out of the strip.
     void AllowDragging() { draggable_ = true; }
+    void AllowDoubleClicks() { doubleClicks_ = true; }
 
     int Active() const { return active_; }
-    /// The one that the last kMenu or kDropped is about.
+    /// The one that the last notification but kChanged is about.
     int Pressed() const { return pressed_; }
     /// Sends nothing to the parent.
     void SetActive(int index);
@@ -53,5 +57,6 @@ private:
     int hot_ = -1; ///< Under the mouse, or -1.
     int pressed_ = -1;
     bool draggable_ = false;
+    bool doubleClicks_ = false;
     bool dragging_ = false; ///< The mouse has left the strip with a tab.
 };

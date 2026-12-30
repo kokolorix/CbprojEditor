@@ -20,6 +20,7 @@ bool TabStrip::Register(HINSTANCE instance)
 {
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
+    wc.style         = CS_DBLCLKS;
     wc.lpfnWndProc   = WndProc;
     wc.hInstance     = instance;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
@@ -68,6 +69,13 @@ LRESULT TabStrip::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         EndPaint(hwnd_, &ps);
         return 0;
     }
+    case WM_LBUTTONDBLCLK:
+        if (const int tab = TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}); doubleClicks_ && tab >= 0 && tab == active_) {
+            pressed_ = tab;
+            Notify(wParam & MK_CONTROL ? kFloat : kMaximize);
+            return 0;
+        }
+        [[fallthrough]]; // two single ones
     case WM_LBUTTONDOWN:
         if (const int tab = TabAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}); tab >= 0) {
             if (tab != active_) {

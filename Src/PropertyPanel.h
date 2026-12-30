@@ -29,6 +29,7 @@ public:
 
     bool Create(HWND parent, int listId, int valueId);
     HWND ListHandle() const { return list_; }
+    HWND ValueHandle() const { return value_; }
 
     /// The file is the project or the option set that the positions belong to; without it nothing can be changed. The
     /// selection stays if the properties are the same ones.

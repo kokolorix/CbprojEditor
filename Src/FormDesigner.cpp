@@ -902,7 +902,7 @@ void FormDesigner::OnGridDialog(const form::Row& row)
     const form::Target target = form::Resolve(*model_, selection_);
     const std::vector<std::wstring> before = form::StringsOf(target, row);
     const std::optional<std::vector<std::wstring>> after =
-        EditStrings(GetAncestor(panel_, GA_ROOT), (Several() ? L"" : target.component->name + L".") + row.name, before, false);
+        EditStrings(Window(), (Several() ? L"" : target.component->name + L".") + row.name, before, false);
     if (after && (*after != before || Several())) {
         Change(ForSelected(row, [&after](const form::Target& component, const form::Row& own) {
             return form::EnterStrings(component, own, *after);
@@ -1041,7 +1041,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         if (movable || !adding.empty()) {
             separate();
         }
-        AppendArranging(menu, panel_, [this](Command arrange) { return CanRun(arrange); });
+        AppendArranging(menu, view_.Handle(), [this](Command arrange) { return CanRun(arrange); });
         separate();
         for (pages = component; pages && !pages->Is(L"TPageControl");) {
             pages = pages->Is(L"TTabSheet") ? pages->parent : nullptr;
@@ -1058,7 +1058,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
                                                           point.y, 0, panel_, nullptr));
     DestroyMenu(menu);
     if ((command >= IDM_FORM_ALIGN_GRID && command <= IDM_FORM_HIDE) || command == IDM_HELP_TOPIC) {
-        SendMessageW(GetAncestor(panel_, GA_ROOT), WM_COMMAND, command, 0);
+        SendMessageW(Window(), WM_COMMAND, command, 0);
         return;
     }
     if (command >= kAdd && command - kAdd < adding.size()) {
@@ -1232,6 +1232,11 @@ void FormDesigner::MovePanel(const RECT& area)
                TRUE);
 }
 
+HWND FormDesigner::Window() const
+{
+    return GetAncestor(IsChild(panel_, GetFocus()) ? panel_ : view_.Handle(), GA_ROOT);
+}
+
 RECT FormDesigner::SplitterRect() const
 {
     RECT client{};
@@ -1256,12 +1261,11 @@ void FormDesigner::LayoutPanel()
     InvalidateRect(panel_, nullptr, TRUE);
 }
 
-void FormDesigner::SetFont(HFONT font, UINT dpi)
+void FormDesigner::SetPanelFont(HFONT font, UINT dpi)
 {
     dpi_ = dpi;
     SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     TreeView_SetItemHeight(tree_, Scale(20));
-    view_.SetFont(font, dpi);
     grid_.SetFont(font, dpi);
     palette_.SetFont(font, dpi);
     tabs_.SetFont(font, dpi);

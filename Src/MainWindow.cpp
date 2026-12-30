@@ -70,6 +70,7 @@ constexpr int kRightTabsId     = 116;
 constexpr int kDocumentTabsId  = 117;
 constexpr int kReferencesId    = 118;
 constexpr int kBottomTabsId    = 119;
+constexpr int kTitleId         = 120;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -389,6 +390,8 @@ bool MainWindow::Create(HINSTANCE instance, const Settings::View& view, int show
     // What a shortcut asks for, such as minimized, comes first.
     const bool normal = showCommand == SW_SHOWNORMAL || showCommand == SW_SHOWDEFAULT;
     ShowWindow(hwnd_, last.maximized && normal ? SW_SHOWMAXIMIZED : showCommand);
+    started_ = true;
+    ShowFloats();
     return true;
 }
 
@@ -517,6 +520,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_ENABLE:
+        for (const FloatingPanel& window : floats_) {
+            if (window.Handle()) {
+                EnableWindow(window.Handle(), wParam != 0);
+            }
+        }
         if (wParam) {
             PostMessageW(hwnd_, kVariablesMessage, 0, 0);
         }
@@ -575,8 +583,28 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_SETFOCUS:
-        SetFocus(PageHandle(view_.pages.Visible(focusPage_) ? focusPage_ : view_.pages.Active(false)));
+        // To what can be seen in this window
+        if (const SidePages& pages = view_.pages; maximized_) {
+            FocusPanel(PanelOnTop(*maximized_));
+        } else if (pages.Visible(focusPage_) && !pages.Floating(focusPage_)) {
+            SetFocus(PageHandle(focusPage_));
+        } else if (pages.LeftVisible() || pages.RightVisible()) {
+            SetFocus(PageHandle(pages.Active(!pages.LeftVisible())));
+        } else {
+            FocusFile();
+        }
         return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wParam) == WA_INACTIVE) {
+            if (const HWND focus = GetFocus(); IsChild(hwnd_, focus)) {
+                lastFocus_ = focus;
+            }
+        } else if (IsFloat(reinterpret_cast<HWND>(lParam)) && IsChild(hwnd_, lastFocus_) && IsWindowVisible(lastFocus_) &&
+                   IsWindowEnabled(lastFocus_)) { // coming from the window of a panel
+            SetFocus(lastFocus_);
+            return 0;
+        }
+        break;
     case WM_INITMENU: // also for the keys of a command that is disabled now
         file_.CancelChord();
         break;
@@ -627,10 +655,31 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         if (LOWORD(wParam) == kBottomTabsId) {
-            if (HIWORD(wParam) == TabStrip::kChanged) {
-                referencesOnTop_ = bottomTabs_.Active() == 1;
+            const int code = HIWORD(wParam);
+            const std::vector<Panel> panels = BottomPanels();
+            const auto index = static_cast<size_t>(code == TabStrip::kChanged ? bottomTabs_.Active() : bottomTabs_.Pressed());
+            if (index >= panels.size()) {
+                return 0;
+            }
+            if (code == TabStrip::kChanged) {
+                referencesOnTop_ = panels[index] == Panel::References;
                 ShowBottom();
-                SetFocus(referencesOnTop_ ? referencesView_.Handle() : output_.Handle());
+                FocusPanel(panels[index]);
+            } else if (code == TabStrip::kMaximize) {
+                ToggleMaximized(Zone::Bottom);
+            } else if (code == TabStrip::kFloat) {
+                FloatPanel(panels[index]);
+            } else if (code == TabStrip::kMenu) {
+                const DWORD position = GetMessagePos();
+                ShowTabMenu(panels[index], {GET_X_LPARAM(position), GET_Y_LPARAM(position)});
+            }
+            return 0;
+        }
+        if (LOWORD(wParam) == kTitleId) {
+            if (maximized_ && HIWORD(wParam) == PanelTitle::kFloat) {
+                FloatPanel(PanelOnTop(*maximized_));
+            } else if (maximized_) {
+                ToggleMaximized(*maximized_);
             }
             return 0;
         }
@@ -647,7 +696,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // The button is for the file.
         if ((LOWORD(wParam) == IDM_EDIT_FIND || LOWORD(wParam) == IDM_EDIT_FIND_NEXT ||
              LOWORD(wParam) == IDM_EDIT_FIND_PREVIOUS) &&
-            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputOnTop() && (output_.HasFocus() || !file_.HasText())) {
+            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputVisible() && (output_.HasFocus() || !file_.HasText())) {
             if (LOWORD(wParam) == IDM_EDIT_FIND) {
                 output_.ShowFind();
             } else {
@@ -840,11 +889,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_PAINT: {
+        const RECT monitorSplitter = MonitorSplitterRect();
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
-        for (const RECT& splitter : {TreeSplitterRect(), RightSplitterRect(), OutputSplitterRect(),
-                                     MonitorSplitterRect()}) {
-            FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
+        for (const RECT& splitter : {TreeSplitterRect(), RightSplitterRect(), OutputSplitterRect(), MonitorSplitterRect()}) {
+            if (!maximized_ || EqualRect(&splitter, &monitorSplitter)) {
+                FillRect(dc, &splitter, Theme::Brush(Theme::Colors().face));
+            }
         }
         EndPaint(hwnd_, &ps);
         return 0;
@@ -853,15 +904,15 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         POINT point{};
         GetCursorPos(&point);
         ScreenToClient(hwnd_, &point);
-        const RECT treeSplitter = TreeSplitterRect();
-        const RECT rightSplitter = RightSplitterRect();
+        const RECT treeSplitter = maximized_ ? RECT{} : TreeSplitterRect();
+        const RECT rightSplitter = maximized_ ? RECT{} : RightSplitterRect();
         const RECT monitorSplitter = MonitorSplitterRect();
         if (LOWORD(lParam) == HTCLIENT && (PtInRect(&treeSplitter, point) || PtInRect(&rightSplitter, point) ||
                                            PtInRect(&monitorSplitter, point))) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return TRUE;
         }
-        const RECT outputSplitter = OutputSplitterRect();
+        const RECT outputSplitter = maximized_ ? RECT{} : OutputSplitterRect();
         if (LOWORD(lParam) == HTCLIENT && PtInRect(&outputSplitter, point)) {
             SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
             return TRUE;
@@ -921,6 +972,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SaveView();
         Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
+        started_ = false;
+        for (const FloatingPanel& window : floats_) {
+            ShowWindow(window.Handle(), SW_HIDE);
+        }
         ShowWindow(hwnd_, SW_HIDE);
         DestroyWindow(hwnd_);
         return 0;
@@ -956,11 +1011,15 @@ bool MainWindow::CreateControls()
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
         !referencesView_.Create(hwnd_, kReferencesId, view_.references) ||
-        !bottomTabs_.Create(hwnd_, kBottomTabsId, {L"Output", L"References"}) || !rightTabs_.Create(hwnd_, kRightTabsId, {})) {
+        !bottomTabs_.Create(hwnd_, kBottomTabsId, {}) || !rightTabs_.Create(hwnd_, kRightTabsId, {}) ||
+        !title_.Create(hwnd_, kTitleId)) {
         return false;
     }
     tabs_.AllowDragging();
     rightTabs_.AllowDragging();
+    for (TabStrip* tabs : {&tabs_, &rightTabs_, &bottomTabs_}) {
+        tabs->AllowDoubleClicks();
+    }
     output_.SetColors(Settings::LoadOutputColors());
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
@@ -993,23 +1052,19 @@ void MainWindow::ApplyDpi()
     SendMessageW(toolbar_, TB_SETPADDING, 0, MAKELPARAM(Scale(8), Scale(8)));
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0);
 
-    SendMessageW(tree_.Handle(), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    TreeView_SetItemHeight(tree_.Handle(), Scale(20));
-    filter_.SetFont(font, dpi_);
-    explorer_.SetFont(font, dpi_);
-    searches_.SetFont(font, dpi_);
-    working_.SetFont(font, dpi_);
+    for (size_t i = 0; i < kPanels; ++i) {
+        if (const Panel panel = static_cast<Panel>(i); !floats_[i].Handle()) { // otherwise it has the font of its window
+            SetPanelFont(panel, font, dpi_);
+        }
+    }
     tabs_.SetFont(font, dpi_);
     rightTabs_.SetFont(font, dpi_);
+    bottomTabs_.SetFont(font, dpi_);
+    title_.SetFont(font, dpi_);
     documentTabs_.SetFont(font, dpi_);
     file_.SetFont(font, dpi_);
     fileTabs_.SetFont(font, dpi_);
-    designer_.SetFont(font, dpi_);
-    properties_.SetFont(font, dpi_);
-    output_.SetFont(font, dpi_);
-    monitor_.SetFont(font, dpi_);
-    referencesView_.SetFont(font, dpi_);
-    bottomTabs_.SetFont(font, dpi_);
+    designer_.SetViewFont(font, dpi_);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     if (font_) {
@@ -1082,10 +1137,16 @@ void MainWindow::ApplyTheme()
     monitor_.ApplyTheme();
     referencesView_.ApplyTheme();
     bottomTabs_.ApplyTheme();
+    title_.ApplyTheme();
     UpdateIcons();
     CheckMenuRadioItem(GetMenu(hwnd_), IDM_THEME_SYSTEM, IDM_THEME_DARK,
                        IDM_THEME_SYSTEM + static_cast<UINT>(Theme::Mode()), MF_BYCOMMAND);
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    for (FloatingPanel& window : floats_) {
+        if (window.Handle()) {
+            window.ApplyTheme();
+        }
+    }
     settingsPage_.Refresh();
 }
 
@@ -1095,6 +1156,11 @@ void MainWindow::SaveView()
     view_.zoom  = file_.Zoom();
     view_.miniMapWidth = file_.MiniMapWidth();
     view_.structureHeight = designer_.StructureHeight();
+    for (size_t i = 0; i < kPanels; ++i) {
+        if (floats_[i].Handle()) {
+            view_.floatBounds[i] = floats_[i].Bounds();
+        }
+    }
     Settings::SaveView(view_);
 }
 
@@ -1206,6 +1272,7 @@ void MainWindow::ShowUpdates(bool about)
     }
 }
 
+/// Between the pages on the left and the file; beside the window while these are hidden.
 RECT MainWindow::TreeSplitterRect() const
 {
     RECT client{};
@@ -1214,7 +1281,7 @@ RECT MainWindow::TreeSplitterRect() const
     GetWindowRect(toolbar_, &toolbar);
     RECT status{};
     GetWindowRect(status_, &status);
-    const int left = Scale(view_.treeWidth);
+    const int left = view_.pages.LeftVisible() ? Scale(view_.treeWidth) : -Scale(kSplitterWidth);
     return {left, toolbar.bottom - toolbar.top, left + Scale(kSplitterWidth),
             client.bottom - (status.bottom - status.top)};
 }
@@ -1256,19 +1323,51 @@ RECT MainWindow::OutputSplitterRect() const
     return {tree.right, top, right, top + width};
 }
 
-/// Between the build monitor and the output; empty while one of them is hidden.
-RECT MainWindow::MonitorSplitterRect() const
+/// How far a maximized panel moves everything that it covers to the right, out of the window. There the sizes stay, so
+/// that a long file with word wrap need not be wrapped again. 0 if none is maximized.
+LONG MainWindow::CoveredShift() const
 {
-    if (!OutputOnTop() || !view_.monitor) {
-        return {};
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    return maximized_ ? client.right : 0;
+}
+
+/// Of the output and the references, above their tabs.
+RECT MainWindow::BottomArea() const
+{
+    const RECT tree   = TreeSplitterRect();
+    const LONG bottom = tree.bottom - bottomTabs_.Height();
+    if (maximized_ == Zone::Bottom) {
+        const LONG top = tree.top + title_.Height();
+        return {0, top, CoveredShift(), std::max(top, bottom)};
     }
     const RECT above = OutputSplitterRect();
-    const int width  = Scale(kSplitterWidth);
-    const int space  = std::max<int>(0, above.right - above.left - width);
-    const int least  = std::min(Scale(kMinMonitorWidth), space / 2);
-    const int left   = above.left + std::clamp(MulDiv(space, view_.monitorShare, 100), least, space - least);
-    const LONG tabs = references_ ? bottomTabs_.Height() : 0;
-    return {left, above.bottom, left + width, std::max(above.bottom, TreeSplitterRect().bottom - tabs)};
+    const LONG shift = CoveredShift();
+    return {above.left + shift, above.bottom, above.right + shift, std::max(above.bottom, bottom)};
+}
+
+/// Between the build monitor and the output, in the area of both.
+RECT MainWindow::MonitorSplitterIn(const RECT& area) const
+{
+    const int width = Scale(kSplitterWidth);
+    const int space = std::max<int>(0, area.right - area.left - width);
+    const int least = std::min(Scale(kMinMonitorWidth), space / 2);
+    const int left  = area.left + std::clamp(MulDiv(space, view_.monitorShare, 100), least, space - least);
+    return {left, area.top, left + width, area.bottom};
+}
+
+/// Empty while one of them is hidden, or if they are in a window of their own.
+RECT MainWindow::MonitorSplitterRect() const
+{
+    return OutputOnTop() && view_.monitor ? MonitorSplitterIn(BottomArea()) : RECT{};
+}
+
+/// @param left   Of the splitter, from the left edge of the monitor.
+/// @param width  Of the monitor and the output.
+void MainWindow::SetMonitorShare(int left, int width)
+{
+    const int space    = std::max(1, width - Scale(kSplitterWidth));
+    view_.monitorShare = std::clamp(MulDiv(std::clamp(left, 0, space), 100, space), 5, 95); // as in the settings
 }
 
 void MainWindow::StartDragging(POINT point)
@@ -1277,6 +1376,9 @@ void MainWindow::StartDragging(POINT point)
         SetCapture(hwnd_);
         dragging_   = Splitter::Monitor;
         dragOffset_ = point.x - monitorSplitter.left;
+        return;
+    }
+    if (maximized_) {
         return;
     }
     if (const RECT outputSplitter = OutputSplitterRect(); PtInRect(&outputSplitter, point)) {
@@ -1324,62 +1426,60 @@ void MainWindow::Drag(POINT point)
         view_.outputHeight = std::max(kMinOutputHeight, std::min(height, limit));
         Layout();
     } else if (dragging_ == Splitter::Monitor) {
-        const RECT above = OutputSplitterRect();
-        const int space  = std::max<int>(1, above.right - above.left - Scale(kSplitterWidth));
-        const int left   = std::clamp<int>(point.x - dragOffset_ - above.left, 0, space);
-        view_.monitorShare = std::clamp(MulDiv(left, 100, space), 5, 95); // as in the settings
+        const RECT area = BottomArea();
+        SetMonitorShare(point.x - dragOffset_ - area.left, area.right - area.left);
         Layout();
     }
 }
 
 void MainWindow::Layout()
 {
+    if (maximized_ && !ZoneVisible(*maximized_)) { // it was closed or has got a window of its own
+        maximized_.reset();
+    }
     LayoutToolbar();
     SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
     SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
-    const RECT splitter = TreeSplitterRect();
-    // The pages lie on each other, with the tabs below.
-    const int tabs   = tabs_.Height();
-    const int filter = filter_.Height();
-    const int bottom = std::max<int>(splitter.top, splitter.bottom - tabs);
-    MoveWindow(tabs_.Handle(), 0, bottom, splitter.left, tabs, TRUE);
-    MoveWindow(filter_.Handle(), 0, splitter.top, splitter.left, filter, TRUE);
-    MoveWindow(tree_.Handle(), 0, splitter.top + filter, splitter.left,
-               std::max<int>(0, bottom - splitter.top - filter), TRUE);
+    const auto place = [](HWND window, const RECT& area) {
+        MoveWindow(window, area.left, area.top, std::max(0L, area.right - area.left), std::max(0L, area.bottom - area.top), TRUE);
+    };
     RECT client{};
     GetClientRect(hwnd_, &client);
-    const RECT sideSplitter = RightSplitterRect();
-    const LONG side = view_.pages.RightVisible() ? sideSplitter.left : client.right; // where the pages on the right begin
-    if (view_.pages.RightVisible()) {
-        MoveWindow(rightTabs_.Handle(), sideSplitter.right, bottom, std::max(0L, client.right - sideSplitter.right), tabs, TRUE);
+    const RECT splitter = TreeSplitterRect();
+    const LONG shift    = CoveredShift();
+    if (maximized_) {
+        title_.SetText(PanelCaption(PanelOnTop(*maximized_)));
+        place(title_.Handle(), {0, splitter.top, client.right, splitter.top + title_.Height()});
     }
-    const auto area = [&](Page page) {
-        return view_.pages.OnRight(page) ? RECT{sideSplitter.right, splitter.top, client.right, bottom}
-                                         : RECT{0, splitter.top, splitter.left, bottom};
-    };
-    working_.Move(area(Page::WorkingFiles));
-    explorer_.Move(area(Page::Filesystem));
-    searches_.Move(area(Page::Searches));
-    properties_.Move(area(Page::Properties));
-    designer_.MovePanel(area(Page::Properties));
+    ShowWindow(title_.Handle(), maximized_ ? SW_SHOWNA : SW_HIDE);
+
+    // The pages lie on each other, with the tabs below.
+    const RECT sideSplitter = RightSplitterRect();
+    const LONG side   = view_.pages.RightVisible() ? sideSplitter.left : client.right; // where the pages on the right begin
+    const LONG bottom = std::max<LONG>(splitter.top, splitter.bottom - tabs_.Height());
+    for (const bool right : {false, true}) {
+        RECT area = right ? RECT{sideSplitter.right + shift, splitter.top, client.right + shift, bottom}
+                          : RECT{shift, splitter.top, splitter.left + shift, bottom};
+        if (maximized_ == (right ? Zone::Right : Zone::Left)) {
+            area = {0, std::min(bottom, splitter.top + title_.Height()), client.right, bottom};
+        }
+        if (view_.pages.SideVisible(right)) {
+            place((right ? rightTabs_ : tabs_).Handle(), {area.left, bottom, area.right, splitter.bottom});
+        }
+        for (const Page page : view_.pages.On(right)) {
+            MovePanel(PanelOf(page), area);
+        }
+    }
     RECT middle{splitter.right, splitter.top, side, splitter.bottom};
     if (BottomVisible()) {
-        const RECT output = OutputSplitterRect();
-        RECT below{output.left, output.bottom, output.right, splitter.bottom};
-        if (view_.output && references_) {
-            const LONG top = std::max<LONG>(below.top, below.bottom - bottomTabs_.Height());
-            MoveWindow(bottomTabs_.Handle(), below.left, top, std::max(0L, below.right - below.left), below.bottom - top, TRUE);
-            below.bottom = top;
+        const RECT area = BottomArea();
+        place(bottomTabs_.Handle(), {area.left, area.bottom, area.right, splitter.bottom});
+        for (const Panel panel : BottomPanels()) {
+            MovePanel(panel, area);
         }
-        referencesView_.Move(below);
-        if (OutputOnTop() && view_.monitor) {
-            const RECT monitor = MonitorSplitterRect();
-            monitor_.Move({below.left, below.top, monitor.left, below.bottom});
-            below.left = monitor.right;
-        }
-        output_.Move(below);
-        middle.bottom = output.top;
+        middle.bottom = OutputSplitterRect().top;
     }
+    OffsetRect(&middle, shift, 0);
     if (!documents_.Empty()) {
         const int below = std::min<int>(middle.bottom, middle.top + documentTabs_.Height());
         MoveWindow(documentTabs_.Handle(), middle.left, middle.top, std::max(0L, middle.right - middle.left),
@@ -1394,7 +1494,15 @@ void MainWindow::Layout()
     file_.Move(middle);
     designer_.MoveView(middle);
     // These have moved over each other, which leaves remains of one on the other.
-    if (side != edge_) {
+    if (maximized_ != covering_ || view_.pages.LeftVisible() != leftShown_) {
+        if (maximized_ || covering_) {
+            EnableCovered();
+        }
+        RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        covering_  = maximized_;
+        leftShown_ = view_.pages.LeftVisible();
+        edge_      = side;
+    } else if (side != edge_) {
         const RECT moved{std::min(side, edge_), splitter.top, client.right, splitter.bottom};
         RedrawWindow(hwnd_, &moved, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
         edge_ = side;
@@ -1524,15 +1632,15 @@ void MainWindow::OnCommand(int id)
         StopBuild();
         break;
     case IDM_VIEW_OUTPUT:
-        ShowOutput(!OutputOnTop());
+        ShowOutput(!OutputVisible());
         SaveView();
         break;
     case IDM_VIEW_MONITOR: // it cannot be there without the output
-        ShowMonitor(!(OutputOnTop() && view_.monitor));
+        ShowMonitor(!MonitorVisible());
         SaveView();
         break;
     case IDM_VIEW_REFERENCES:
-        ShowReferences(!(references_ && !OutputOnTop()));
+        ShowReferences(!ReferencesVisible());
         break;
     case IDM_OUTPUT_COLORS:
         ConfigureOutputColors();
@@ -1733,7 +1841,7 @@ void MainWindow::OnCommand(int id)
         } else if (IsChild(file_.Handle(), GetFocus())) {
             file_.HideFind();
         } else if (IsChild(designer_.PanelHandle(), GetFocus())) {
-            SetFocus(designer_.ViewHandle());
+            FocusFile();
         } else if (IsChild(working_.Handle(), GetFocus())) {
             working_.OnEscape();
         } else if (!SourceVisible() || IsChild(searches_.Handle(), GetFocus())) { // the fields are not to be seen
@@ -1756,7 +1864,7 @@ void MainWindow::OnCommand(int id)
                              IsChild(file_.Handle(), GetFocus());
         SwitchDesigner(!view_.designer);
         if (focused && FormShown()) {
-            SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
+            FocusFile();
         }
         SaveView();
         break;
@@ -1765,6 +1873,7 @@ void MainWindow::OnCommand(int id)
         if (Designing()) { // what is to be found is in the text
             SwitchDesigner(false);
         }
+        RestorePanels();
         file_.ShowFind();
         UpdateFindCommands(); // a click on the button has changed it
         break;
@@ -1781,8 +1890,13 @@ void MainWindow::OnCommand(int id)
         FocusPage(Page::Searches);
         break;
     case IDM_VIEW_RIGHT:
-        ShowRight(!view_.pages.RightVisible());
-        SaveView();
+        ToggleZone(Zone::Right);
+        break;
+    case IDM_VIEW_LEFT:
+        ToggleZone(Zone::Left);
+        break;
+    case IDM_VIEW_BOTTOM:
+        ToggleZone(Zone::Bottom);
         break;
     case IDM_RIGHT_WORKING_FILES:
         MovePage(Page::WorkingFiles, !view_.pages.OnRight(Page::WorkingFiles));
@@ -1815,7 +1929,10 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_PANE_NEXT:
     case IDM_PANE_PREVIOUS:
-        if (const HWND next = GetNextDlgTabItem(hwnd_, GetFocus(), id == IDM_PANE_PREVIOUS)) {
+        if (!IsChild(hwnd_, GetFocus())) { // from the window of a panel back to this one
+            SetFocus(hwnd_);
+            FocusFile();
+        } else if (const HWND next = GetNextDlgTabItem(hwnd_, GetFocus(), id == IDM_PANE_PREVIOUS)) {
             SetFocus(next);
         }
         break;
@@ -1844,6 +1961,7 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_LIST_SYMBOLS:
         if (!Designing()) {
+            RestorePanels();
             file_.ShowSymbols();
         }
         break;
@@ -2182,7 +2300,7 @@ void MainWindow::OnLoaded(WPARAM run)
     const bool reload  = request.reload;
     const bool focus   = place.has_value(); // it was asked for
     if (!request.reload && result->error.empty()) {
-        ShowPage(Page::Projects); // what was opened is there
+        ShowPage(Page::Projects, false); // what was opened is there
     }
     if (!result->error.empty()) {
         const std::wstring what = request.files.size() == 1 ? request.files.front().wstring() : L"the files";
@@ -2807,6 +2925,7 @@ void MainWindow::ActivateDocument(size_t index, bool focus, bool use)
 void MainWindow::FocusFile()
 {
     if (Designing() || file_.HasText()) {
+        RestorePanels();
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
     }
 }
@@ -3067,6 +3186,7 @@ void MainWindow::OnShowFormText()
 {
     SwitchDesigner(false);
     SaveView();
+    RestorePanels();
     SetFocus(file_.Handle());
 }
 
@@ -3253,7 +3373,7 @@ bool MainWindow::GoTo(const Place& place, bool focus, bool keep)
         return false;
     }
     FinishEditing();
-    ShowPage(place.filesystem ? Page::Filesystem : Page::Projects);
+    ShowPage(place.filesystem ? Page::Filesystem : Page::Projects, false);
     loose_.clear();
     if (place.file.empty()) {
         return place.filesystem ? explorer_.Select(place.file) : tree_.Select(place.project, place.file);
@@ -3279,6 +3399,7 @@ bool MainWindow::GoTo(const Place& place, bool focus, bool keep)
     }
     ShowFileStatus();
     if (focus) {
+        RestorePanels();
         SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
     }
     return true;
@@ -3394,13 +3515,20 @@ bool MainWindow::PageFocused(Page page) const
 }
 
 /// Puts a page on top on its side. The project tree and the explorer are also what the commands are for then.
-void MainWindow::ShowPage(Page page)
+///
+/// @param reveal  Whether its side or its window is shown if the user has hidden that.
+void MainWindow::ShowPage(Page page, bool reveal)
 {
     // In one that may be hidden now
     const bool focused = std::ranges::any_of(view_.pages.On(view_.pages.OnRight(page)),
                                              [this](Page other) { return PageFocused(other); });
     const bool shown = view_.pages.Visible(page);
-    view_.pages.Show(page);
+    if (reveal) {
+        view_.pages.Show(page);
+        Uncover(PanelOf(page));
+    } else {
+        view_.pages.SetActive(page);
+    }
     if (page == Page::Searches) {
         searches_.SetCurrent(CurrentSearch());
     }
@@ -3437,7 +3565,7 @@ void MainWindow::FocusPage(Page page)
 /// To the other side, where it is on top then.
 void MainWindow::MovePage(Page page, bool right)
 {
-    if (view_.pages.OnRight(page) == right || page == Page::Projects) {
+    if ((view_.pages.OnRight(page) == right && !view_.pages.Floating(page)) || page == Page::Projects) {
         return;
     }
     const bool focused = PageFocused(page);
@@ -3449,34 +3577,19 @@ void MainWindow::MovePage(Page page, bool right)
     SaveView();
 }
 
-void MainWindow::ShowRight(bool show)
-{
-    if (show && view_.pages.On(true).empty()) { // otherwise there would be nothing to see
-        view_.pages.Move(Page::WorkingFiles, true);
-    }
-    const Page page = view_.pages.Active(true);
-    const bool focused = PageFocused(page);
-    view_.pages.ShowRight(show);
-    UpdatePages();
-    if (focused && !show) {
-        SetFocus(hwnd_);
-    }
-}
-
 /// Shows and hides the pages and their tabs, and says so in the menu.
 void MainWindow::UpdatePages()
 {
-    constexpr const wchar_t* kNames[kPages]{L"Projects", L"Working Files", L"Filesystem", L"Saved Searches",
-                                              L"Properties"};
+    UpdateFloats();
     for (const bool right : {false, true}) {
         const std::vector<Page> pages = view_.pages.On(right);
         std::vector<std::wstring> captions;
-        std::ranges::transform(pages, std::back_inserter(captions), [&](Page page) { return kNames[static_cast<size_t>(page)]; });
+        std::ranges::transform(pages, std::back_inserter(captions), [&](Page page) { return PanelCaption(PanelOf(page)); });
         TabStrip& tabs = right ? rightTabs_ : tabs_;
         tabs.SetCaptions(std::move(captions));
         tabs.SetActive(static_cast<int>(std::ranges::find(pages, view_.pages.Active(right)) - pages.begin()));
+        ShowWindow(tabs.Handle(), view_.pages.SideVisible(right) ? SW_SHOWNA : SW_HIDE);
     }
-    ShowWindow(rightTabs_.Handle(), view_.pages.RightVisible() ? SW_SHOWNA : SW_HIDE);
 
     for (size_t i = 0; i < kPages; ++i) {
         const Page page    = static_cast<Page>(i);
@@ -3502,6 +3615,7 @@ void MainWindow::UpdatePages()
                                  {IDM_VIEW_WORKING_FILES, view_.pages.Visible(Page::WorkingFiles)},
                                  {IDM_VIEW_FILESYSTEM, view_.pages.Visible(Page::Filesystem)},
                                  {IDM_VIEW_SEARCHES, view_.pages.Visible(Page::Searches)},
+                                 {IDM_VIEW_LEFT, view_.pages.LeftVisible()},
                                  {IDM_VIEW_RIGHT, view_.pages.RightVisible()},
                                  {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
                                  {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
@@ -3510,8 +3624,13 @@ void MainWindow::UpdatePages()
                                  {IDM_RIGHT_PROPERTIES, view_.pages.OnRight(Page::Properties)}}) {
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
     }
-    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_PROPERTIES, MAKELPARAM(view_.pages.Visible(Page::Properties), 0));
+    for (const auto& [id, on] : {std::pair{IDM_VIEW_PROPERTIES, view_.pages.Visible(Page::Properties)},
+                                 {IDM_VIEW_LEFT, view_.pages.LeftVisible()},
+                                 {IDM_VIEW_RIGHT, view_.pages.RightVisible()}}) {
+        SendMessageW(toolbar_, TB_CHECKBUTTON, static_cast<WPARAM>(id), MAKELPARAM(on, 0));
+    }
     Layout();
+    ShowFloats();
     // The commands are for what can be seen, if possible.
     if (!SourceVisible() && view_.pages.Visible(view_.filesystem ? Page::Projects : Page::Filesystem)) {
         FollowPage(!view_.filesystem, true);
@@ -3579,28 +3698,56 @@ void MainWindow::OnPageTabs(bool right, int code)
         RECT client{};
         GetClientRect(hwnd_, &client);
         ScreenToClient(hwnd_, &point);
-        if (PtInRect(&client, point)) {
+        if (!maximized_ && PtInRect(&client, point)) {
             MovePage(page, point.x > client.right / 2);
         }
+    } else if (code == TabStrip::kMaximize) {
+        ToggleMaximized(right ? Zone::Right : Zone::Left);
+    } else if (code == TabStrip::kFloat) {
+        FloatPanel(PanelOf(page));
     } else if (code == TabStrip::kMenu) {
-        enum : UINT { kMove = 1, kHide };
-        HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING | (page == Page::Projects ? MF_GRAYED : MF_ENABLED), kMove,
-                    right ? L"Move to the &Left" : L"Move to the &Right");
-        if (right) {
-            AppendMenuW(menu, MF_STRING, kHide, L"&Hide the Right Side");
-        }
-        const auto command = static_cast<UINT>(
-            TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
-        DestroyMenu(menu);
-        if (command == kMove) {
-            MovePage(page, !right);
-        } else if (command == kHide) {
-            ShowRight(false);
-            SaveView();
-        }
+        ShowTabMenu(PanelOf(page), point);
     }
     settingsPage_.Refresh();
+}
+
+/// The context menu of a tab, also of those below the file.
+void MainWindow::ShowTabMenu(Panel panel, POINT point)
+{
+    enum : UINT { kMaximize = 1, kFloat, kMove, kHide };
+    const Zone zone = ZoneOf(panel);
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, kMaximize, maximized_ ? L"&Dock\tDouble-click" : L"Ma&ximize\tDouble-click");
+    AppendMenuW(menu, MF_STRING, kFloat, L"&Own Window\tCtrl+Double-click");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (zone != Zone::Bottom) {
+        AppendMenuW(menu, MF_STRING | (panel == Panel::Projects ? MF_GRAYED : MF_ENABLED), kMove,
+                    zone == Zone::Right ? L"Move to the &Left" : L"Move to the &Right");
+    }
+    AppendMenuW(menu, MF_STRING, kHide,
+                zone == Zone::Left     ? L"&Hide the Left Side\tCtrl+B"
+                : zone == Zone::Bottom ? L"&Hide the Bottom\tCtrl+J"
+                                       : L"&Hide the Right Side\tCtrl+Alt+B");
+    const auto command = static_cast<UINT>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    if (command == kMaximize || command == kFloat) { // for the tab that was clicked, which may be behind
+        if (IsPage(panel)) {
+            ShowPage(static_cast<Page>(panel));
+        } else {
+            referencesOnTop_ = panel == Panel::References;
+            ShowBottom();
+        }
+    }
+    if (command == kMaximize) {
+        ToggleMaximized(zone);
+    } else if (command == kFloat) {
+        FloatPanel(panel);
+    } else if (command == kMove) {
+        MovePage(static_cast<Page>(panel), zone != Zone::Right);
+    } else if (command == kHide) {
+        ToggleZone(zone);
+    }
 }
 
 /// Their fields and trees tell when they get the focus, in the middle of that change.
@@ -3769,7 +3916,7 @@ void MainWindow::UpdateFindCommands()
 {
     const bool text = file_.HasText();
     for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
-        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || OutputOnTop() ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || OutputVisible() ? MF_ENABLED : MF_GRAYED));
     }
     SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && file_.FindVisible(), 0));
@@ -3790,7 +3937,7 @@ void MainWindow::ShowProperties()
     designer_.SetVisible(Designing(), visible && Designing());
 }
 
-/// Hides them with their side, or on the left behind the projects. The focus stays in the file.
+/// Hides them with their side or their window, or on the left behind the projects. The focus stays in the file.
 void MainWindow::ToggleProperties()
 {
     FinishEditing();
@@ -3799,8 +3946,13 @@ void MainWindow::ToggleProperties()
         if (RECT area{}; GetClientRect(PageHandle(Page::Properties), &area) && IsRectEmpty(&area)) {
             SetStatus(L"The window is too narrow for the right side");
         }
+    } else if (view_.pages.Floating(Page::Properties)) {
+        view_.pages.CloseFloat(Page::Properties);
+        UpdatePages();
     } else if (view_.pages.OnRight(Page::Properties)) {
-        ShowRight(false);
+        ShowSide(true, false);
+    } else if (view_.pages.Floating(Page::Projects)) {
+        ShowSide(false, false);
     } else {
         ShowPage(Page::Projects);
     }
@@ -4765,6 +4917,7 @@ void MainWindow::ShowOutput(bool show)
     view_.output = show;
     if (show) {
         referencesOnTop_ = false;
+        Uncover(Panel::Output);
     } else if (output_.HasFocus() || GetFocus() == monitor_.Handle()) {
         LeaveBottom();
     }
@@ -4774,7 +4927,7 @@ void MainWindow::ShowOutput(bool show)
 /// With the output if that is hidden; to hide the monitor leaves the output.
 void MainWindow::ShowMonitor(bool show)
 {
-    if (show && !OutputOnTop()) {
+    if (show && !OutputVisible()) {
         view_.monitor = true;
         ShowOutput(true);
         return;
@@ -4792,6 +4945,9 @@ void MainWindow::ShowReferences(bool show)
 {
     references_ = show;
     referencesOnTop_ = show;
+    if (show) {
+        Uncover(Panel::References);
+    }
     if (!show && referencesView_.HasFocus()) {
         LeaveBottom();
     }
@@ -4801,29 +4957,40 @@ void MainWindow::ShowReferences(bool show)
 /// The focus goes back to the file.
 void MainWindow::LeaveBottom()
 {
+    RestorePanels();
     SetFocus(Designing() ? designer_.ViewHandle() : file_.Handle());
 }
 
 /// What is to be seen below the file.
 void MainWindow::ShowBottom()
 {
-    const bool output  = OutputOnTop();
-    const bool monitor = output && view_.monitor;
-    const bool references = references_ && !output;
+    UpdateFloats();
+    const bool output  = OutputVisible();
+    const bool monitor = MonitorVisible();
+    const bool references = ReferencesVisible();
     ShowWindow(output_.Handle(), output ? SW_SHOWNA : SW_HIDE);
     ShowWindow(monitor_.Handle(), monitor ? SW_SHOWNA : SW_HIDE);
     ShowWindow(referencesView_.Handle(), references ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(bottomTabs_.Handle(), view_.output && references_ ? SW_SHOWNA : SW_HIDE);
-    bottomTabs_.SetActive(references ? 1 : 0);
-    for (const auto& [id, shown] :
-         {std::pair{IDM_VIEW_OUTPUT, output}, {IDM_VIEW_MONITOR, monitor}, {IDM_VIEW_REFERENCES, references}}) {
+    const std::vector<Panel> panels = BottomPanels();
+    std::vector<std::wstring> captions;
+    std::ranges::transform(panels, std::back_inserter(captions), PanelCaption);
+    bottomTabs_.SetCaptions(std::move(captions));
+    bottomTabs_.SetActive(panels.size() > 1 && referencesOnTop_ ? 1 : 0);
+    ShowWindow(bottomTabs_.Handle(), panels.empty() ? SW_HIDE : SW_SHOWNA);
+    for (const auto& [id, shown] : {std::pair{IDM_VIEW_OUTPUT, output},
+                                    {IDM_VIEW_MONITOR, monitor},
+                                    {IDM_VIEW_REFERENCES, references},
+                                    {IDM_VIEW_BOTTOM, !panels.empty()}}) {
         CheckMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
     }
+    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_BOTTOM, MAKELPARAM(!panels.empty(), 0));
     for (const int id : {IDM_REFERENCE_NEXT, IDM_REFERENCE_PREVIOUS}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (references_ ? MF_ENABLED : MF_GRAYED));
     }
     UpdateFindCommands();
     Layout();
+    OnFloatLayout(Panel::Output); // the monitor may have come or gone
+    ShowFloats();
 }
 
 /// To the place that the line with the caret in the output names.

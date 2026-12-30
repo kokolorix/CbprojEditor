@@ -212,7 +212,7 @@ void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved uns
     referencesView_.ShowSearching(job.subject, again);
     if (!again) {
         ShowReferences(true);
-        SetFocus(referencesView_.Handle());
+        FocusPanel(Panel::References);
     }
     referenceSearch_.Start(std::move(job), hwnd_, kReferencesMessage);
 }
