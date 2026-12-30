@@ -92,6 +92,7 @@ constexpr UINT kGeneratedMessage = WM_APP + 6;
 constexpr UINT kBuildMessage   = WM_APP + 7; // see OnBuildNews()
 constexpr UINT kVariablesMessage = WM_APP + 8; // see ReloadVariables()
 constexpr UINT kFocusMessage   = WM_APP + 9; // the project tree or the explorer has got the focus
+constexpr UINT kToFileMessage  = WM_APP + 10; // after a double click, as the tree takes the focus once more
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -481,6 +482,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         CommitText();
         UpdateTree();
         return 0;
+    case kToFileMessage:
+        FocusFile();
+        return 0;
     case kFocusMessage: {
         const HWND focus = GetFocus();
         if (IsChild(explorer_.Handle(), focus)) {
@@ -690,6 +694,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             if (onNode && tree_.SelectedSource() && documents_.Active() &&
                 SamePath(documents_.Active()->path, tree_.SelectedFile())) {
                 OnTabKept(documents_.ActiveIndex());
+                PostMessageW(hwnd_, kToFileMessage, 0, 0);
                 break;
             }
             if (!onNode || (!tree_.SelectedConfiguration() && !tree_.SelectedPlatform())) {
@@ -2830,6 +2835,9 @@ void MainWindow::OnTabMenu(size_t index, POINT point)
 
 void MainWindow::OnWorkingFile(const std::filesystem::path& path, bool focus)
 {
+    if (focus) {
+        PostMessageW(hwnd_, kToFileMessage, 0, 0);
+    }
     if (const size_t index = documents_.Find(path); index != Documents::kNone) {
         ActivateDocument(index, focus);
         return;
@@ -3330,6 +3338,10 @@ void MainWindow::FocusPage(Page page)
 {
     ShowPage(page);
     SaveView();
+    if (RECT area{}; GetClientRect(PageHandle(page), &area) && IsRectEmpty(&area)) { // see RightSplitterRect()
+        SetStatus(L"The window is too narrow for the right side");
+        return;
+    }
     if (page == Page::Filesystem) {
         explorer_.FocusFilter();
     } else if (page == Page::Projects) {
@@ -3523,6 +3535,7 @@ void MainWindow::OnExplorerSelection(bool focus)
             OnTabKept(documents_.ActiveIndex());
         }
         FocusFile();
+        PostMessageW(hwnd_, kToFileMessage, 0, 0);
     }
 }
 
