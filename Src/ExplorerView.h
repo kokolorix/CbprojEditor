@@ -220,6 +220,7 @@ private:
     std::deque<ExplorerScan::Hit> hits_; ///< Taken from it, but not shown yet.
     HTREEITEM hitItem_ = nullptr;        ///< Of the first of these, once it is in the tree.
     size_t hitMatches_ = 0;              ///< The matches of that one that are in the tree.
+    bool measured_ = false;              ///< The tree has measured its items since they need a scroll bar.
     std::map<std::wstring, HTREEITEM> scanItems_; ///< Those made for the hits so far, by root and path.
     ExplorerScan::Summary summary_;
     size_t shownFiles_ = 0;
