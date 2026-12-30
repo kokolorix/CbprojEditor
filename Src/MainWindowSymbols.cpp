@@ -1,0 +1,221 @@
+// From name to name in the C++ files: to the definition, to the declaration and between header and source.
+
+#include "MainWindow.h"
+
+#include <algorithm>
+#include <format>
+#include <iterator>
+#include <memory>
+#include <utility>
+
+#include "BdsLib.h"
+#include "NamePattern.h"
+#include "TextFile.h"
+
+namespace {
+
+constexpr size_t kMenuLength = 120; ///< Characters of an entry; the rest is cut off.
+
+bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
+{
+    return EqualNoCase(a.native(), b.native());
+}
+
+/// The headers that the compiler finds without being told, for all platforms.
+std::vector<std::filesystem::path> SystemFolders()
+{
+    if (BdsLibFolder().empty()) {
+        return {};
+    }
+    const std::filesystem::path include = BdsLibFolder().parent_path() / L"include";
+    std::vector<std::filesystem::path> folders{include};
+    for (const wchar_t* name :
+         {L"windows\\rtl", L"windows\\vcl", L"windows\\fmx", L"windows\\crtl", L"windows\\sdk", L"dinkumware64"}) {
+        folders.push_back(include / name);
+    }
+    return folders;
+}
+
+} // namespace
+
+/// After the projects have changed. Their files are read in the background.
+void MainWindow::UpdateSymbolProjects()
+{
+    symbols::Sources sources;
+    sources.systemFolders = SystemFolders();
+    symbolFiles_.clear();
+    for (const Project& project : tree_.Content().projects) {
+        symbols::Sources::Project& source = sources.projects.emplace_back();
+        source.includeFolders.assign(project.includeFolders.begin(), project.includeFolders.end());
+        const auto add = [&](const SourceFile& file) {
+            if (std::filesystem::path path(file.path); symbols::IsCppFile(path)) {
+                symbolFiles_.insert(symbols::KeyOf(path));
+                source.files.push_back(std::move(path));
+            }
+        };
+        for (const SourceFile& file : project.files) {
+            add(file);
+            std::ranges::for_each(file.members, add);
+        }
+    }
+    symbolSources_ = std::move(sources);
+    UpdateSymbolSources();
+}
+
+/// The projects, and the open files that belong to none of them.
+void MainWindow::UpdateSymbolSources()
+{
+    symbols::Sources sources = symbolSources_;
+    symbols::Sources::Project loose;
+    const std::shared_ptr<const symbols::Snapshot> snapshot = symbols_.Get();
+    for (const Document& document : documents_.All()) {
+        const symbols::Snapshot::File* known = snapshot->FindFile(document.path); // such as a header of C++Builder
+        if (document.problem.empty() && symbols::IsCppFile(document.path) &&
+            !symbolFiles_.contains(symbols::KeyOf(document.path)) && (!known || !known->projects.empty())) {
+            loose.files.push_back(document.path);
+        }
+    }
+    if (!loose.files.empty()) {
+        std::ranges::sort(loose.files);
+        for (const symbols::Sources::Project& project : sources.projects) { // it may still use their headers
+            for (const std::filesystem::path& folder : project.includeFolders) {
+                if (std::ranges::find(loose.includeFolders, folder) == loose.includeFolders.end()) {
+                    loose.includeFolders.push_back(folder);
+                }
+            }
+        }
+        sources.projects.push_back(std::move(loose));
+    }
+    symbols_.Update(std::move(sources));
+}
+
+/// From the name at the caret to its definition, or from there to the declaration and back.
+void MainWindow::GoToSymbol()
+{
+    if (Designing() || !file_.HasText() || !symbols::IsCppFile(file_.Path())) {
+        return;
+    }
+    ShowUsualStatus(); // not what was said about another name
+    CommitText();
+    symbols::Unsaved unsaved;
+    for (const std::filesystem::path& path : edited_.Modified()) {
+        if (const std::string* bytes = edited_.Text(path);
+            bytes && symbols::IsCppFile(path) && !SamePath(path, file_.Path())) {
+            unsaved.push_back(symbols::Parse(path, DecodeTextFile(*bytes).text));
+        }
+    }
+    const symbols::Found found =
+        symbols::Find(*symbols_.Get(), unsaved, file_.Path(), file_.Text(), file_.CaretPosition());
+    if (!found.targets.empty()) {
+        if (const std::optional<symbols::Target> target = ChooseTarget(found.targets)) {
+            GoToTarget(*target);
+        }
+        return;
+    }
+    if (!found.include.empty()) { // the index may not be there yet, or the file is not in it
+        if (const auto path = OnFindHeader(file_.Path(), FromUtf8(found.include))) {
+            GoFrom(*path, std::nullopt, false);
+            return;
+        }
+    }
+    SetStatus(NoTargetText(found));
+}
+
+std::wstring MainWindow::NoTargetText(const symbols::Found& found) const
+{
+    if (found.word.empty() && found.include.empty()) {
+        return L"There is no name at the caret";
+    }
+    const std::wstring name = FromUtf8(found.include.empty() ? found.word : found.include);
+    if (symbols_.Busy()) {
+        return L"Cannot find " + name + L" yet, as the files are still being read";
+    }
+    if (found.here) {
+        return name + (found.definition ? L" is defined here and has no other declaration"
+                                        : L" is only declared here, and there is no definition in the open projects");
+    }
+    return L"Cannot find " + name + (found.include.empty() ? L" in the open projects and their headers" : L"");
+}
+
+/// Asks if there are several.
+std::optional<symbols::Target> MainWindow::ChooseTarget(const std::vector<symbols::Target>& targets)
+{
+    if (targets.size() == 1) {
+        return targets.front();
+    }
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < targets.size(); ++i) {
+        const symbols::Target& target = targets[i];
+        std::wstring label = FromUtf8(target.label);
+        if (label.size() > kMenuLength) {
+            label = label.substr(0, kMenuLength) + L"...";
+        }
+        std::wstring place = std::format(L"{}:{}", target.path.filename().wstring(), target.position.line + 1);
+        if (std::ranges::count_if(targets, [&target](const symbols::Target& other) {
+                return EqualNoCase(other.path.filename().native(), target.path.filename().native()) &&
+                       !SamePath(other.path, target.path);
+            }) > 0) {
+            place += L" (" + target.path.parent_path().filename().wstring() + L")";
+        }
+        std::wstring text;
+        for (const wchar_t c : label + L"\t" + place) {
+            text += c == L'&' ? L"&&" : std::wstring(1, c);
+        }
+        if (i < 9) {
+            text = std::format(L"&{}  ", i + 1) + text;
+        }
+        AppendMenuW(menu, MF_STRING, i + 1, text.c_str());
+    }
+    const POINT point = file_.MenuPoint();
+    const auto chosen = static_cast<size_t>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    return chosen == 0 ? std::nullopt : std::optional(targets[chosen - 1]);
+}
+
+void MainWindow::GoToTarget(const symbols::Target& target)
+{
+    // The file may have changed since it was read for the index.
+    TextPosition position = target.position;
+    std::string bytes;
+    if (SamePath(target.path, file_.Path())) {
+        position = symbols::PlaceIn(*symbols::Parse(target.path, file_.Text()), target);
+    } else if (OnReadForm(target.path, bytes)) {
+        position = symbols::PlaceIn(*symbols::Parse(target.path, DecodeTextFile(bytes).text), target);
+    }
+    GoFrom(target.path, position, false);
+}
+
+/// To the source of a header or of a form, and from a source to its header.
+void MainWindow::GoToOtherFile()
+{
+    const std::filesystem::path file = file_.Path();
+    if (file.empty()) {
+        return;
+    }
+    ShowUsualStatus();
+    if (const std::optional<std::filesystem::path> other = symbols::OtherFile(*symbols_.Get(), file)) {
+        GoFrom(*other, std::nullopt, true);
+        return;
+    }
+    SetStatus(L"There is no header or source that belongs to " + file.filename().wstring() +
+              (symbols_.Busy() ? L", or it has not been read yet" : L""));
+}
+
+/// From the file that is shown to another one, on the same page.
+///
+/// @param position  Without it the file is where the user has left it.
+/// @param keep      Whether the file stays open when another one is selected.
+void MainWindow::GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep)
+{
+    FinishEditing();
+    RecordPlace(); // for the way back
+    Place place;
+    place.file = file;
+    if (const Document* document = documents_.Active()) {
+        place.project    = document->filesystem ? std::filesystem::path() : document->project;
+        place.filesystem = document->filesystem;
+    }
+    place.position = position;
+    GoTo(place, true, keep);
+}

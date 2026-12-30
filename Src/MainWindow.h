@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "BuildMonitor.h"
@@ -34,6 +35,8 @@
 #include "SettingsPage.h"
 #include "StartHistory.h"
 #include "StartedPrograms.h"
+#include "SymbolIndex.h"
+#include "SymbolSearch.h"
 #include "TabStrip.h"
 #include "ToolCommand.h"
 #include "Unit.h"
@@ -153,6 +156,7 @@ private:
     void ShowProgress();
     void HideProgress();
     void SetStatus(const std::wstring& text);
+    void ShowUsualStatus();
     void SetStatusPart(int part, const std::wstring& text);
     void LayoutStatus();
     void ShowFileStatus();
@@ -275,6 +279,16 @@ private:
     void LayoutToolbar();
     std::wstring ButtonTip(int id) const;
     void ShowButtonMenu();
+
+    // From name to name in the C++ files, see MainWindowSymbols.cpp
+    void UpdateSymbolProjects();
+    void UpdateSymbolSources();
+    void GoToSymbol();
+    void GoToOtherFile();
+    void GoToTarget(const symbols::Target& target);
+    std::optional<symbols::Target> ChooseTarget(const std::vector<symbols::Target>& targets);
+    std::wstring NoTargetText(const symbols::Found& found) const;
+    void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep);
 
     // The lists in the toolbar, see MainWindowStart.cpp
     const Project* ActiveProject() const;
@@ -423,6 +437,9 @@ private:
     OutputText buildText_;
     ScriptRun buildRun_;
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
+    symbols::Index symbols_;      ///< Of the C++ files, read in the background.
+    symbols::Sources symbolSources_; ///< Only the projects.
+    std::unordered_set<std::wstring> symbolFiles_; ///< Their files, see symbols::KeyOf().
     ContentSearch contentSearch_; ///< For the filter of the project tree.
     std::wstring synchronized_;   ///< The file that the explorer has selected last because it was shown.
     std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.

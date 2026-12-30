@@ -150,6 +150,18 @@
     <ClCompile Include="Src\MainWindowToolbar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowSymbols.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SymbolIndex.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SymbolSearch.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Symbols.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\MiniMap.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -692,6 +704,15 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\TabStrip.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SymbolIndex.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SymbolSearch.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Symbols.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Theme.h">

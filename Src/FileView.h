@@ -33,6 +33,8 @@ public:
     static constexpr int kReadOnly = 5;
     /// The text has lost the focus.
     static constexpr int kLeft = 6;
+    /// A click with Ctrl on the name or the #include at the caret, to go to what it stands for.
+    static constexpr int kFollow = 8;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -117,6 +119,8 @@ public:
     void SetZoom(int points) { sci_(SCI_SETZOOM, static_cast<uptr_t>(points)); }
     /// Relative to the size without zoom.
     int ZoomPercent() const;
+    /// Below the caret, in screen coordinates, for a menu.
+    POINT MenuPoint() const;
     /// Opens a menu above the point, in screen coordinates.
     void ShowZoomMenu(POINT point);
     void Move(const RECT& area);
@@ -154,6 +158,16 @@ private:
     void OnInsertCheck(const SCNotification& change);
     void OnNewLine();
     void ShowEditMenu(POINT point);
+    struct Range {
+        sptr_t start = 0;
+        sptr_t end = 0;
+        bool operator==(const Range&) const = default;
+    };
+    std::optional<Range> LinkAt(POINT point) const;
+    void SetLink(const std::optional<Range>& link);
+    void UpdateLink();
+    void FollowLink();
+    std::optional<LRESULT> OnLinkMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void Notify(int code) const;
     void UpdateMargins();
     sptr_t CharactersBefore(sptr_t position) const;
@@ -192,6 +206,14 @@ private:
     bool hidden_   = false;
     bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
+
+    std::optional<Range> link_;     ///< Under the mouse while Ctrl is held; Ctrl+click goes there.
+    struct Press {
+        WPARAM wParam = 0;
+        LPARAM lParam = 0;
+        Range link;
+    };
+    std::optional<Press> pressed_;  ///< The mouse button on a link, which can still become a selection.
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.

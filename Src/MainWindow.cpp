@@ -509,6 +509,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_ACTIVATEAPP: // C++Builder may have changed them
         if (wParam) {
             PostMessageW(hwnd_, kVariablesMessage, 0, 0);
+            symbols_.Refresh();
         }
         break;
     case WM_ENABLE:
@@ -886,6 +887,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         loader_.Cancel();
         generator_.Cancel();
         buildRun_.Stop();
+        symbols_.Stop();
         RemoveBuildSolution();
         Updater::Stop();
         PostQuitMessage(0);
@@ -1790,6 +1792,12 @@ void MainWindow::OnCommand(int id)
     case IDM_SEARCH_UNITS:
         SearchUnits();
         break;
+    case IDM_GO_TO_SYMBOL:
+        GoToSymbol();
+        break;
+    case IDM_GO_TO_OTHER_FILE:
+        GoToOtherFile();
+        break;
     case IDM_EDIT_FIND_NEXT:
     case IDM_EDIT_FIND_PREVIOUS:
         if (Designing()) {
@@ -2474,9 +2482,16 @@ void MainWindow::CloseFile()
     UpdateHistoryCommands();
 }
 
+/// In place of a message.
+void MainWindow::ShowUsualStatus()
+{
+    SetStatus(loose_.empty() ? summary_ : loose_.wstring() + L" (not in the tree)");
+}
+
 /// Title, enabled commands and properties after a file was opened or closed.
 void MainWindow::UpdateState()
 {
+    UpdateSymbolProjects();
     ShowSelection();
     UpdateTitle();
 }
@@ -2522,10 +2537,8 @@ void MainWindow::ShowSelection(bool open)
         ShowProjectSelection(open);
     }
     const bool another = ShowDocument();
-    if (!loose_.empty()) {
-        SetStatus(loose_.wstring() + L" (not in the tree)");
-    } else if (looseNamed_) {
-        SetStatus(summary_);
+    if (!loose_.empty() || looseNamed_) {
+        ShowUsualStatus();
     }
     looseNamed_ = !loose_.empty();
     ShowDesigner();
@@ -2576,7 +2589,11 @@ void MainWindow::OpenDocument(Document document)
     if (edited_.Modified(document.path) && !AffectsTree(document.path)) {
         document.preview = false;
     }
+    const std::filesystem::path path = document.path;
     documents_.Open(std::move(document));
+    if (symbols::IsCppFile(path) && !symbolFiles_.contains(symbols::KeyOf(path)) && !symbols_.Get()->FindFile(path)) {
+        UpdateSymbolSources();
+    }
 }
 
 /// Remembers where the user is in the file that is shown.
@@ -3897,6 +3914,9 @@ void MainWindow::OnFileCommand(int code)
     case FileView::kReadOnly:
         SetStatus(file_.ReadOnlyReason());
         break;
+    case FileView::kFollow:
+        GoToSymbol();
+        break;
     case FileView::kLeft:
         PostMessageW(hwnd_, kLeftMessage, 0, 0);
         break;
@@ -4163,6 +4183,7 @@ bool MainWindow::Save()
     if (tree_.Filtered()) {
         SearchContents(); // which reads the files
     }
+    symbols_.Refresh();
     UpdateState();
     std::wstring status = names.empty() ? summary_ : L"Saved " + names;
     constexpr size_t kMaxMethods = 4;
@@ -4270,6 +4291,8 @@ void MainWindow::UpdateEditCommands()
     for (const auto& [id, enabled] : {std::pair{IDM_EDIT_UNDO, typing || file_.Changed() || edited_.CanUndo(scope)},
                                       {IDM_EDIT_REDO, typing || edited_.CanRedo(scope)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
+                                      {IDM_GO_TO_SYMBOL, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
+                                      {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(file_.Path())},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
                                       {IDM_REFERENCE_ADD, CanAddReference()},
