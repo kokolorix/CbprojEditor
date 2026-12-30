@@ -12,6 +12,15 @@
 #include "Theme.h"
 #include "ToolCommand.h"
 
+/// What Find Symbol lists.
+struct SymbolOptions {
+    bool projects = true;  ///< Only from the files of the projects, not from other headers.
+    bool fuzzy    = false; ///< The letters of the name may have others between them.
+    bool classes  = false; ///< Only classes, enumerations and other types.
+
+    bool operator==(const SymbolOptions&) const = default;
+};
+
 /// What the application remembers, in %LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini:
 ///
 ///     [Window]
@@ -55,6 +64,9 @@
 ///     SearchContents=0
 ///     SearchRequires=1
 ///     UnitsOfGroup=0
+///     SymbolsOfProjects=1
+///     SymbolsFuzzy=0
+///     SymbolsClasses=0
 ///     CheckForUpdates=1
 ///     HistoryLength=200
 ///     HiddenButtons=Save,CleanAll
@@ -122,6 +134,7 @@ struct View {
     bool searchContents = false; ///< The filter of the project tree searches the files as well.
     bool searchRequires = true;  ///< It searches the nodes "Requires" as well.
     bool unitsOfGroup = false;   ///< Search for Units lists those of all projects.
+    SymbolOptions symbols;       ///< Of Find Symbol.
     bool checkForUpdates = true; ///< By itself, see Updater.
     int historyLength = NavigationHistory::kDefaultLength;
     std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.

@@ -117,6 +117,17 @@ nowhere to go. Dragging with Ctrl still adds a selection, and a click next to a 
 Alt+O switches between header and source, also from a form to its source. Back returns to
 where you were.
 
+A C++ file with symbols has a bar above the text, which names the function or the class at the caret. A click in it, or
+Edit → Symbols of This File (Alt+M), lists all classes, functions, variables, types and macros of the file in the order of
+the text, and typing filters them. A part of the name is enough, also with the class as in `TForm1.But`; `*` and `?` are
+wildcards, and `;` separates several patterns. The arrow keys move through the list, Enter or a click goes to the symbol, and
+Escape returns to the text. The values of enumerations are listed only if the text matches them.
+
+Edit → Find Symbol (Shift+Alt+S), or the cube with the magnifier in the toolbar, does the same for the files of all open
+projects. What is declared in one of them and defined in another one is listed once, with its definition. *Projects only*
+(Alt+P) leaves out the headers from elsewhere, *Fuzzy search* (Alt+F) also finds names with other letters in between, and
+*Classes and enums* (Alt+C) lists only types. A name that is selected in the text is what the dialog looks for at first.
+
 For that, the C++ files of all open projects and the headers they include, also those of C++Builder, are read in the
 background, and again when they have changed; what is not saved yet counts as well. It is not a compiler: macros
 are not expanded, and of `#if` both branches count.
@@ -132,7 +143,7 @@ buttons on the side of the mouse go through the places where you were in the ope
 project or group: the file with its line and column, and for a form whether the
 designer or the text was shown. A place counts after a short stay, and up to ten
 lines away it is still the same one; in the designer the whole form is one place.
-View → History (Ctrl+Shift+H) lists the places of all projects and groups, the
+View → History (Ctrl+Shift+H), or the clock in the toolbar, lists the places of all projects and groups, the
 latest first, also after a restart. The field above the list filters it, and Enter
 or a double click goes to the place; if it belongs to another project or group,
 that is opened. View → History Length sets how many places are kept.

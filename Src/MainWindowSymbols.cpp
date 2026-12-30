@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "BdsLib.h"
+#include "FindSymbolDialog.h"
 #include "NamePattern.h"
 #include "TextFile.h"
 
@@ -89,6 +90,41 @@ void MainWindow::UpdateSymbolSources()
     symbols_.Update(std::move(sources));
 }
 
+/// Of the changed files.
+///
+/// @param all  Otherwise without the one that is shown.
+symbols::Unsaved MainWindow::UnsavedSymbols(bool all) const
+{
+    symbols::Unsaved unsaved;
+    for (const std::filesystem::path& path : edited_.Modified()) {
+        if (const std::string* bytes = edited_.Text(path);
+            bytes && symbols::IsCppFile(path) && (all || !SamePath(path, file_.Path()))) {
+            unsaved.push_back(symbols::Parse(path, DecodeTextFile(*bytes).text));
+        }
+    }
+    return unsaved;
+}
+
+/// Asks for a symbol of the open projects and goes there.
+void MainWindow::FindSymbol()
+{
+    FinishEditing();
+    CommitText();
+    // A selected name is what to look for.
+    std::wstring text = !Designing() && file_.HasText() ? file_.SelectedText() : std::wstring();
+    if (text.size() > 200 || text.find_first_of(L" \t\r\n") != std::wstring::npos) {
+        text.clear();
+    }
+    const SymbolOptions before = view_.symbols;
+    const std::optional<symbols::Target> target = ShowFindSymbol(hwnd_, symbols_, UnsavedSymbols(true), text, view_.symbols);
+    if (view_.symbols != before) {
+        SaveView();
+    }
+    if (target) {
+        GoToTarget(*target);
+    }
+}
+
 /// From the name at the caret to its definition, or from there to the declaration and back.
 void MainWindow::GoToSymbol()
 {
@@ -97,15 +133,8 @@ void MainWindow::GoToSymbol()
     }
     ShowUsualStatus(); // not what was said about another name
     CommitText();
-    symbols::Unsaved unsaved;
-    for (const std::filesystem::path& path : edited_.Modified()) {
-        if (const std::string* bytes = edited_.Text(path);
-            bytes && symbols::IsCppFile(path) && !SamePath(path, file_.Path())) {
-            unsaved.push_back(symbols::Parse(path, DecodeTextFile(*bytes).text));
-        }
-    }
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), unsaved, file_.Path(), file_.Text(), file_.CaretPosition());
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), file_.Path(), file_.Text(), file_.CaretPosition());
     if (!found.targets.empty()) {
         if (const std::optional<symbols::Target> target = ChooseTarget(found.targets)) {
             GoToTarget(*target);

@@ -1091,6 +1091,17 @@ std::string Symbol::Full() const
     return scope.empty() ? std::string(name) : std::string(scope) + "::" + std::string(name);
 }
 
+std::string Symbol::Label() const
+{
+    std::string label = Full();
+    if (kind == Kind::Function) {
+        const bool constant = parameters.ends_with(" const");
+        label += "(" + std::string(parameters.substr(0, parameters.size() - (constant ? 6 : 0))) + ")" +
+                 (constant ? " const" : "");
+    }
+    return label;
+}
+
 std::shared_ptr<FileSymbols> Parse(const std::filesystem::path& path, std::string_view text)
 {
     auto file = std::make_shared<FileSymbols>();

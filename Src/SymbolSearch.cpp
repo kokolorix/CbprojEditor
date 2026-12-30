@@ -116,18 +116,6 @@ bool SameUnit(const fs::path& a, const fs::path& b)
     return KeyOf(a.parent_path() / a.stem()) == KeyOf(b.parent_path() / b.stem());
 }
 
-/// Such as "TForm1::Button1Click(TObject*)".
-std::string LabelOf(const Symbol& symbol)
-{
-    std::string label = symbol.Full();
-    if (symbol.kind == Symbol::Kind::Function) {
-        const bool constant = symbol.parameters.ends_with(" const");
-        label += "(" + std::string(symbol.parameters.substr(0, symbol.parameters.size() - (constant ? 6 : 0))) + ")" +
-                 (constant ? " const" : "");
-    }
-    return label;
-}
-
 class Finder {
 public:
     Finder(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text)
@@ -1010,7 +998,7 @@ private:
     void AddTarget(const Entry& entry, Found& found) const
     {
         const Symbol& symbol = *entry.symbol;
-        Target target{entry.file->path, symbol.position, LabelOf(symbol), symbol.definition};
+        Target target{entry.file->path, symbol.position, symbol.Label(), symbol.definition};
         const bool known = std::ranges::any_of(found.targets, [&target](const Target& other) {
             return other.position.line == target.position.line && other.position.column == target.position.column &&
                    KeyOf(other.path) == KeyOf(target.path);
@@ -1097,7 +1085,7 @@ TextPosition PlaceIn(const FileSymbols& present, const Target& target)
     };
     for (const Symbol& symbol : present.symbols) {
         if (symbol.definition == target.definition && (!nearest || distance(symbol) < distance(*nearest)) &&
-            LabelOf(symbol) == target.label) {
+            symbol.Label() == target.label) {
             nearest = &symbol;
         }
     }

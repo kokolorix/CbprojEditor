@@ -237,6 +237,9 @@ View LoadView()
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
     view.unitsOfGroup    = ReadInt(kView, L"UnitsOfGroup", view.unitsOfGroup, 0, 1) != 0;
+    view.symbols.projects = ReadInt(kView, L"SymbolsOfProjects", view.symbols.projects, 0, 1) != 0;
+    view.symbols.fuzzy    = ReadInt(kView, L"SymbolsFuzzy", view.symbols.fuzzy, 0, 1) != 0;
+    view.symbols.classes  = ReadInt(kView, L"SymbolsClasses", view.symbols.classes, 0, 1) != 0;
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
@@ -288,6 +291,9 @@ void SaveView(const View& view)
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
     WriteInt(kView, L"UnitsOfGroup", view.unitsOfGroup);
+    WriteInt(kView, L"SymbolsOfProjects", view.symbols.projects);
+    WriteInt(kView, L"SymbolsFuzzy", view.symbols.fuzzy);
+    WriteInt(kView, L"SymbolsClasses", view.symbols.classes);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
     WriteInt(kView, L"HistoryLength", view.historyLength);
     std::wstring buttons;

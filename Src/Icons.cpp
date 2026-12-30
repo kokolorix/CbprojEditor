@@ -149,6 +149,22 @@ void Broom(Graphics& g)
     g.Restore(state);
 }
 
+/// A cube seen from above.
+void Cube(Graphics& g, const Color& color, REAL x, REAL y, REAL size)
+{
+    const REAL half = size / 2;
+    const REAL rise = size / 4;
+    const PointF outline[]{{x + half, y},                {x + size, y + rise}, {x + size, y + size - rise},
+                           {x + half, y + size},         {x, y + size - rise}, {x, y + rise}};
+    SolidBrush fill(paper);
+    Pen pen(color, 1.2f);
+    g.FillPolygon(&fill, outline, ARRAYSIZE(outline));
+    g.DrawPolygon(&pen, outline, ARRAYSIZE(outline));
+    Line(g, color, 1.2f, x, y + rise, x + half, y + half);
+    Line(g, color, 1.2f, x + size, y + rise, x + half, y + half);
+    Line(g, color, 1.2f, x + half, y + half, x + half, y + size);
+}
+
 /// For all projects: the same smaller, above the windows of a group.
 void OfGroup(Graphics& g, void (*draw)(Graphics&))
 {
@@ -445,6 +461,68 @@ void Draw(Graphics& g, Icon icon)
         }
         break;
     }
+    case Icon::History: {
+        SolidBrush fill(paper);
+        Pen ring(kBlue, 1.6f);
+        g.FillEllipse(&fill, 2.0f, 2.0f, 12.0f, 12.0f);
+        g.DrawEllipse(&ring, 2.0f, 2.0f, 12.0f, 12.0f);
+        Line(g, ink, 1.6f, 8.0f, 4.5f, 8.0f, 8.4f);
+        Line(g, ink, 1.6f, 8.0f, 8.4f, 11.0f, 10.0f);
+        break;
+    }
+    case Icon::Symbols: {
+        Cube(g, kPurple, 1.0f, 1.0f, 10.0f);
+        Pen ring(ink, 1.4f);
+        SolidBrush fill(Color(255, 200, 225, 245));
+        Line(g, ink, 2.2f, 12.6f, 12.6f, 15.0f, 15.0f);
+        g.FillEllipse(&fill, 7.5f, 7.5f, 6.0f, 6.0f);
+        g.DrawEllipse(&ring, 7.5f, 7.5f, 6.0f, 6.0f);
+        break;
+    }
+    case Icon::SymbolClass:
+        Line(g, ink, 1.0f, 5.0f, 5.0f, 11.0f, 5.0f);
+        Line(g, ink, 1.0f, 8.0f, 5.0f, 8.0f, 12.0f);
+        Line(g, ink, 1.0f, 8.0f, 12.0f, 11.0f, 12.0f);
+        Box(g, kFolderEdge, kFolder, 1.5f, 2.5f, 5.0f, 5.0f);
+        Box(g, kFolderEdge, kFolder, 10.5f, 3.0f, 4.0f, 4.0f);
+        Box(g, kFolderEdge, kFolder, 10.5f, 10.0f, 4.0f, 4.0f);
+        break;
+    case Icon::SymbolEnum:
+        Box(g, kFolderEdge, paper, 2.5f, 1.5f, 11.0f, 13.0f);
+        for (const REAL y : {5.0f, 8.0f, 11.0f}) {
+            Line(g, kFolderEdge, 1.6f, 4.5f, y, 6.0f, y);
+            Line(g, ink, 1.0f, 7.5f, y, 11.5f, y);
+        }
+        break;
+    case Icon::SymbolEnumerator:
+        Box(g, kFolderEdge, paper, 1.5f, 4.5f, 13.0f, 7.0f);
+        Line(g, kFolderEdge, 1.8f, 3.5f, 8.0f, 5.5f, 8.0f);
+        Line(g, ink, 1.0f, 7.0f, 8.0f, 12.5f, 8.0f);
+        break;
+    case Icon::SymbolFunction:
+        Cube(g, kPurple, 2.0f, 2.0f, 12.0f);
+        break;
+    case Icon::SymbolVariable: {
+        const PointF outline[]{{1.5f, 7.0f}, {9.0f, 3.5f}, {14.5f, 6.0f}, {14.5f, 9.5f}, {7.0f, 13.0f}, {1.5f, 10.5f}};
+        SolidBrush fill(paper);
+        Pen pen(kBlue, 1.2f);
+        g.FillPolygon(&fill, outline, ARRAYSIZE(outline));
+        g.DrawPolygon(&pen, outline, ARRAYSIZE(outline));
+        Line(g, kBlue, 1.2f, 1.5f, 7.0f, 7.0f, 9.5f);
+        Line(g, kBlue, 1.2f, 7.0f, 9.5f, 14.5f, 6.0f);
+        Line(g, kBlue, 1.2f, 7.0f, 9.5f, 7.0f, 13.0f);
+        break;
+    }
+    case Icon::SymbolType:
+        Line(g, kGreen, 2.0f, 3.0f, 3.5f, 13.0f, 3.5f);
+        Line(g, kGreen, 2.0f, 8.0f, 3.5f, 8.0f, 14.0f);
+        break;
+    case Icon::SymbolMacro:
+        Line(g, kPurple, 1.4f, 6.5f, 2.0f, 4.5f, 14.0f);
+        Line(g, kPurple, 1.4f, 11.5f, 2.0f, 9.5f, 14.0f);
+        Line(g, kPurple, 1.4f, 2.5f, 6.0f, 14.0f, 6.0f);
+        Line(g, kPurple, 1.4f, 2.0f, 10.0f, 13.5f, 10.0f);
+        break;
     case Icon::Check:
         Line(g, ink, 2.0f, 3.0f, 8.0f, 6.7f, 11.7f);
         Line(g, ink, 2.0f, 6.0f, 11.7f, 13.0f, 4.5f);

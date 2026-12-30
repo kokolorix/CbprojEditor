@@ -284,6 +284,8 @@ private:
     void UpdateSymbolProjects();
     void UpdateSymbolSources();
     void GoToSymbol();
+    void FindSymbol();
+    symbols::Unsaved UnsavedSymbols(bool all) const;
     void GoToOtherFile();
     void GoToTarget(const symbols::Target& target);
     std::optional<symbols::Target> ChooseTarget(const std::vector<symbols::Target>& targets);

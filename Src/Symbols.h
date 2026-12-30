@@ -34,6 +34,8 @@ struct Symbol {
 
     /// The name with its scope.
     std::string Full() const;
+    /// Likewise with the types of the parameters, such as "TForm1::Button1Click(TObject*)".
+    std::string Label() const;
 };
 
 struct Include {

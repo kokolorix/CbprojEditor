@@ -10,6 +10,7 @@
 #include "CodeStyles.h"
 #include "FindBar.h"
 #include "MiniMap.h"
+#include "SymbolBar.h"
 #include "TextFile.h"
 #include "TextSearch.h"
 
@@ -18,8 +19,8 @@
 /// and has the steps to undo.
 ///
 /// As in ClipWatch there is a search bar above the text, and a minimap on the right. Dragging the left
-/// edge of the minimap changes its width.
-class FileView : private FindBar::Owner {
+/// edge of the minimap changes its width. A C++ file has a bar with its symbols at the top, if there are any.
+class FileView : private FindBar::Owner, private SymbolBar::Owner {
 public:
     /// The parent gets WM_COMMAND with this code when the search bar was opened or closed.
     static constexpr int kFindToggled = 1;
@@ -37,6 +38,8 @@ public:
     static constexpr int kMessage = 7;
     /// A click with Ctrl on the name or the #include at the caret, to go to what it stands for.
     static constexpr int kFollow = 8;
+    /// The user has chosen a symbol in the bar, see ChosenSymbol().
+    static constexpr int kSymbolChosen = 9;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -146,6 +149,13 @@ public:
     void ShowFind();
     void HideFind();
     bool FindVisible() const { return findVisible_; }
+    /// Whether the file has symbols and thus the bar for them.
+    bool SymbolsVisible() const { return symbolsVisible_; }
+    /// Opens the list in the bar.
+    void ShowSymbols();
+    /// Closes it, such as after the window has moved.
+    void CloseSymbols() { symbolBar_.Close(); }
+    const TextPosition& ChosenSymbol() const { return chosenSymbol_; }
     /// Selects the next or the previous match; opens the search bar if there is nothing to search for.
     void FindNext(bool forward);
 
@@ -159,6 +169,12 @@ private:
     void OnQueryChanged() override;
     void OnFindNext(bool forward) override { FindNext(forward); }
     void OnCloseFind() override { HideFind(); }
+
+    void OnSymbolChosen(const TextPosition& position) override;
+    void OnLeaveSymbols() override;
+    void OnListSymbols() override;
+    void UpdateSymbols();
+    void UpdateSymbolCaret();
 
     bool CreateControls();
     void Layout();
@@ -204,6 +220,7 @@ private:
     HWND editor_ = nullptr;
     HWND message_ = nullptr; ///< In place of the editor if there is no text.
     Sci sci_;
+    SymbolBar symbolBar_; ///< Above the search bar.
     FindBar find_;
     MiniMap miniMap_;
     int pointSize_ = 9;
@@ -231,6 +248,10 @@ private:
     std::optional<Press> pressed_;  ///< The mouse button on a link, which can still become a selection.
     bool chord_ = false;            ///< Ctrl+K was pressed, and its second key is to follow.
     std::wstring note_;
+
+    bool symbolsVisible_ = false;
+    bool symbolsStale_ = false; ///< The text has changed since they were read.
+    TextPosition chosenSymbol_;
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.

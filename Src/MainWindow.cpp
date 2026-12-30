@@ -461,6 +461,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOVE:
         settingsPage_.Place();
+        file_.CloseSymbols();
         return 0;
     case kLoadedMessage:
         OnLoaded(wParam);
@@ -1807,6 +1808,14 @@ void MainWindow::OnCommand(int id)
     case IDM_SEARCH_UNITS:
         SearchUnits();
         break;
+    case IDM_FIND_SYMBOL:
+        FindSymbol();
+        break;
+    case IDM_LIST_SYMBOLS:
+        if (!Designing()) {
+            file_.ShowSymbols();
+        }
+        break;
     case IDM_GO_TO_SYMBOL:
         GoToSymbol();
         break;
@@ -2525,6 +2534,7 @@ void MainWindow::UpdateTitle()
                                       {IDM_FILE_SAVE, modified},
                                       {IDM_FILE_CLOSE, open},
                                       {IDM_SEARCH_UNITS, open},
+                                      {IDM_FIND_SYMBOL, open},
                                       {IDM_EDIT_COPY_VALUE, any},
                                       {IDM_EDIT_COPY_JSON, any},
                                       // Of the filesystem, a whole drive takes too long.
@@ -3932,6 +3942,10 @@ void MainWindow::OnFileCommand(int code)
     case FileView::kFollow:
         GoToSymbol();
         break;
+    case FileView::kSymbolChosen:
+        RecordPlace(); // for the way back
+        RevealInFile(file_.ChosenSymbol());
+        break;
     case FileView::kMessage:
         if (file_.Message().empty()) {
             ShowUsualStatus();
@@ -4317,6 +4331,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_COMMENT_BLOCK, canComment(FileView::CommentCommand::AddBlock)},
                                       {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
+                                      {IDM_LIST_SYMBOLS, !Designing() && file_.SymbolsVisible()},
                                       {IDM_GO_TO_SYMBOL, !Designing() && file_.HasText() && symbols::IsCppFile(file_.Path())},
                                       {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(file_.Path())},
                                       {IDM_FILE_SAVE, typing || file_.Changed() || !edited_.Modified().empty()},
