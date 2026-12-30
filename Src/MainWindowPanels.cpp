@@ -421,6 +421,8 @@ void MainWindow::OnFloatSplitter(Panel panel, int left)
     GetClientRect(floats_[static_cast<size_t>(panel)].Handle(), &client);
     SetMonitorShare(left, client.right);
     OnFloatLayout(panel);
+    // These have moved over each other, which leaves remains of one on the other.
+    RedrawWindow(floats_[static_cast<size_t>(panel)].Handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
 bool MainWindow::HandleDialogKeys(MSG& message)
