@@ -415,6 +415,16 @@ private:
             TakeEnumerator(token);
             return;
         }
+        // The standard libraries of C++Builder and Visual C++, and libc++, open the namespace std with a macro.
+        if (text == "_STD_BEGIN" || text == "_LIBCPP_BEGIN_NAMESPACE_STD") {
+            Open({Scope::Kind::Namespace, Inside("std"), "std"});
+            return;
+        }
+        if (text == "_STD_END" || text == "_LIBCPP_END_NAMESPACE_STD") {
+            Clear();
+            Close(token);
+            return;
+        }
         if (state_.open > 0) { // in brackets everything belongs to the statement
             Push(token);
             return;
