@@ -2018,6 +2018,14 @@ private:
     /// A property of a base class with another access, "__property Caption;", whose type is only there.
     static bool IsRedeclared(const Symbol& symbol) { return symbol.kind == Kind::Variable && symbol.type.empty(); }
 
+    static void SetDeclared(Offered& item, const Entry& entry)
+    {
+        if (item.symbol && IsRedeclared(*item.symbol) && entry.symbol->kind == Kind::Variable) {
+            item.symbol = entry.symbol;
+            item.file   = entry.file;
+        }
+    }
+
     static void Add(Offer& offer, const Entry& entry, int distance)
     {
         const std::string_view name = entry.name;
@@ -2033,9 +2041,8 @@ private:
         } else if (Offered& item = offer.items[it->second];
                    item.symbol && item.symbol->kind == Kind::Function && entry.symbol->kind == Kind::Function) {
             item.others.push_back(entry.symbol);
-        } else if (item.symbol && IsRedeclared(*item.symbol) && entry.symbol->kind == Kind::Variable) {
-            item.symbol = entry.symbol;
-            item.file   = entry.file;
+        } else {
+            SetDeclared(item, entry);
         }
     }
 
@@ -2093,6 +2100,8 @@ private:
                 if (anything || own || symbol.access == Symbol::Access::Public ||
                     (heir && symbol.access == Symbol::Access::Protected)) {
                     Add(offer, {symbol.name, &symbol, type.file}, distance + std::min(depth, kWord - kBaseMember - 1));
+                } else if (const auto known = offer.known.find(symbol.name); known != offer.known.end()) { // it was made public
+                    SetDeclared(offer.items[known->second], {symbol.name, &symbol, type.file});
                 }
             }
             for (const std::string& base : Bases(type)) {
