@@ -159,6 +159,8 @@ public:
         std::function<symbols::Meaning(size_t position)> meaning;
         /// Of a declaration in any file.
         std::function<symbols::Description(const std::filesystem::path& path, size_t at, const std::string& name)> describe;
+        /// Whether files are still being read, so that something may be missing.
+        std::function<bool()> reading;
         /// Name and text of the header for a source; both empty if there is none.
         std::function<std::pair<std::string, std::string>()> header;
     };

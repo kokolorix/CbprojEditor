@@ -138,6 +138,7 @@ FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
         std::string bytes;
         return OnReadForm(path, bytes) ? symbols::DescriptionAt(DecodeTextFile(bytes).text, at, name) : symbols::Description();
     };
+    knowledge.reading = [this] { return symbols_.Busy(); };
     knowledge.header = [this, &view]() -> std::pair<std::string, std::string> {
         const std::optional<std::filesystem::path> other = symbols::OtherFile(*symbols_.Get(), view.Path());
         std::string bytes;

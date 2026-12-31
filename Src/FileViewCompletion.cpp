@@ -216,7 +216,9 @@ void FileView::FindSuggestions(bool asked)
     std::vector<symbols::Completion>& items = suggestions_.items;
     if (items.empty() || (!asked && items.size() == 1 && items.front().name == filter_ && !suggestions_.arrow)) {
         list_.Close();
-        if (asked) {
+        if (items.empty() && (asked || suggestions_.member) && knowledge_.reading && knowledge_.reading()) {
+            Tell(L"Nothing to suggest yet, as the files are still being read");
+        } else if (asked) {
             Tell(L"There is nothing to suggest here");
         }
         return;

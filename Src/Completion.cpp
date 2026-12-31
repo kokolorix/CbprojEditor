@@ -78,7 +78,8 @@ void AddComment(std::string& comment, std::string_view text, bool& ended)
             ended = true;
             break;
         }
-        if (std::ranges::any_of(line, [](char c) { return cpp::IsWord(c); })) {
+        // "void ShowMessage(...)/* overload */;" in the headers of C++Builder
+        if (line != "overload" && std::ranges::any_of(line, [](char c) { return cpp::IsWord(c); })) {
             comment += (comment.empty() ? "" : " ") + std::string(line);
         }
     }
@@ -135,7 +136,7 @@ bool IsBefore(std::string_view a, std::string_view b)
 
 void Sort(std::vector<Completion>& items, std::string_view typed)
 {
-    const auto key = [typed](const Completion& item) { return std::tuple(item.name != typed, item.rank, item.distance); };
+    const auto key = [typed](const Completion& item) { return std::tuple(item.name != typed, item.rank, typed.empty() ? 0 : item.distance); }; // without letters by the alphabet
     std::ranges::sort(items, [&key](const Completion& a, const Completion& b) {
         const auto left  = key(a);
         const auto right = key(b);

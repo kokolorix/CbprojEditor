@@ -2063,6 +2063,12 @@ private:
     {
         const std::vector<Entry> classes = offer.function || !all ? ClassesAround(offer.scope) : std::vector<Entry>();
         const bool anything = all && !offer.function; // where a method is defined
+        const std::string whole = owner.symbol->Full();
+        // Protected members of a base are only for objects of the own class: not those of a TButton in a TForm1.
+        std::vector<Entry> heirs = classes;
+        std::erase_if(heirs, [&](const Entry& c) {
+            return !all && c.symbol->Full() != whole && !IsDescendant(owner, c.symbol->Full());
+        });
         std::unordered_set<const Symbol*> visited;
         const auto visit = [&](const auto& self, const Entry& type, int depth) -> void {
             if (!visited.insert(type.symbol).second || depth > kMaxDepth) {
@@ -2070,7 +2076,7 @@ private:
             }
             const std::string scope = type.symbol->Full();
             const bool own = std::ranges::any_of(classes, [&](const Entry& c) { return c.symbol->Full() == scope; });
-            const bool heir = own || std::ranges::any_of(classes, [&](const Entry& c) { return IsDescendant(c, scope); });
+            const bool heir = own || std::ranges::any_of(heirs, [&](const Entry& c) { return IsDescendant(c, scope); });
             for (const Symbol& symbol : type.file->symbols) {
                 if (type.symbol->kind == Kind::Enum) {
                     if (symbol.kind == Kind::Enumerator && symbol.at >= type.symbol->begin && symbol.at <= type.symbol->end) {
@@ -2204,10 +2210,10 @@ private:
                 return true;
             });
         }
-        int distance = kOwnMember;
+        int member = kOwnMember;
         for (const Entry& type : ClassesAround(offer.scope)) {
-            OfferMembers(offer, type, true, distance);
-            distance = kBaseMember;
+            OfferMembers(offer, type, true, member);
+            member = kBaseMember;
         }
         AddKeywords(offer);
 
@@ -2285,7 +2291,7 @@ private:
             const Offered& item = items[i];
             Completion& completion = result.items.emplace_back();
             completion.name     = item.name;
-            completion.distance = alphabet ? 0 : item.distance;
+            completion.distance = item.distance;
             completion.rank     = item.rank;
             if (item.symbol) {
                 std::unordered_set<std::string_view> overloads{item.symbol->parameters};
