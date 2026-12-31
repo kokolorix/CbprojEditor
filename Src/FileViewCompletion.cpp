@@ -45,6 +45,7 @@ void FileView::CloseAssistance()
     list_.Close();
     CloseCall();
     hoverTip_.Close();
+    DropContinuation();
 }
 
 /// The place in the line, as high as this, on the screen.
@@ -81,6 +82,7 @@ void FileView::OnCharacter(int character)
         return;
     }
     const sptr_t caret = sci_(SCI_GETCURRENTPOS);
+    ContinueSoon();
     const bool word    = character >= 0x80 || cpp::IsWord(static_cast<char>(character));
     if (list_.Open()) {
         if (word) {
@@ -112,6 +114,7 @@ void FileView::OnCharacter(int character)
 void FileView::OnCaretMoved(bool scrolled)
 {
     hoverTip_.Close();
+    UpdateContinuation();
     if (list_.Open()) {
         UpdateSuggestions();
         if (scrolled && list_.Open()) {
@@ -145,6 +148,11 @@ bool FileView::OnAssistKey(WPARAM key)
         }
         return true;
     }
+    if (key == VK_RETURN && control && !shift && language_ == Language::Cpp) {
+        list_.Close();
+        Continue();
+        return true;
+    }
     if (control || shift) {
         return false;
     }
@@ -157,11 +165,20 @@ bool FileView::OnAssistKey(WPARAM key)
         }
         return true;
     }
+    if (key == VK_ESCAPE && (continuation_ || claude_.Running())) {
+        DropContinuation();
+        Tell({});
+        return true;
+    }
     if (list_.Open()) {
         if (key == VK_RETURN || key == VK_TAB) {
             return Commit(key == VK_TAB);
         }
         return list_.OnKey(key);
+    }
+    if (key == VK_TAB && continuation_) {
+        TakeContinuation();
+        return true;
     }
     if (callTip_.Open() && call_.signatures.size() > 1 && (key == VK_UP || key == VK_DOWN)) {
         const size_t count = call_.signatures.size();

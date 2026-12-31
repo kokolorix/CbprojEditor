@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "ClaudeClient.h"
 #include "CodeStyles.h"
 #include "CompletionList.h"
 #include "FindBar.h"
@@ -158,6 +159,8 @@ public:
         std::function<symbols::Meaning(size_t position)> meaning;
         /// Of a declaration in any file.
         std::function<symbols::Description(const std::filesystem::path& path, size_t at, const std::string& name)> describe;
+        /// Name and text of the header for a source; both empty if there is none.
+        std::function<std::pair<std::string, std::string>()> header;
     };
     void SetKnowledge(Knowledge knowledge);
     /// @param suggest    The list and the parameters open while the user types; otherwise only when asked for.
@@ -169,6 +172,10 @@ public:
     /// Shows the parameters of the function whose brackets the caret is in.
     void ShowParameters();
     bool HasParameters() const;
+    /// Asks Claude for the code that follows at the caret, and before that for the key if there is none.
+    void Continue();
+    /// Whether Claude is asked without that, when the user pauses.
+    void SetContinue(bool byItself);
 
     /// Below the caret, in screen coordinates, for a menu.
     POINT MenuPoint() const;
@@ -263,6 +270,16 @@ private:
     void OnHover(sptr_t position);
     RECT PlaceOf(sptr_t position) const;
 
+    // What Claude suggests, see FileViewContinuation.cpp
+    void ContinueSoon();
+    void AskToContinue(bool asked);
+    void OnContinued(WPARAM run);
+    void ShowContinuation();
+    void ClearContinuation();
+    void DropContinuation();
+    void UpdateContinuation();
+    void TakeContinuation();
+
     void UpdateMargins();
     void UpdateChanges();
     sptr_t CharactersBefore(sptr_t position) const;
@@ -281,6 +298,8 @@ private:
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
     static constexpr UINT_PTR kAssistTimer = 4; ///< The others are in FileView.cpp.
+    static constexpr UINT_PTR kContinueTimer = 5;
+    static constexpr UINT kContinueMessage = WM_APP + 1; ///< See claude::Client.
     static constexpr int kDwellTime = 500;      ///< Of the mouse on a name, in ms.
 
     HWND hwnd_ = nullptr;
@@ -343,6 +362,18 @@ private:
     bool signatureChosen_ = false; ///< By the user.
     std::vector<std::optional<symbols::Description>> descriptions_; ///< Of the signatures, as far as they were shown.
     TextTip hoverTip_;
+
+    claude::Client claude_;
+    struct Continuation {
+        sptr_t at = 0;
+        std::string code;
+    };
+    std::optional<Continuation> continuation_; ///< What Claude suggests to insert at the caret.
+    std::optional<sptr_t> continuationLine_;   ///< Where it is shown.
+    sptr_t continueAt_ = 0;         ///< The caret when Claude was asked.
+    bool continueAsked_ = false;    ///< By the user.
+    bool continueByItself_ = false;
+    bool continueFailed_ = false;   ///< The last time by itself.
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.

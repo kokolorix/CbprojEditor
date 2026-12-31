@@ -37,6 +37,12 @@ std::vector<std::filesystem::path> SystemFolders()
     return folders;
 }
 
+bool IsHeader(const std::filesystem::path& path)
+{
+    const std::wstring extension = path.extension().wstring();
+    return EqualNoCase(extension, L".h") || EqualNoCase(extension, L".hpp");
+}
+
 } // namespace
 
 /// After the projects have changed. Their files are read in the background.
@@ -131,6 +137,14 @@ FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
         }
         std::string bytes;
         return OnReadForm(path, bytes) ? symbols::DescriptionAt(DecodeTextFile(bytes).text, at, name) : symbols::Description();
+    };
+    knowledge.header = [this, &view]() -> std::pair<std::string, std::string> {
+        const std::optional<std::filesystem::path> other = symbols::OtherFile(*symbols_.Get(), view.Path());
+        std::string bytes;
+        if (!other || !IsHeader(*other) || !OnReadForm(*other, bytes)) {
+            return {};
+        }
+        return {ToUtf8(other->filename().wstring()), DecodeTextFile(bytes).text};
     };
     return knowledge;
 }

@@ -39,6 +39,9 @@ BEGIN
         MENUITEM "Para&meters\tCtrl+Shift+Space",  IDM_EDIT_PARAMETERS
         POPUP "Clau&de"
         BEGIN
+            MENUITEM "&Continue the Code\tCtrl+Enter", IDM_CLAUDE_CONTINUE
+            MENUITEM "Continue While &Typing",  IDM_CLAUDE_CONTINUE_AUTO
+            MENUITEM SEPARATOR
             MENUITEM "API &Key...", IDM_CLAUDE_KEY
             POPUP "&Model" // in the order of claude::kModels, whose names it gets
             BEGIN
@@ -683,7 +686,7 @@ FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
     LTEXT         "&API key of Anthropic, whose account pays for the questions:", IDC_STATIC, 8, 8, 304, 9
     EDITTEXT      IDC_CLAUDE_KEY, 8, 21, 304, 13, ES_AUTOHSCROLL | ES_PASSWORD
-    LTEXT         "Windows keeps it encrypted in the Credential Manager. Code goes to Anthropic only when a command asks Claude.", IDC_STATIC, 8, 40, 304, 18, SS_NOPREFIX
+    LTEXT         "Windows keeps it encrypted in the Credential Manager. Code goes to Anthropic only when a command asks Claude or while Continue While Typing is on.", IDC_STATIC, 8, 40, 304, 18, SS_NOPREFIX
     LTEXT         "", IDC_CLAUDE_KEY_NOTE, 8, 62, 304, 34, SS_NOPREFIX
     PUSHBUTTON    "&Get a Key...", IDC_CLAUDE_KEY_PAGE, 8, 100, 56, 14
     PUSHBUTTON    "&Test", IDC_CLAUDE_KEY_TEST, 68, 100, 50, 14

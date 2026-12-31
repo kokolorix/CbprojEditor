@@ -311,6 +311,7 @@ View LoadView()
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.suggestions    = ReadInt(kView, L"Suggestions", view.suggestions, 0, 1) != 0;
     view.quickInfo      = ReadInt(kView, L"QuickInfo", view.quickInfo, 0, 1) != 0;
+    view.claudeContinues = ReadInt(kView, L"ClaudeContinues", view.claudeContinues, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
     view.pages          = LoadPages(view.filesystem);
@@ -360,6 +361,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"LockControls", view.lockControls);
     WriteInt(kView, L"Suggestions", view.suggestions);
     WriteInt(kView, L"QuickInfo", view.quickInfo);
+    WriteInt(kView, L"ClaudeContinues", view.claudeContinues);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);

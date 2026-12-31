@@ -457,6 +457,8 @@
 #define IDM_VIEW_FORM_GUIDES  40020
 #define IDM_VIEW_SUGGESTIONS  41612
 #define IDM_VIEW_QUICK_INFO   41613
+#define IDM_CLAUDE_CONTINUE   41614 // its key is in FileViewCompletion.cpp
+#define IDM_CLAUDE_CONTINUE_AUTO 41615
 
 #define IDM_VIEW_BACK         40091
 #define IDM_VIEW_FORWARD      40092

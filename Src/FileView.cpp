@@ -136,6 +136,7 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CREATE:
         return CreateControls() ? 0 : -1;
     case WM_DESTROY:
+        claude_.Cancel();
         list_.Destroy();
         callTip_.Destroy();
         hoverTip_.Destroy();
@@ -150,6 +151,9 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (const auto& header = *reinterpret_cast<const NMHDR*>(lParam); header.hwndFrom == editor_) {
             OnNotify(header);
         }
+        return 0;
+    case kContinueMessage:
+        OnContinued(wParam);
         return 0;
     case kToggleFilterMessage:
         ToggleFilter(static_cast<sptr_t>(wParam));
@@ -166,6 +170,8 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             UpdateChanges();
         } else if (wParam == kAssistTimer) {
             OnAssistTimer();
+        } else if (wParam == kContinueTimer) {
+            AskToContinue(false);
         }
         return 0;
     case WM_CTLCOLORSTATIC: // the message
@@ -695,6 +701,7 @@ void FileView::ShowEditMenu(POINT point)
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (language_ == Language::Cpp) {
         add(IDM_EDIT_SUGGEST, L"Suggestions\tCtrl+Space", CanSuggest());
+        add(IDM_CLAUDE_CONTINUE, L"Contin&ue with Claude\tCtrl+Enter", CanSuggest());
         add(IDM_EDIT_PARAMETERS, L"Parameters\tCtrl+Shift+Space", HasParameters());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tAlt+G", true);
@@ -713,6 +720,8 @@ void FileView::ShowEditMenu(POINT point)
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == IDM_EDIT_SUGGEST) {
         Suggest();
+    } else if (command == IDM_CLAUDE_CONTINUE) {
+        Continue();
     } else if (command == IDM_EDIT_PARAMETERS) {
         ShowParameters();
     } else if (command == SCI_COPY) {
