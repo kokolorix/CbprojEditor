@@ -1,7 +1,5 @@
 #include "NavigationHistory.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -12,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "InstanceLock.h"
 #include "Project.h"
 #include "TextFile.h"
 
@@ -20,7 +19,7 @@ namespace {
 constexpr size_t kNearLines = 10;  // up to here it is the same place
 constexpr size_t kMaxTrail  = 1000;
 constexpr size_t kMaxGroups = 200; // whose last place is kept
-constexpr DWORD kLockTime   = 2000; // ms
+constexpr const wchar_t* kLock = L"Local\\CbprojEditor.NavigationHistory";
 
 using Visits = std::vector<Visited>;
 
@@ -53,31 +52,6 @@ bool SameGroup(const Visited& a, const Visited& b)
 {
     return Same(a.place.group, b.place.group);
 }
-
-/// Keeps two instances from writing at the same time.
-class Lock {
-public:
-    Lock() : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\CbprojEditor.NavigationHistory"))
-    {
-        const DWORD result = mutex_ ? WaitForSingleObject(mutex_, kLockTime) : WAIT_FAILED;
-        owned_ = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
-    }
-    ~Lock()
-    {
-        if (owned_) {
-            ReleaseMutex(mutex_);
-        }
-        if (mutex_) {
-            CloseHandle(mutex_);
-        }
-    }
-    Lock(const Lock&) = delete;
-    Lock& operator=(const Lock&) = delete;
-
-private:
-    HANDLE mutex_;
-    bool owned_ = false;
-};
 
 // --- The files ---
 
@@ -264,7 +238,7 @@ std::vector<Visited> NavigationHistory::List() const
 
 void NavigationHistory::Remove(const std::vector<Visited>& visits)
 {
-    const Lock lock;
+    const InstanceLock lock(kLock);
     Visits all = List();
     std::erase_if(all, [&visits](const Visited& present) {
         return std::ranges::any_of(visits, [&present](const Visited& visit) { return SameEntry(present, visit); });
@@ -277,7 +251,7 @@ void NavigationHistory::Remove(const std::vector<Visited>& visits)
 void NavigationHistory::Clear()
 {
     Save(); // the last places stay
-    const Lock lock;
+    const InstanceLock lock(kLock);
     Write(ListFile(), {});
 }
 
@@ -294,7 +268,7 @@ std::optional<Place> NavigationHistory::Last(const std::filesystem::path& group)
 void NavigationHistory::Save()
 {
     if (!unsaved_.empty()) {
-        const Lock lock;
+        const InstanceLock lock(kLock);
         if (Write(LastFile(), Merge(Read(LastFile()), InGroups(unsaved_), kMaxGroups, SameGroup)) &&
             Write(ListFile(), List())) {
             unsaved_.clear(); // otherwise the next time

@@ -572,6 +572,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (wParam == kPlaceTimer) {
             RecordPlace();
+            SaveWorkingFiles(false);
             return 0;
         }
         if (wParam == kSearchTimer) {
@@ -996,6 +997,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (wParam) {
             RecordPlace();
             history_.Save();
+            SaveWorkingFiles(true);
             SaveView();
             Settings::SaveWindow(hwnd_);
         }
@@ -1012,6 +1014,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         RecordPlace();
         history_.Save();
+        SaveWorkingFiles(true);
         SaveView();
         Settings::SaveWindow(hwnd_);
         // Windows takes seconds to delete the nodes of a large group that is fully expanded.
@@ -2435,6 +2438,7 @@ void MainWindow::OnLoaded(WPARAM run)
         Settings::AddRecent(files);
     }
 
+    bool restored = false; // what was open the last time, even if that was nothing
     size_t known = 0; // projects to add that were there already
     if (request.add) {
         const size_t count = result->group.projects.size();
@@ -2454,6 +2458,7 @@ void MainWindow::OnLoaded(WPARAM run)
         const std::wstring selected = tree_.SelectedFile();
         const std::filesystem::path project = tree_.SelectedProject() ? tree_.SelectedProject()->path : std::filesystem::path();
         if (!reload) {
+            SaveWorkingFiles(true);
             loose_.clear();
             documents_.Clear();
             followedNode_.clear();
@@ -2472,6 +2477,10 @@ void MainWindow::OnLoaded(WPARAM run)
         }
         open_ = std::move(request);
         open_.reload = false;
+        if (!reload && RestoreWorkingFiles()) { // so nothing is opened just because the tree selects something
+            restored      = true;
+            followedNode_ = tree_.SelectedFile();
+        }
     }
     SearchContents(); // the filter applies to what is new as well
 
@@ -2491,17 +2500,23 @@ void MainWindow::OnLoaded(WPARAM run)
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
     if (another) {
-        const std::filesystem::path group = open_.temporary ? std::filesystem::path() : open_.files.front();
+        const std::filesystem::path group = OpenGroup();
         if (!reload) { // otherwise the way back and forward stays
             history_.Open(group);
         }
         if (!place && !reload && !group.empty() && !view_.filesystem) {
             place = history_.Last(group);
+            if (const Document* shown = documents_.Active(); restored && place && (!shown || !SamePath(shown->path, place->file))) {
+                place.reset();
+            }
         }
         if (std::error_code error; focus) {
             GoTo(*place);
         } else if (place && std::filesystem::exists(place->file, error)) { // without a word if it is gone
             GoTo(*place, false, false);
+        } else if (const Document* shown = documents_.Active(); restored && shown) {
+            loose_ = SelectNode(Document(*shown)) ? std::filesystem::path() : shown->path;
+            ShowSelection();
         }
         UpdateHistoryCommands();
     } else if (place) {
@@ -2759,6 +2774,7 @@ void MainWindow::CloseFile()
 {
     CancelLoading();
     RecordPlace();
+    SaveWorkingFiles(true);
     contentSearch_.Cancel();
     loose_.clear();
     documents_.Clear();
@@ -2963,6 +2979,77 @@ std::vector<std::filesystem::path> MainWindow::ChangedFiles() const
         }
     }
     return files;
+}
+
+/// The project or the group that is open; empty for a temporary group, as that cannot be opened again.
+std::filesystem::path MainWindow::OpenGroup() const
+{
+    return open_.temporary || open_.files.empty() ? std::filesystem::path() : open_.files.front();
+}
+
+/// The open files of the group for the next time.
+///
+/// @param closing  Otherwise only if others are open than those saved last, not for each place in them.
+void MainWindow::SaveWorkingFiles(bool closing)
+{
+    const std::filesystem::path group = OpenGroup();
+    if (group.empty()) {
+        return;
+    }
+    for (const Editor* editor : editors_) {
+        KeepState(*editor);
+    }
+    std::vector<WorkingFiles::File> files;
+    std::vector<std::wstring> saved{group.native()};
+    const std::vector<Document>& all = documents_.All();
+    const std::vector<size_t> order = documents_.ByUse();
+    for (size_t i = 0; i < all.size(); ++i) {
+        const Document& document = all[i];
+        if (!document.editable || !document.problem.empty()) { // in an archive
+            continue;
+        }
+        WorkingFiles::File file{document.path, document.project, document.preview, document.filesystem};
+        file.use = static_cast<size_t>(std::ranges::find(order, i) - order.begin());
+        if (document.state) {
+            file.caret = static_cast<size_t>(document.state->caret);
+            file.line  = static_cast<size_t>(document.state->line);
+        }
+        saved.push_back(std::format(L"{}|{}|{}", file.path.native(), file.preview, file.use));
+        files.push_back(std::move(file));
+    }
+    if ((closing || saved != savedDocuments_) && WorkingFiles::Save(Settings::File().parent_path(), group, files)) {
+        savedDocuments_ = std::move(saved);
+    }
+}
+
+/// Opens the files that were open when the group was closed, without those that are gone, but does not show them yet.
+/// Returns false if nothing is known about the group.
+bool MainWindow::RestoreWorkingFiles()
+{
+    const std::filesystem::path group = OpenGroup();
+    const auto files = group.empty() ? std::nullopt : WorkingFiles::Load(Settings::File().parent_path(), group);
+    if (!files) {
+        return false;
+    }
+    std::vector<Document> documents;
+    for (const WorkingFiles::File& file : *files) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file.path, error) ||
+            std::ranges::any_of(documents, [&file](const Document& other) { return SamePath(other.path, file.path); })) {
+            continue;
+        }
+        Document document{.path = file.path, .project = file.project, .title = file.path.wstring(),
+                          .filesystem = file.filesystem, .preview = file.preview};
+        document.floating = !file.preview && FloatWanted(file.path);
+        document.used     = files->size() - std::min(file.use, files->size());
+        FileView::State state;
+        state.caret = state.anchor = static_cast<sptr_t>(file.caret);
+        state.line     = static_cast<sptr_t>(file.line);
+        document.state = std::move(state);
+        documents.push_back(std::move(document));
+    }
+    documents_.Restore(std::move(documents));
+    return true;
 }
 
 /// Without extension; empty if the file is in none of the projects.

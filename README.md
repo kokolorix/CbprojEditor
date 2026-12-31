@@ -190,7 +190,7 @@ or a double click goes to the place; if it belongs to another project or group,
 that is opened. View → History Length sets how many places are kept.
 
 A project or a group opens at the file that was shown last in it, at the same
-line and column.
+line and column, with all files that were open in it, see *Open files*.
 
 ## Open files
 Several files can be open at once, each with a tab above the text. A file that is only selected in the tree
@@ -205,6 +205,10 @@ end lists all. Unsaved changes are not lost with a closed tab: they are saved wi
 
 The *Working Files* list the open files by project, with a field to search them. The active one is bold, `*` marks
 those with changes, and a file that has changes but no tab is gray; a click opens it. Del closes the selected one.
+
+Each project and each group remembers its working files: they are open again the next time, in the same order and at the same
+places, also in windows of their own. Files that are gone by then are left out. A temporary group has nothing to remember
+them for, and files in archives are not remembered.
 
 F6 and Shift+F6 go from one pane to the next, and from the window of a panel back to the main window.
 
@@ -935,7 +939,8 @@ the colors of the build output, see *Output colors*, `CbprojEditor.starts` the s
 parameters that each project had, `CbprojEditor.searches` the saved
 searches as XML with the folders nested as in the tab, `History.txt` the visited places
 and `LastPlaces.txt` the last one in each project or group, see
-`Src/NavigationHistory.h`.
+`Src/NavigationHistory.h`, and `WorkingFiles.txt` the files that were open in each of them,
+see `Src/WorkingFiles.h`.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in
