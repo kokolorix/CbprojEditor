@@ -251,6 +251,11 @@ Two more buttons there, also in the menu Subversion, show the files that are not
 folder that is so as a whole is one entry. The context menu of such a file or folder adds it, ignores it by its name or its
 extension, there or also in all folders below, or moves it to the recycle bin (Del), which asks before.
 
+A folder, and the working copy itself, has more commands there, as in VisualSVN: Show Changes (Ctrl+D), the folder in the
+File Explorer (Disk-Browser) and in the repository (Repo-Browser), Branch, Switch, Merge, Update To Revision and the
+Subversion properties. *Revert Properties Only* takes back the properties of that folder and nothing else; it needs the
+`svn.exe` that can be installed with TortoiseSVN. The *Repository Configurator* of VisualSVN Server is there if it is installed.
+
 Lines that differ from the repository are marked to the left of the line numbers: green if they are new, yellow if they are
 changed, and with a red arrow where some were removed. What is not saved yet counts as well. The strip on the right of the
 minimap has these marks for the whole file; a click there goes to the place. Alt+F3 goes to the next change and Shift+Alt+F3

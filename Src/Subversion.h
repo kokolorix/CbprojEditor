@@ -56,6 +56,20 @@ vc::Snapshot ReadStatus(const std::vector<std::wstring>& files, const StatusOpti
 /// Whether the folder or one above it is a working copy.
 bool InWorkingCopy(const std::filesystem::path& folder);
 
+/// Takes back the changes of the properties of the file or folder, but not those of the content or below it. TortoiseSVN
+/// has no command for that, so it needs the svn.exe that can be installed with it. Returns the reason if that fails, otherwise an empty string.
+std::wstring RevertProperties(const std::filesystem::path& path);
+
+/// VisualSVN Repository Configurator, which manages the repositories of a VisualSVN Server.
+namespace configurator {
+
+/// Empty if it is not installed.
+std::filesystem::path Program();
+/// Opens it for the repository of the working copy. Returns the reason if that fails, otherwise an empty string.
+std::wstring Run(const std::filesystem::path& folder, HWND window);
+
+} // namespace configurator
+
 /// The file as it was at the last update or commit. Nothing if the repository does not have it, or if it is not a text.
 std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, const std::stop_token& stop);
 
@@ -107,8 +121,8 @@ namespace tortoise {
 
 /// Of TortoiseProc.exe; empty if TortoiseSVN is not installed.
 std::filesystem::path Program();
-/// Opens the dialog of a command, such as "commit", which can have switches after it. When it is closed, the window gets the message. Returns the reason if
-/// that fails, otherwise an empty string.
+/// Opens the dialog of a command, such as "commit", which can have switches after it. When it is closed, the window
+/// gets the message. Returns the reason if that fails, otherwise an empty string.
 std::wstring Run(const wchar_t* command, const std::vector<std::filesystem::path>& paths, HWND window, UINT message);
 
 } // namespace tortoise

@@ -1,10 +1,13 @@
 #include "Subversion.h"
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <iterator>
 #include <string_view>
 #include <unordered_set>
@@ -30,9 +33,8 @@ constexpr int kOldestFormat     = 29;    // of the database, that of Subversion 
 
 // --- Properties ---
 
-/// The value of a property in the notation of the database: "(svn:eol-style native svn:keywords 6 Id Rev)". What is no
-/// plain word has its length before it.
-std::string PropertyIn(std::string_view list, std::string_view name)
+/// Reads a list of properties as in the database: "(name value name value)", each as it is or as its length and its bytes.
+std::vector<std::pair<std::string, std::string>> Properties(std::string_view list)
 {
     size_t at = 0;
     const auto next = [&](std::string& atom) {
@@ -58,11 +60,24 @@ std::string PropertyIn(std::string_view list, std::string_view name)
         at   = end;
         return true;
     };
+    std::vector<std::pair<std::string, std::string>> properties;
     std::string key;
     std::string value;
     while (next(key) && next(value)) {
+        properties.emplace_back(key, value);
+    }
+    return properties;
+}
+
+/// The value of one of them, see Properties(); empty if it is not there.
+std::string PropertyIn(std::string_view list, std::string_view name)
+{
+    if (list.find(name) == std::string_view::npos) { // most files have none
+        return {};
+    }
+    for (auto& [key, value] : Properties(list)) {
         if (key == name) {
-            return value;
+            return std::move(value);
         }
     }
     return {};
@@ -762,22 +777,24 @@ bool InWorkingCopy(const std::filesystem::path& folder)
     return !Roots().Of(folder.lexically_normal()).empty();
 }
 
-std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, const std::stop_token& stop)
+namespace {
+
+/// What the database has about one file or folder.
+struct Entry {
+    std::string checksum;
+    std::string base;   ///< The properties in the repository, see Properties().
+    std::string values; ///< The present ones.
+};
+
+/// Nothing if the repository does not have it at all.
+std::optional<Entry> ReadEntry(sqlite::Database& database, const std::filesystem::path& root, const std::filesystem::path& path)
 {
-    const std::filesystem::path path = file.lexically_normal();
-    Roots roots;
-    const std::filesystem::path root = path.is_absolute() ? roots.Of(path.parent_path()) : std::filesystem::path();
-    if (root.empty()) {
-        return std::nullopt;
-    }
     std::string name = "'"; // as a string of SQL
-    for (const char c : ToUtf8(path.native().substr(root.native().size() + (root.native().ends_with(L'\\') ? 0 : 1)))) {
+    const size_t start = root.native().size() + (root.native().ends_with(L'\\') ? 0 : 1);
+    for (const char c : ToUtf8(path.native().substr(std::min(start, path.native().size())))) {
         name += c == '\\' ? "/" : c == '\'' ? "''" : std::string(1, c);
     }
     name += "'";
-    sqlite::Database database(root / L".svn" / L"wc.db", stop);
-    std::string checksum;
-    std::string values;
     for (const char* const compare : {" = ", " COLLATE NOCASE = "}) { // the latter has to look at all of them
         const std::string where = std::string(" WHERE wc_id IN (SELECT id FROM wcroot) AND local_relpath") + compare + name;
         sqlite::Statement node(database, ("SELECT presence, checksum, properties FROM nodes" + where +
@@ -788,15 +805,104 @@ std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, cons
         if (node.Text(0) != "normal") {
             return std::nullopt;
         }
-        checksum = node.Text(1);
-        values   = node.Text(2);
+        Entry entry{std::string(node.Text(1)), std::string(node.Text(2)), std::string(node.Text(2))};
         sqlite::Statement actual(database, ("SELECT properties FROM actual_node" + where + " AND properties IS NOT NULL").c_str());
         if (actual.Next()) {
-            values = actual.Text(0);
+            entry.values = actual.Text(0);
         }
-        break;
+        return entry;
     }
-    const std::filesystem::path pristine = PristineOf(root, checksum);
+    return std::nullopt;
+}
+
+/// Runs a program without a window and waits for it. Returns what it has written if it fails.
+std::wstring RunHidden(std::wstring line)
+{
+    SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+    HANDLE pipe = nullptr;
+    STARTUPINFOW startup{};
+    startup.cb      = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    if (!CreatePipe(&pipe, &startup.hStdOutput, &inherited, 0)) {
+        return std::format(L"There is no pipe (error {}).", GetLastError());
+    }
+    SetHandleInformation(pipe, HANDLE_FLAG_INHERIT, 0);
+    startup.hStdError = startup.hStdOutput;
+    PROCESS_INFORMATION process{};
+    const bool started = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                        &startup, &process);
+    const DWORD error  = GetLastError();
+    CloseHandle(startup.hStdOutput);
+    if (!started) {
+        CloseHandle(pipe);
+        return std::format(L"svn.exe cannot be started (error {}).", error);
+    }
+    std::string output;
+    char buffer[1024];
+    for (DWORD read = 0; ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr) && read > 0;) {
+        output.append(buffer, read);
+    }
+    CloseHandle(pipe);
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    std::wstring text(output.size(), L'\0');
+    text.resize(static_cast<size_t>(MultiByteToWideChar(CP_ACP, 0, output.data(), static_cast<int>(output.size()), text.data(),
+                                                        static_cast<int>(text.size()))));
+    return code == 0 ? std::wstring() : text.empty() ? std::format(L"svn.exe has failed ({}).", code) : text;
+}
+
+/// A file for the time that the object exists.
+class TemporaryFile {
+public:
+    explicit TemporaryFile(const std::string& content)
+    {
+        wchar_t folder[MAX_PATH + 1]{};
+        wchar_t name[MAX_PATH]{};
+        if (GetTempPathW(ARRAYSIZE(folder), folder) == 0 || GetTempFileNameW(folder, L"cbp", 0, name) == 0) {
+            return;
+        }
+        path_ = name;
+        std::ofstream file(path_, std::ios::binary);
+        file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        file.close();
+        written_ = !file.fail();
+    }
+    ~TemporaryFile()
+    {
+        if (!path_.empty()) {
+            DeleteFileW(path_.c_str());
+        }
+    }
+    TemporaryFile(const TemporaryFile&) = delete;
+    TemporaryFile& operator=(const TemporaryFile&) = delete;
+
+    const std::filesystem::path& Path() const { return path_; }
+    bool Written() const { return written_; }
+
+private:
+    std::filesystem::path path_;
+    bool written_ = false;
+};
+
+} // namespace
+
+std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, const std::stop_token& stop)
+{
+    const std::filesystem::path path = file.lexically_normal();
+    Roots roots;
+    const std::filesystem::path root = path.is_absolute() ? roots.Of(path.parent_path()) : std::filesystem::path();
+    if (root.empty()) {
+        return std::nullopt;
+    }
+    sqlite::Database database(root / L".svn" / L"wc.db", stop);
+    const std::optional<Entry> entry = ReadEntry(database, root, path);
+    if (!entry) {
+        return std::nullopt;
+    }
+    const std::filesystem::path pristine = PristineOf(root, entry->checksum);
     std::string bytes;
     if (pristine.empty() || !ReadFileBytes(Extended(pristine), bytes).empty()) {
         return std::nullopt;
@@ -806,7 +912,7 @@ std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, cons
         return std::nullopt;
     }
     vc::Original original;
-    original.normalize = [keywords = KeywordNames(PropertyIn(values, "svn:keywords"))](std::string_view present) {
+    original.normalize = [keywords = KeywordNames(PropertyIn(entry->values, "svn:keywords"))](std::string_view present) {
         return Plain(present, true, keywords);
     };
     original.text = original.normalize(text.text);
@@ -850,6 +956,104 @@ bool StatusReader::Take(WPARAM run, vc::Snapshot& snapshot)
     snapshot_ = {};
     return true;
 }
+
+std::wstring RevertProperties(const std::filesystem::path& path)
+{
+    const std::filesystem::path program = tortoise::Program().parent_path() / L"svn.exe";
+    std::error_code error;
+    if (!program.is_absolute() || !std::filesystem::exists(program, error)) {
+        return L"This needs svn.exe. It comes with TortoiseSVN if \"command line client tools\" is chosen in its setup.";
+    }
+    std::vector<std::pair<std::string, std::string>> base;
+    std::vector<std::pair<std::string, std::string>> present;
+    try {
+        Roots roots;
+        const std::filesystem::path root = roots.Of(std::filesystem::is_directory(path, error) ? path : path.parent_path());
+        if (root.empty()) {
+            return path.native() + L" is in no working copy.";
+        }
+        sqlite::Database database(root / L".svn" / L"wc.db", {});
+        const std::optional<Entry> entry = ReadEntry(database, root, path);
+        if (!entry) {
+            return path.native() + L" is not versioned.";
+        }
+        base    = Properties(entry->base);
+        present = Properties(entry->values);
+    } catch (const sqlite::Error& failed) {
+        return failed.Message();
+    }
+    // The part after the last @ would be a revision.
+    const std::wstring target = L" \"" + path.native() + (path.native().find(L'@') != std::wstring::npos ? L"@\"" : L"\"");
+    const std::wstring start  = L"\"" + program.native() + L"\" --non-interactive ";
+    for (const auto& [name, value] : present) {
+        if (std::ranges::find(base, name, &std::pair<std::string, std::string>::first) == base.end()) {
+            if (std::wstring failed = RunHidden(start + L"propdel \"" + FromUtf8(name) + L"\"" + target); !failed.empty()) {
+                return failed;
+            }
+        }
+    }
+    for (const auto& property : base) {
+        if (std::ranges::find(present, property) != present.end()) {
+            continue;
+        }
+        const TemporaryFile file(property.second);
+        if (!file.Written()) {
+            return L"There is no temporary file for " + FromUtf8(property.first) + L".";
+        }
+        // Only the values of its own properties are texts for Subversion.
+        const std::wstring encoding = property.first.starts_with("svn:") ? L"--encoding UTF-8 " : L"";
+        if (std::wstring failed = RunHidden(start + L"propset --force " + encoding + L"-F \"" + file.Path().native() + L"\" \"" +
+                                            FromUtf8(property.first) + L"\"" + target);
+            !failed.empty()) {
+            return failed;
+        }
+    }
+    return {};
+}
+
+namespace configurator {
+
+std::filesystem::path Program()
+{
+    for (const HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+        for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
+            wchar_t path[MAX_PATH]{};
+            DWORD size = sizeof(path);
+            if (RegGetValueW(root, L"SOFTWARE\\VisualSVN\\VisualSVN Repository Configurator", L"RepoCfgPath",
+                             RRF_RT_REG_SZ | view, nullptr, path, &size) == ERROR_SUCCESS &&
+                GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+                return path;
+            }
+        }
+    }
+    return {};
+}
+
+std::wstring Run(const std::filesystem::path& folder, HWND window)
+{
+    std::wstring url;
+    try {
+        Roots roots;
+        if (const std::filesystem::path root = roots.Of(folder); !root.empty()) {
+            sqlite::Database database(root / L".svn" / L"wc.db", {});
+            sqlite::Statement repository(database, "SELECT root FROM repository WHERE id = (SELECT repos_id FROM nodes "
+                                                   "WHERE local_relpath = '' ORDER BY op_depth LIMIT 1)");
+            url = repository.Next() ? FromUtf8(repository.Text(0)) : L"";
+        }
+    } catch (const sqlite::Error& failed) {
+        return failed.Message();
+    }
+    if (!url.starts_with(L"http")) {
+        return L"The Repository Configurator is only for repositories on a VisualSVN Server, with http or https.";
+    }
+    // As VisualSVN starts it.
+    const std::wstring parameters = std::format(L"/hwnd {} \"{}\"", reinterpret_cast<uintptr_t>(window), url);
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(window, nullptr, Program().c_str(), parameters.c_str(), nullptr, SW_SHOWNORMAL));
+    return result > 32 ? std::wstring() : std::format(L"The Repository Configurator cannot be started (error {}).", result);
+}
+
+} // namespace configurator
 
 void OriginalReader::Start(std::vector<std::wstring> files, HWND window, UINT message)
 {

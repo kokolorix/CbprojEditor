@@ -581,6 +581,24 @@ void Draw(Graphics& g, Icon icon)
         g.FillPolygon(&fill, head, ARRAYSIZE(head));
         break;
     }
+    case Icon::Branch:
+    case Icon::Merge: {
+        const bool up = icon == Icon::Branch; // the arrows are at the two ends, otherwise at the common one
+        Line(g, kBlue, 2.0f, 8.0f, 14.0f, 8.0f, up ? 9.0f : 3.0f);
+        Line(g, kBlue, 2.0f, 8.0f, 9.0f, 3.5f, up ? 4.5f : 13.0f);
+        Line(g, kBlue, 2.0f, 8.0f, 9.0f, 12.5f, up ? 4.5f : 13.0f);
+        const PointF left[]{{1.2f, 6.8f}, {1.6f, 2.0f}, {6.2f, 3.4f}};
+        const PointF right[]{{14.8f, 6.8f}, {14.4f, 2.0f}, {9.8f, 3.4f}};
+        const PointF top[]{{4.4f, 5.4f}, {8.0f, 0.8f}, {11.6f, 5.4f}};
+        SolidBrush fill(kBlue);
+        if (up) {
+            g.FillPolygon(&fill, left, ARRAYSIZE(left));
+            g.FillPolygon(&fill, right, ARRAYSIZE(right));
+        } else {
+            g.FillPolygon(&fill, top, ARRAYSIZE(top));
+        }
+        break;
+    }
     case Icon::Unversioned: // files with a question mark
     case Icon::Ignored: {
         Box(g, ink, paper, 2.5f, 1.5f, 8.0f, 12.5f);

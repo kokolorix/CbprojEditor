@@ -1147,6 +1147,11 @@ void MainWindow::UpdateIcons()
                                    {IDM_SVN_ITEM_DIFF, Icon::Differences},
                                    {IDM_SVN_ITEM_LOG, Icon::History},
                                    {IDM_SVN_ITEM_REVERT, Icon::Revert},
+                                   {IDM_SVN_ITEM_EXPLORE, Icon::Folder},
+                                   {IDM_SVN_ITEM_BRANCH, Icon::Branch},
+                                   {IDM_SVN_ITEM_MERGE, Icon::Merge},
+                                   {IDM_SVN_ITEM_REVISION, Icon::UpdateCopy},
+                                   {IDM_SVN_ITEM_PROPS, Icon::Properties},
                                    {IDM_SVN_REFRESH, Icon::Reload},
                                    {IDM_SVN_ROOT, Icon::Folder}}) {
         bitmaps.push_back(CreateIconBitmap(icons_, {icon}));
@@ -1631,7 +1636,7 @@ void MainWindow::OnCommand(int id)
         }
         return;
     }
-    if (id >= IDM_SVN_COMMIT && id <= IDM_SVN_IGNORE_TYPES) {
+    if (id >= IDM_SVN_COMMIT && id <= IDM_SVN_ITEM_PROPS && !(id >= IDM_SVN_UNVERSIONED && id <= IDM_CHANGE_PREVIOUS)) {
         RunSvn(id, SelectedTarget());
         return;
     }
@@ -3250,7 +3255,7 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
         }
         break;
     default:
-        if (command >= IDM_SVN_ITEM_COMMIT && command <= IDM_SVN_IGNORE_TYPES) {
+        if (command >= IDM_SVN_ITEM_COMMIT && command <= IDM_SVN_ITEM_PROPS) {
             RunSvn(command, target);
         }
         break;

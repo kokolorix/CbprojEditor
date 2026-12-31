@@ -228,9 +228,19 @@ BEGIN
         MENUITEM "Show &Differences...",        IDM_SVN_ITEM_DIFF
         MENUITEM "Show &Log...",                IDM_SVN_ITEM_LOG
         MENUITEM "&Blame...",                   IDM_SVN_ITEM_BLAME
+        MENUITEM "Dis&k-Browser",               IDM_SVN_ITEM_EXPLORE
+        MENUITEM "Repo-Browser...",             IDM_SVN_ITEM_BROWSE
+        MENUITEM "Repository Confi&gurator...", IDM_SVN_CONFIGURATOR
+        MENUITEM SEPARATOR
+        MENUITEM "Branc&h...",                  IDM_SVN_ITEM_BRANCH
+        MENUITEM "S&witch...",                  IDM_SVN_ITEM_SWITCH
+        MENUITEM "&Merge...",                   IDM_SVN_ITEM_MERGE
+        MENUITEM SEPARATOR
         MENUITEM "&Add...",                     IDM_SVN_ITEM_ADD
         MENUITEM "Re&solve...",                 IDM_SVN_ITEM_RESOLVE
         MENUITEM "&Revert...",                  IDM_SVN_ITEM_REVERT
+        MENUITEM "Revert Properties Only...",   IDM_SVN_REVERT_PROPS
+        MENUITEM "Update To Revision...",       IDM_SVN_ITEM_REVISION
         POPUP "&Ignore"
         BEGIN
             MENUITEM "&Name",                   IDM_SVN_IGNORE_NAME
@@ -239,6 +249,7 @@ BEGIN
             MENUITEM "E&xtension, Recursively", IDM_SVN_IGNORE_TYPES
         END
         MENUITEM "Delete...",                   IDM_SVN_ITEM_DELETE
+        MENUITEM "Subversion Properties...",    IDM_SVN_ITEM_PROPS
         MENUITEM SEPARATOR
         MENUITEM "Ne&xt Change\tAlt+F3",        IDM_CHANGE_NEXT
         MENUITEM "Pre&vious Change\tShift+Alt+F3", IDM_CHANGE_PREVIOUS
