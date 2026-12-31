@@ -589,7 +589,7 @@ program run on until something else stops it.
 
 With Debug → Stop at Exceptions, the program stops where an exception of C++ or Delphi is thrown, with its class and its
 message in the status bar; otherwise only at those that nothing handles. Access violations and other errors of the processor
-always stop it. *Continue* passes the exception on to the program.
+always stop it. *Continue* passes the exception on to the program, and a step leads to the `catch` block that handles it.
 
 The output shows what the program writes with `OutputDebugString`, and its exit code. *End Program* ends it by force, and
 so does closing CbprojEditor, after a question. A program that runs as administrator needs CbprojEditor to do so as well.

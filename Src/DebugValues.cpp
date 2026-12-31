@@ -30,7 +30,7 @@ enum BasicType : ULONG {
     kChar16 = 32, kChar32 = 33, kChar8 = 34,
 };
 
-constexpr DWORD kDataIsStatic   = 7; // DataKind
+constexpr DWORD kDataIsStatic   = 8; // DataKind; 7 is an ordinary member
 constexpr DWORD kDataIsConstant = 9;
 
 constexpr size_t kMaxText     = 512; // characters
@@ -83,6 +83,23 @@ std::wstring Plain(std::wstring name)
     for (const std::wstring_view inner : {L"__1::", L"__cxx11::", L"__ndk1::"}) {
         for (size_t at = name.find(inner); at != name.npos; at = name.find(inner, at)) {
             name.erase(at, inner.size());
+        }
+    }
+    return name;
+}
+
+/// The strings of the standard library by their usual names.
+std::wstring Short(std::wstring name)
+{
+    constexpr std::pair<std::wstring_view, std::wstring_view> kNames[]{
+        {L"std::basic_string<char, std::char_traits<char>, std::allocator<char>>", L"std::string"},
+        {L"std::basic_string<char,std::char_traits<char>,std::allocator<char> >", L"std::string"},
+        {L"std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t>>", L"std::wstring"},
+        {L"std::basic_string<wchar_t,std::char_traits<wchar_t>,std::allocator<wchar_t> >", L"std::wstring"},
+    };
+    for (const auto& [whole, usual] : kNames) {
+        for (size_t at = name.find(whole); at != name.npos; at = name.find(whole, at)) {
+            name.replace(at, whole.size(), usual);
         }
     }
     return name;
@@ -180,8 +197,15 @@ std::wstring Values::TypeName(ULONG64 module, ULONG type, int depth) const
         return TypeName(module, below, depth + 1) + (Info<BOOL>(module, type, TI_GET_IS_REFERENCE).value_or(FALSE) ? L"&" : L"*");
     case kTagFunctionType:
         return TypeName(module, below, depth + 1);
-    case kTagArray:
-        return TypeName(module, below, depth + 1) + std::format(L"[{}]", Info<DWORD>(module, type, TI_GET_COUNT).value_or(0));
+    case kTagArray: { // the outer dimension comes first
+        std::wstring dimensions = std::format(L"[{}]", Info<DWORD>(module, type, TI_GET_COUNT).value_or(0));
+        DWORD element = below;
+        for (int i = 0; i < kMaxDepth && Info<DWORD>(module, element, TI_GET_SYMTAG) == kTagArray; ++i) {
+            dimensions += std::format(L"[{}]", Info<DWORD>(module, element, TI_GET_COUNT).value_or(0));
+            element = Info<DWORD>(module, element, TI_GET_TYPEID).value_or(0);
+        }
+        return TypeName(module, element, depth + 1) + dimensions;
+    }
     case kTagBasic:
         switch (Info<DWORD>(module, type, TI_GET_BASETYPE).value_or(0)) {
         case kVoid: return L"void";
@@ -540,7 +564,7 @@ std::wstring Values::Summary(const Object& object) const
 Description Values::Describe(const Object& original) const
 {
     Description result;
-    result.type = TypeName(original.module, original.type);
+    result.type = Short(TypeName(original.module, original.type));
     const Object object = Resolved(original);
     switch (Tag(object)) {
     case kTagBasic:
@@ -821,9 +845,17 @@ std::wstring Values::CppException(ULONG64 header) const
             }
             return result;
         };
-        std::wstring result = undecorated(text);
+        size_t pointers = 0; // "PKc" is const char*
+        std::string pointee = text;
+        while (pointee.size() > 1 && (pointee.front() == 'P' || pointee.front() == 'K')) {
+            pointers += pointee.front() == 'P' ? 1 : 0;
+            pointee.erase(0, 1);
+        }
+        std::wstring result = undecorated(pointee);
         if (result.empty()) {
             result.assign(text.begin(), text.end());
+        } else {
+            result.append(pointers, L'*');
         }
         result = Plain(result);
         // These have a pointer to their text after the virtual table. The object follows the header, which has 64 bytes.

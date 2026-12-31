@@ -33,7 +33,8 @@ constexpr int kMaxRounds  = 200; // of a step that leads through code without so
 constexpr int kMaxJumps   = 8;   // from an import to the function
 constexpr ULONG kMaxShift = 30;  // lines from a breakpoint to the next one with code
 
-constexpr DWORD kCppException    = 0x20474343; // of the Itanium ABI, which bcc64x uses
+constexpr DWORD kCppException    = 0xE36C6701; // of the runtime of bcc64x; its header is that of the Itanium ABI
+constexpr DWORD kGccException    = 0x20474343; // of other runtimes with that ABI
 constexpr DWORD kDelphiException = 0x0EEDFADE;
 
 struct ExceptionInfo {
@@ -41,6 +42,7 @@ struct ExceptionInfo {
     ULONG64 address = 0;
     std::vector<ULONG64> parameters;
     bool first = false; ///< The program may still handle it.
+    bool ofStep = false; ///< The user does not see it, but a step has to follow it.
 };
 
 std::wstring ErrorText(HRESULT result)
@@ -71,6 +73,7 @@ std::wstring EnvironmentBlock(const std::vector<std::pair<std::wstring, std::wst
         }
         FreeEnvironmentStringsW(block);
     }
+    variables[L"_NO_DEBUG_HEAP"] = L"1"; // the heap that Windows uses under a debugger is very slow
     for (const auto& [name, value] : own) {
         if (value.empty()) {
             variables.erase(name);
@@ -278,10 +281,12 @@ private:
         ULONG64 stack = 0; ///< Of the frame where it began.
         int rounds = 0;
         int jumps = 0;
+        bool entered = false; ///< It has passed the beginning of the function that it leads into.
     };
     /// A breakpoint for once.
     struct Target {
         std::vector<ULONG> ids;
+        std::vector<ULONG> catches; ///< Where the runtime begins to handle an exception.
         ULONG thread = DEBUG_ANY_ID;
         ULONG64 stack = 0;  ///< The least stack pointer, as the function may call itself.
         bool goOn = false;  ///< With the step.
@@ -291,12 +296,17 @@ private:
     bool ReturnTo(const DEBUG_STACK_FRAME& frame, bool goOn);
     void ClearTarget();
     void GoOnAfterInterrupt();
+    bool ReturnToBegin();
+    void AddCatches();
+    void OnCatch();
+    std::optional<ULONG64> AfterEntry(ULONG64 place) const;
 
     // --- Breakpoints ---
     struct Set {
         ULONG id = 0;
         ULONG64 module = 0;
     };
+    bool OfWindows(ULONG64 base) const;
     void AddModule(ULONG64 base);
     void Bind();
     void BindIn(ULONG64 module, const debug::Breakpoint& breakpoint);
@@ -355,6 +365,7 @@ private:
     bool bindWanted_   = false;
     bool interrupting_ = false;
     bool stopping_     = false;
+    bool killed_       = false;
     bool exited_       = false;
     bool started_      = false; ///< The breakpoint of the loader was passed.
     DWORD exitCode_    = 0;
@@ -404,6 +415,7 @@ HRESULT Debugger::Session::Open()
     client_->SetOutputCallbacksWide(this);
     client_->SetEventCallbacks(this);
     control_->SetCodeLevel(DEBUG_LEVEL_SOURCE);
+    control_->AddEngineOptions(DEBUG_ENGOPT_INITIAL_BREAK); // tells when the program can be interrupted, see started_
     symbols_->AddSymbolOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS);
     // Not the servers that an environment variable names; what matters is beside the files.
     symbols_->SetSymbolPathWide(std::filesystem::path(call_.program).parent_path().c_str());
@@ -419,7 +431,8 @@ bool Debugger::Session::Launch()
     std::wstring line = L'"' + call_.program + L'"' + (call_.parameters.empty() ? L"" : L" " + call_.parameters);
     const std::wstring environment = EnvironmentBlock(call_.variables);
     DEBUG_CREATE_PROCESS_OPTIONS options{};
-    options.CreateFlags = DEBUG_ONLY_THIS_PROCESS | DEBUG_CREATE_PROCESS_NO_DEBUG_HEAP; // that heap is very slow
+    // Not DEBUG_CREATE_PROCESS_NO_DEBUG_HEAP: the engine refuses it together with an environment (E_NOTIMPL).
+    options.CreateFlags = DEBUG_ONLY_THIS_PROCESS;
     const HRESULT result = client_->CreateProcessAndAttach2Wide(0, line.data(), &options, sizeof(options),
                                                                 call_.folder.empty() ? nullptr : call_.folder.c_str(),
                                                                 environment.c_str(), 0, DEBUG_ATTACH_DEFAULT);
@@ -441,6 +454,9 @@ void Debugger::Session::Run()
         RunCommands(paused_);
         if (paused_) {
             continue;
+        }
+        if (stopping_ && !killed_ && process_) { // it was not there yet when the user wanted to end it
+            killed_ = TerminateProcess(process_, 1) != FALSE;
         }
         if (stopping_ && std::chrono::steady_clock::now() > end_) {
             break;
@@ -532,7 +548,7 @@ void Debugger::Session::Stop()
     stopping_ = true;
     end_      = std::chrono::steady_clock::now() + kEndTime;
     if (process_) {
-        TerminateProcess(process_, 1);
+        killed_ = TerminateProcess(process_, 1) != FALSE;
     }
     if (paused_) {
         step_.reset();
@@ -565,13 +581,19 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
     case EXCEPTION_SINGLE_STEP:
         return DEBUG_STATUS_NO_CHANGE;
     case kCppException:
+    case kGccException:
     case kDelphiException:
         stop = stop || stopAtExceptions_;
+        if (!stop && step_ && !(target_ && !target_->catches.empty())) {
+            ULONG thread = DEBUG_ANY_ID;
+            system_->GetCurrentThreadId(&thread);
+            exception.ofStep = thread == step_->thread;
+        }
         break;
     default:
         break;
     }
-    if (!stop) {
+    if (!stop && !exception.ofStep) {
         return DEBUG_STATUS_GO_NOT_HANDLED;
     }
     exception_ = std::move(exception);
@@ -616,6 +638,17 @@ void Debugger::Session::OnStopped()
         Pause(L"The program has a breakpoint in its code here", false, true);
         return;
     }
+    if (exception && exception->ofStep) {
+        // The step would get lost, as the program goes on in a catch block, maybe in the same function.
+        if (step_) {
+            if (!target_) {
+                ReturnToBegin();
+            }
+            AddCatches();
+        }
+        Resume(DEBUG_STATUS_GO_NOT_HANDLED, false);
+        return;
+    }
     if (exception) {
         step_.reset();
         ClearTarget();
@@ -645,10 +678,16 @@ void Debugger::Session::OnStopped()
             ClearTarget();
             if (goOn && step_) {
                 StepNow();
+            } else if (step_) { // out of a function; the caller may have no source, as that of main
+                Land();
             } else {
                 step_.reset();
                 Pause({}, false, false);
             }
+        } else if (step_ && target_ && target_->thread == thread && std::ranges::any_of(hits, [this](ULONG id) {
+                       return std::ranges::find(target_->catches, id) != target_->catches.end();
+                   })) {
+            OnCatch();
         } else { // in a deeper call of the same function
             Resume(DEBUG_STATUS_GO, false);
         }
@@ -675,6 +714,16 @@ void Debugger::Session::Go(Step step)
     system_->GetCurrentThreadId(&next.thread);
     registers_->GetStackOffset(&next.stack);
     step_ = next;
+    if (passOn_) { // from an exception, each step leads to where it is handled
+        step_->stack = 0;
+        ClearTarget();
+        AddCatches();
+        if (target_) {
+            Resume(DEBUG_STATUS_GO, true);
+            return;
+        }
+        step_ = next;
+    }
     if (step == Step::Out) {
         if (frames_.size() < 2 || !ReturnTo(frames_[1], false)) {
             step_.reset();
@@ -705,7 +754,18 @@ void Debugger::Session::Land()
     control_->SetCodeLevel(DEBUG_LEVEL_SOURCE);
     ULONG64 place = 0;
     registers_->GetInstructionOffset(&place);
-    if (LineOf(place).second > 0 || ++step_->rounds > kMaxRounds) {
+    const bool hasSource = LineOf(place).second > 0;
+    if (hasSource && step_->step == Step::Into && !std::exchange(step_->entered, true)) {
+        // The parameters have no values yet where the function begins.
+        if (const std::optional<ULONG64> address = AfterEntry(place)) {
+            if (const std::optional<ULONG> id = AddAt(*address)) {
+                target_ = Target{.ids = {*id}, .thread = step_->thread};
+                Resume(DEBUG_STATUS_GO, false);
+                return;
+            }
+        }
+    }
+    if (hasSource || ++step_->rounds > kMaxRounds) {
         step_.reset();
         Pause({}, false, false);
         return;
@@ -755,21 +815,90 @@ void Debugger::Session::ClearTarget()
 {
     if (const std::optional<Target> target = std::exchange(target_, std::nullopt)) {
         std::ranges::for_each(target->ids, [this](ULONG id) { Remove(id); });
+        std::ranges::for_each(target->catches, [this](ULONG id) { Remove(id); });
     }
 }
 
 /// The program was only stopped to change breakpoints. A step that was under way has got lost by that.
 void Debugger::Session::GoOnAfterInterrupt()
 {
-    if (step_ && !target_) {
-        system_->SetCurrentThreadId(step_->thread);
-        const std::vector<DEBUG_STACK_FRAME> frames = Stack();
-        const auto began = std::ranges::find(frames, step_->stack, &DEBUG_STACK_FRAME::StackOffset);
-        if (began == frames.end() || !ReturnTo(*began, true)) {
+    if (step_ && !target_ && !ReturnToBegin()) {
+        step_.reset();
+    }
+    Resume(DEBUG_STATUS_GO, false);
+}
+
+/// Prepares a stop where the function returns to in which the step began.
+bool Debugger::Session::ReturnToBegin()
+{
+    system_->SetCurrentThreadId(step_->thread);
+    const std::vector<DEBUG_STACK_FRAME> frames = Stack();
+    const auto began = std::ranges::find(frames, step_->stack, &DEBUG_STACK_FRAME::StackOffset);
+    return began != frames.end() && ReturnTo(*began, true);
+}
+
+/// Prepares a stop where the runtime of C++ begins to handle an exception, in addition to the present target.
+void Debugger::Session::AddCatches()
+{
+    std::vector<ULONG> ids;
+    ULONG count    = 0;
+    ULONG unloaded = 0;
+    symbols_->GetNumberModules(&count, &unloaded);
+    for (ULONG i = 0; i < count; ++i) {
+        ULONG64 base = 0;
+        wchar_t name[256]{};
+        ULONG64 address = 0;
+        if (SUCCEEDED(symbols_->GetModuleByIndex(i, &base)) && !OfWindows(base) &&
+            SUCCEEDED(symbols_->GetModuleNameStringWide(DEBUG_MODNAME_MODULE, DEBUG_ANY_ID, base, name, ARRAYSIZE(name), nullptr)) &&
+            SUCCEEDED(symbols_->GetOffsetByNameWide((std::wstring(name) + L"!__cxa_begin_catch").c_str(), &address))) {
+            if (const std::optional<ULONG> id = AddAt(address)) {
+                ids.push_back(*id);
+            }
+        }
+    }
+    if (ids.empty()) {
+        return;
+    }
+    if (!target_) {
+        target_ = Target{.thread = step_->thread};
+    }
+    target_->catches = std::move(ids);
+}
+
+/// At the beginning of the function that the code of a catch block calls first.
+void Debugger::Session::OnCatch()
+{
+    const std::vector<DEBUG_STACK_FRAME> frames = Stack();
+    // One in a deeper call does not matter to the step.
+    if (frames.size() > 1 && frames[1].StackOffset >= step_->stack) {
+        step_->entered = true;
+        if (!ReturnTo(frames[1], false)) {
             step_.reset();
         }
     }
     Resume(DEBUG_STATUS_GO, false);
+}
+
+/// The next place with a line after the one where a function begins; nothing if the place is not such a one.
+std::optional<ULONG64> Debugger::Session::AfterEntry(ULONG64 place) const
+{
+    constexpr ULONG64 kMost = 512; // bytes
+    const auto inFunction = [this](ULONG64 address) {
+        ULONG64 distance = ~0ull;
+        return SUCCEEDED(symbols_->GetNameByOffsetWide(address, nullptr, 0, nullptr, &distance)) ? distance : ~0ull;
+    };
+    if (inFunction(place) != 0) {
+        return std::nullopt;
+    }
+    for (ULONG64 i = 1; i < kMost; ++i) {
+        ULONG line = 0;
+        ULONG64 distance = ~0ull;
+        if (SUCCEEDED(symbols_->GetLineByOffsetWide(place + i, &line, nullptr, 0, nullptr, &distance)) && distance == 0 &&
+            LineOf(place + i).second > 0) {
+            return inFunction(place + i) == i ? std::optional(place + i) : std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 void Debugger::Session::RunTo(const debug::Breakpoint& place)
@@ -809,14 +938,19 @@ void Debugger::Session::Attach()
     });
 }
 
-/// Those of Windows have no source here, and to look for it would only take time.
-void Debugger::Session::AddModule(ULONG64 base)
+bool Debugger::Session::OfWindows(ULONG64 base) const
 {
     wchar_t path[MAX_PATH * 4]{};
     wchar_t windows[MAX_PATH]{};
     GetWindowsDirectoryW(windows, ARRAYSIZE(windows));
-    if (SUCCEEDED(symbols_->GetModuleNameStringWide(DEBUG_MODNAME_IMAGE, DEBUG_ANY_ID, base, path, ARRAYSIZE(path), nullptr)) &&
-        _wcsnicmp(path, windows, wcslen(windows)) == 0) {
+    return SUCCEEDED(symbols_->GetModuleNameStringWide(DEBUG_MODNAME_IMAGE, DEBUG_ANY_ID, base, path, ARRAYSIZE(path), nullptr)) &&
+           _wcsnicmp(path, windows, wcslen(windows)) == 0;
+}
+
+/// Those of Windows have no source here, and to look for it would only take time.
+void Debugger::Session::AddModule(ULONG64 base)
+{
+    if (OfWindows(base)) {
         return;
     }
     symbols_->GetNameByOffsetWide(base + 0x1000, nullptr, 0, nullptr, nullptr); // loads the symbols
@@ -1040,7 +1174,7 @@ std::wstring Debugger::Session::TextOf(const ExceptionInfo& exception) const
         const std::wstring name    = values_.DelphiClass(parameter(1));
         const std::wstring message = values_.DelphiMessage(parameter(1));
         text = L"Exception " + (name.empty() ? L"of Delphi" : name) + (message.empty() ? L"" : L": " + message);
-    } else if (exception.code == kCppException) {
+    } else if (exception.code == kCppException || exception.code == kGccException) {
         const std::wstring name = values_.CppException(parameter(0));
         text = L"C++ exception" + (name.empty() ? L"" : L" " + name);
     } else {
@@ -1254,9 +1388,9 @@ std::wstring TakeName(std::wstring_view& rest)
 
 std::optional<Object> Debugger::Session::Find(const std::wstring& name) const
 {
-    // The one of the innermost block is the last one.
-    const auto local = std::find_if(locals_.rbegin(), locals_.rend(), [&name](const Member& other) { return other.name == name; });
-    if (local != locals_.rend()) {
+    // The one of the innermost block is the first one.
+    const auto local = std::ranges::find(locals_, name, &Member::name);
+    if (local != locals_.end()) {
         return local->object;
     }
     if (const auto self = std::ranges::find(locals_, L"this", &Member::name); self != locals_.end()) {
