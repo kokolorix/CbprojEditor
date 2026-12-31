@@ -789,6 +789,20 @@ is something in it. Add it to the version control to share the tools, or ignore 
 | Run with the debugger parameters | Program | `$(Target)` | `$(DebuggerArgs)` |
 | Search the selection | PowerShell | `Get-ChildItem $(ProjectDir) -Recurse -Include *.cpp, *.h` | `\| Select-String -SimpleMatch $(Selection)` |
 
+## Claude
+Some commands ask Claude, over the API of Anthropic. They need an API key of your own, whose account pays for the
+questions; a subscription of claude.ai has none. Edit → Claude → API Key, also in the settings, takes it, and *Test* there
+finds out whether it works, which costs nothing. Windows keeps the key encrypted in the Credential Manager, not in a file of
+CbprojEditor.
+
+Code goes to Anthropic only when such a command asks for it. Edit → Claude → Model chooses who answers: Claude Opus 5.6 is
+the default and the most capable, Claude Sonnet 5.6 costs half of it, and Claude Haiku 5.5 is the fastest and cheapest.
+Anthropic keeps what is sent to Opus 5.6 for 30 days; an account without data retention cannot use that model. If a model
+declines a question for safety reasons, the API may let another one of Claude answer it.
+
+For a gateway in front of the API, `Url` in the section `[Claude]` of the settings file has its address, such as
+`https://gateway.example.com`.
+
 ## Visual Studio
 Project → Generate Visual Studio Solution makes a `.slnx` next to the open group or
 project, and a `.vcxproj` with its `.vcxproj.filters` next to each `.cbproj`. Project →

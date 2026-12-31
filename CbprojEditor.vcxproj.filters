@@ -273,6 +273,18 @@
     <ClCompile Include="Src\NewFileDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ClaudeClient.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ClaudeKey.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ClaudeKeyDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindowClaude.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\ClearButton.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -695,6 +707,15 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ProjectUses.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ClaudeClient.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ClaudeKey.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ClaudeKeyDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ClearButton.h">
