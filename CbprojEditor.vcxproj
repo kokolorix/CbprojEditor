@@ -209,6 +209,7 @@
     <ClCompile Include="Src\ReferencesView.cpp" />
     <ClCompile Include="Src\Settings.cpp" />
     <ClCompile Include="Src\SettingsPage.cpp" />
+    <ClCompile Include="Src\ShellMenu.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
     <ClCompile Include="Src\main.cpp" />
     <ClCompile Include="Src\HistoryDialog.cpp" />
@@ -336,6 +337,7 @@
     <ClInclude Include="Src\ReferencesView.h" />
     <ClInclude Include="Src\Settings.h" />
     <ClInclude Include="Src\SettingsPage.h" />
+    <ClInclude Include="Src\ShellMenu.h" />
     <ClInclude Include="Src\Updater.h" />
     <ClInclude Include="Src\ToolFile.h" />
     <ClInclude Include="Src\BuildMessage.h" />
