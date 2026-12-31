@@ -104,6 +104,9 @@ struct ReferenceOptions {
 ///     File1=1,200,150,900,700,C:\Projects\Unit1.cpp
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
+///     [Claude]
+///     Model=claude-opus-5-6
+///     Url=https://api.anthropic.com
 ///
 /// Theme is system, light or dark. The widths and OutputHeight are at 96 DPI, and TextZoom is in points, added to the
 /// font size of the file view. Zoom is from versions with a smaller font. Designer is 1 if form files are shown in the designer and not as text;
@@ -129,6 +132,7 @@ struct ReferenceOptions {
 /// ScriptHeight are those of the dialog for a script, at 96 DPI. The tools are in a file of their own next to this
 /// one, CbprojEditor.tools, see ToolFile, and the colors of the build output in CbprojEditor.colors, see OutputColors.
 /// CbprojEditor.starts has the start parameters that the projects had, see StartHistory.h.
+/// The API key for Claude is not in the file, see ClaudeKey.h. Url is only read; it is for a gateway that is in front of the API.
 /// BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
@@ -265,6 +269,12 @@ std::wstring SaveOutputColors(const OutputColors& colors);
 /// Of the dialog for a script, at 96 DPI; 0 if it had none yet.
 SIZE LoadScriptSize();
 void SaveScriptSize(SIZE size);
+
+/// Which one of claude::kModels answers.
+size_t LoadClaudeModel();
+void SaveClaudeModel(size_t model);
+/// Of the API, without a slash at the end.
+std::wstring LoadClaudeUrl();
 
 /// The folder with the libraries of C++Builder, if it is set.
 std::filesystem::path LoadBdsLib();

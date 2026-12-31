@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 
+#include "ClaudeClient.h"
 #include "FileView.h"
 #include "FormDesigner.h"
 #include "Project.h"
@@ -26,6 +27,7 @@ constexpr wchar_t kRecent[] = L"Recent";
 constexpr wchar_t kFloatingFiles[] = L"FloatingFiles";
 constexpr wchar_t kWorkingFolders[] = L"WorkingFolders"; ///< Each entry is the folder, "|" and the group.
 constexpr wchar_t kExplorer[] = L"Explorer";
+constexpr wchar_t kClaude[] = L"Claude";
 constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
 constexpr int kMinWindowHeight = 150;
@@ -722,6 +724,26 @@ void SaveScriptSize(SIZE size)
     Prepare();
     WriteInt(kWindow, L"ScriptWidth", size.cx);
     WriteInt(kWindow, L"ScriptHeight", size.cy);
+}
+
+size_t LoadClaudeModel()
+{
+    return claude::FindModel(Read(kClaude, L"Model")).value_or(0);
+}
+
+void SaveClaudeModel(size_t model)
+{
+    Prepare();
+    Write(kClaude, L"Model", claude::kModels[model].id);
+}
+
+std::wstring LoadClaudeUrl()
+{
+    std::wstring url = Read(kClaude, L"Url");
+    url.erase(url.find_last_not_of(L'/') + 1);
+    // The key must not travel in the clear, except within this computer.
+    const bool safe = url.starts_with(L"https://") || url.starts_with(L"http://localhost:") || url.starts_with(L"http://127.0.0.1:");
+    return safe ? url : L"https://api.anthropic.com";
 }
 
 std::filesystem::path LoadBdsLib()

@@ -168,7 +168,18 @@ as soon as that is done. Enter or a double click goes to the place, F8 and
 Shift+F8 go to the next and the previous one, also from the text, and Ctrl+C copies the lines. Escape closes the list. If the
 output of a build is open as well, tabs below switch between the two.
 
-For that, the C++ files of all open projects and the headers they include, also those of C++Builder, are read in the
+While C++ is typed, a list suggests what may follow: from the second letter of a word on the variables of the function, the
+members of the class and what the headers declare, and behind `.`, `->` and `::` the members, also of smart pointers and
+containers. Beside the list is the declaration of the selected name with the comment for it. The beginnings of the words in a
+name are enough, as `BC` for `ButtonClick`, and so is a part of it. Enter, Tab or a click takes the selected name; a `.` behind a
+pointer then becomes `->`. As long as nothing fits well, the name has only a frame, and Enter remains a new line. Escape
+closes the list. Edit → Suggestions (Ctrl+Space) opens it anywhere, also before the first letter.
+
+Behind the bracket of a call its parameters are shown, with the present one in bold; Up and Down choose
+among overloads, and Edit → Parameters (Ctrl+Shift+Space) brings them back. A name under the mouse shows its declaration.
+View → Suggestions While Typing and Quick Info under the Mouse switch both off; the keys still work then.
+
+For all that, the C++ files of all open projects and the headers they include, also those of C++Builder, are read in the
 background, and again when they have changed; what is not saved yet counts as well. It is not a compiler: macros
 are not expanded, and of `#if` both branches count.
 
@@ -788,6 +799,20 @@ is something in it. Add it to the version control to share the tools, or ignore 
 | Build | Cmd | `call "$(BDS)\bin\rsvars.bat"` | `&& msbuild $(Project) /p:Config=$(Config) /p:Platform=$(Platform)` |
 | Run with the debugger parameters | Program | `$(Target)` | `$(DebuggerArgs)` |
 | Search the selection | PowerShell | `Get-ChildItem $(ProjectDir) -Recurse -Include *.cpp, *.h` | `\| Select-String -SimpleMatch $(Selection)` |
+
+## Claude
+Some commands ask Claude, over the API of Anthropic. They need an API key of your own, whose account pays for the
+questions; a subscription of claude.ai has none. Edit → Claude → API Key, also in the settings, takes it, and *Test* there
+finds out whether it works, which costs nothing. Windows keeps the key encrypted in the Credential Manager, not in a file of
+CbprojEditor.
+
+Code goes to Anthropic only when such a command asks for it. Edit → Claude → Model chooses who answers: Claude Opus 5.6 is
+the default and the most capable, Claude Sonnet 5.6 costs half of it, and Claude Haiku 5.5 is the fastest and cheapest.
+Anthropic keeps what is sent to Opus 5.6 for 30 days; an account without data retention cannot use that model. If a model
+declines a question for safety reasons, the API may let another one of Claude answer it.
+
+For a gateway in front of the API, `Url` in the section `[Claude]` of the settings file has its address, such as
+`https://gateway.example.com`.
 
 ## Visual Studio
 Project → Generate Visual Studio Solution makes a `.slnx` next to the open group or
