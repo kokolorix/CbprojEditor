@@ -8,8 +8,12 @@ namespace vc {
 
 State Combine(State a, State b)
 {
+    const auto unknown = [](State state) { return state == State::None || state == State::Unversioned; };
+    if (unknown(a) && unknown(b)) {
+        return std::max(a, b);
+    }
     const auto whole = [](State state) { // what the change of a part is for the whole
-        return state == State::Unversioned || (IsChanged(state) && state != State::Conflicted) ? State::Modified : state;
+        return state >= State::Unversioned && state != State::Conflicted ? State::Modified : state;
     };
     return std::max(whole(a), whole(b));
 }
@@ -62,7 +66,10 @@ State Snapshot::Guess(const std::filesystem::path& path) const
         return State::None;
     }
     const std::wstring key = KeyOf(path);
-    const auto change = std::ranges::find_if(copy->changes, [&](const Change& other) { return KeyOf(copy->root / other.path) == key; });
+    const auto change = std::ranges::find_if(copy->changes, [&](const Change& other) {
+        const std::wstring changed = KeyOf(copy->root / other.path);
+        return changed == key || (other.state == State::Unversioned && other.folder && key.starts_with(changed + L'\\'));
+    });
     return change == copy->changes.end() ? State::Normal : change->state;
 }
 

@@ -484,11 +484,21 @@ vc::WorkingCopy ReadCopy(const std::filesystem::path& root, const std::unordered
             folders.emplace(std::move(key), &node);
         }
     }
+    std::unordered_set<std::wstring> unversioned; // the folders that are in the changes already
     for (const auto& [key, path] : wanted) {
         if (!versioned.contains(key) && GetFileAttributesW(Extended(root / path).c_str()) != INVALID_FILE_ATTRIBUTES &&
             !IsIgnored(folders, key)) {
             keys[keyOf(path)] = State::Unversioned;
-            copy.changes.push_back({path, State::Unversioned});
+            // Of a folder that is not versioned itself only the topmost one, like svn status.
+            size_t end = path.find(L'\\');
+            while (end != std::wstring::npos && folders.contains(key.substr(0, end))) {
+                end = path.find(L'\\', end + 1);
+            }
+            if (end == std::wstring::npos) {
+                copy.changes.push_back({path, State::Unversioned});
+            } else if (unversioned.insert(key.substr(0, end)).second) {
+                copy.changes.push_back({path.substr(0, end), State::Unversioned, true});
+            }
         } else if (!versioned.contains(key)) {
             keys[keyOf(path)] = State::None;
         }

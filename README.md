@@ -242,7 +242,7 @@ yellow for a change, red for a conflict or a missing file, and a ring for a file
 a project show whether there is a change in them. The tooltip names the state.
 
 The page *Pending Changes* (Ctrl+Shift+G) lists by folder what is changed in the whole working copy, also files that are in no
-project, and the files of the projects that are not versioned yet. A click shows the file, a double click or Enter its
+project, and the files of the projects that are not versioned yet, or the folder if all of it is not. A click shows the file, a double click or Enter its
 differences. The buttons above commit and update the working copy, show the differences and the log of the selection, revert
 it, and check for modifications on the server as well.
 

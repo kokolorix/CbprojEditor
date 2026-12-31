@@ -23,7 +23,8 @@ enum class State : uint8_t {
 };
 
 inline bool IsChanged(State state) { return state >= State::Added; }
-/// Of everything that a node contains: a conflict comes first, then any other change.
+/// Of everything that a node contains: a conflict comes first, then any other change. Not versioned is only a node without
+/// anything that is.
 State Combine(State a, State b);
 /// Such as "modified"; empty for None.
 const wchar_t* Text(State state);
@@ -40,7 +41,7 @@ struct Change {
 struct WorkingCopy {
     std::filesystem::path root;
     std::wstring error;          ///< Why its state cannot be read; empty if it can.
-    std::vector<Change> changes; ///< By path. Of a folder that is added or deleted as a whole only that one.
+    std::vector<Change> changes; ///< By path. Of a folder that is added, deleted or not versioned as a whole only that one.
 
     bool operator==(const WorkingCopy&) const = default;
 };
