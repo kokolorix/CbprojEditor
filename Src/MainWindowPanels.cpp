@@ -20,8 +20,8 @@ constexpr int kFloatShift  = 32;  // from where the panel was
 
 const wchar_t* MainWindow::PanelCaption(Panel panel)
 {
-    constexpr const wchar_t* kNames[kPanels]{L"Projects",   L"Working Files", L"Filesystem", L"Saved Searches",
-                                             L"Properties", L"Output",        L"References"};
+    constexpr const wchar_t* kNames[kPanels]{L"Projects",       L"Working Files", L"Pending Changes", L"Filesystem",
+                                             L"Saved Searches", L"Properties",    L"Output",          L"References"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -81,6 +81,8 @@ std::vector<HWND> MainWindow::PanelWindows(Panel panel) const
         return {filter_.Handle(), tree_.Handle()};
     case Panel::WorkingFiles:
         return {working_.Handle()};
+    case Panel::Changes:
+        return {changes_.Handle()};
     case Panel::Filesystem:
         return {explorer_.Handle()};
     case Panel::Searches:
@@ -109,6 +111,9 @@ void MainWindow::SetPanelFont(Panel panel, HFONT font, UINT dpi)
         break;
     case Panel::WorkingFiles:
         working_.SetFont(font, dpi);
+        break;
+    case Panel::Changes:
+        changes_.SetFont(font, dpi);
         break;
     case Panel::Filesystem:
         explorer_.SetFont(font, dpi);
@@ -145,6 +150,9 @@ void MainWindow::MovePanel(Panel panel, RECT area)
     }
     case Panel::WorkingFiles:
         working_.Move(area);
+        break;
+    case Panel::Changes:
+        changes_.Move(area);
         break;
     case Panel::Filesystem:
         explorer_.Move(area);

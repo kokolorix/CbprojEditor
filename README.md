@@ -46,8 +46,8 @@ the required files. Escape clears the field, and so does the gray cross at its r
 fields for a search or a filter have; the tree is then as it was before.
 
 The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, see *Open files*), the
-*Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S) and the *Properties* (F4). At first the working files
-and the properties are on the right. Each of these pages
+*Pending Changes* (Ctrl+Shift+G, see *Subversion*), the *Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S)
+and the *Properties* (F4). At first the working files, the pending changes and the properties are on the right. Each of these pages
 except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
 of the tab, in View → Pages on the Right or in the settings. With
 the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
@@ -234,6 +234,26 @@ page that is known, such as a method, is looked up with the search of the DocWik
 Without anything of these its main page opens. The pages are those for the
 version of C++Builder that is installed, see *Settings*, or for the latest one. The
 status bar shows the address.
+
+## Subversion
+
+If the projects are in a working copy of Subversion, a dot before each node of the tree shows its state: green for unchanged,
+yellow for a change, red for a conflict or a missing file, and a ring for a file that is not versioned. A unit, a folder and
+a project show whether there is a change in them. The tooltip names the state.
+
+The page *Pending Changes* (Ctrl+Shift+G) lists by folder what is changed in the whole working copy, also files that are in no
+project, and the files of the projects that are not versioned yet, or the folder if all of it is not. A click shows the file, a double click or Enter its
+differences. The buttons above commit and update the working copy, show the differences and the log of the selection, revert
+it, and check for modifications on the server as well.
+
+The menu Subversion has the commands for the working copy and for what is selected; the latter are also in the context menus
+of the tree, of the tabs and of the page. A unit stands for all its files, a project for all of its own. They open the dialogs
+of TortoiseSVN, which has to be installed for that. What an update or a revert has changed is read again when the dialog is
+closed.
+
+The state is read from the database of the working copy (`.svn\wc.db`, Subversion 1.7 and later) without asking the server
+and without changing anything there: when projects are opened, after saving, when the window becomes active, and with
+Subversion → Refresh the State.
 
 ## Command line
 ```

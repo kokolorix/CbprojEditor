@@ -5,6 +5,8 @@
 
 #include <initializer_list>
 
+#include "VersionControl.h"
+
 /// Index into the image list that CreateIcons() returns.
 enum class Icon {
     Group,
@@ -71,6 +73,10 @@ enum class Icon {
     PanelLeft, ///< This and the next two show and hide what is around the file.
     PanelBottom,
     PanelRight,
+    Commit, ///< This and the next ones are for version control.
+    UpdateCopy,
+    Differences,
+    Revert,
     Check, ///< For a menu, see CreateIconBitmap().
     Count
 };
@@ -79,6 +85,15 @@ enum class Icon {
 /// a dark background.
 /// The caller destroys the list. GDI+ must be running.
 HIMAGELIST CreateIcons(int size, bool dark);
+/// The states of version control, for TVSIL_STATE of a tree. The picture of a state is the one after its value, see
+/// StatePicture(); that of vc::State::None is empty, so that the texts line up.
+///
+/// @param height  In pixels, not larger than that of the other icons.
+/// @param dots    Narrow ones that tell by their color, otherwise signs such as a pen.
+/// The caller destroys the list. GDI+ must be running.
+HIMAGELIST CreateStateIcons(int height, bool dark, bool dots);
+/// For the state of a tree item, with TVIS_STATEIMAGEMASK.
+inline UINT StatePicture(vc::State state) { return INDEXTOSTATEIMAGEMASK(static_cast<UINT>(state) + 1); }
 /// Some of them side by side for a menu, usually one; Icon::Count leaves a place empty. The caller deletes it.
 HBITMAP CreateIconBitmap(HIMAGELIST icons, std::initializer_list<Icon> row);
 /// Next to the text of a command. The menu does not own the bitmap.

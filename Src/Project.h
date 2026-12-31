@@ -213,6 +213,9 @@ void DescribeGroup(ProjectGroup& group);
 /// The number of projects that could not be read.
 size_t FailedProjects(const ProjectGroup& group);
 
+/// Whether one of its configurations imports the file.
+bool UsesOptionSet(const Project& project, const std::filesystem::path& file);
+
 /// The folder with the ID, also below others, or nullptr.
 const VirtualFolder* FindFolder(const std::vector<VirtualFolder>& folders, std::wstring_view id);
 

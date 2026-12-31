@@ -553,6 +553,34 @@ void Draw(Graphics& g, Icon icon)
         Line(g, kPurple, 1.4f, 2.5f, 6.0f, 14.0f, 6.0f);
         Line(g, kPurple, 1.4f, 2.0f, 10.0f, 13.5f, 10.0f);
         break;
+    case Icon::Commit:
+        Line(g, kGreen, 2.2f, 8.0f, 11.5f, 8.0f, 2.5f);
+        Line(g, kGreen, 2.2f, 8.0f, 2.2f, 4.0f, 6.2f);
+        Line(g, kGreen, 2.2f, 8.0f, 2.2f, 12.0f, 6.2f);
+        Line(g, ink, 1.6f, 2.5f, 14.2f, 13.5f, 14.2f);
+        break;
+    case Icon::UpdateCopy:
+        Line(g, kBlue, 2.2f, 8.0f, 1.5f, 8.0f, 10.5f);
+        Line(g, kBlue, 2.2f, 8.0f, 11.0f, 4.0f, 7.0f);
+        Line(g, kBlue, 2.2f, 8.0f, 11.0f, 12.0f, 7.0f);
+        Line(g, ink, 1.6f, 2.5f, 14.2f, 13.5f, 14.2f);
+        break;
+    case Icon::Differences:
+        Box(g, ink, paper, 1.5f, 2.5f, 5.5f, 11.0f);
+        Box(g, ink, paper, 9.0f, 2.5f, 5.5f, 11.0f);
+        Line(g, kRed, 1.6f, 3.0f, 6.0f, 5.6f, 6.0f);
+        Line(g, kGreen, 1.6f, 10.5f, 6.0f, 13.1f, 6.0f);
+        Line(g, kGreen, 1.6f, 10.5f, 9.0f, 13.1f, 9.0f);
+        break;
+    case Icon::Revert: {
+        Pen pen(kBlue, 2.0f);
+        g.DrawArc(&pen, 3.0f, 4.5f, 10.0f, 9.0f, 250.0f, 200.0f);
+        Line(g, kBlue, 2.0f, 6.5f, 4.6f, 3.0f, 4.6f);
+        const PointF head[]{{5.6f, 0.8f}, {5.6f, 8.4f}, {0.8f, 4.6f}};
+        SolidBrush fill(kBlue);
+        g.FillPolygon(&fill, head, ARRAYSIZE(head));
+        break;
+    }
     case Icon::Check:
         Line(g, ink, 2.0f, 3.0f, 8.0f, 6.7f, 11.7f);
         Line(g, ink, 2.0f, 6.0f, 11.7f, 13.0f, 4.5f);
@@ -562,29 +590,131 @@ void Draw(Graphics& g, Icon icon)
     }
 }
 
+/// On a grid of 10 x 16 units.
+void DrawDot(Graphics& g, vc::State state)
+{
+    if (state == vc::State::None) {
+        return;
+    }
+    const RectF area(2.0f, 5.0f, 6.0f, 6.0f);
+    if (state == vc::State::Unversioned) {
+        Pen ring(ink, 1.4f);
+        g.DrawEllipse(&ring, area);
+        return;
+    }
+    SolidBrush fill(state == vc::State::Normal                                      ? kGreen
+                    : state == vc::State::Conflicted || state == vc::State::Missing ? kRed
+                                                                                    : kWarning);
+    g.FillEllipse(&fill, area);
+}
+
+/// On a grid of 16 x 16 units.
+void DrawSign(Graphics& g, vc::State state)
+{
+    switch (state) {
+    case vc::State::Normal: // a folder that has changes below
+        Line(g, kGreen, 2.0f, 3.0f, 8.5f, 6.5f, 12.0f);
+        Line(g, kGreen, 2.0f, 6.0f, 12.0f, 13.0f, 4.0f);
+        break;
+    case vc::State::Added:
+        Line(g, kGreen, 2.4f, 8.0f, 3.0f, 8.0f, 13.0f);
+        Line(g, kGreen, 2.4f, 3.0f, 8.0f, 13.0f, 8.0f);
+        break;
+    case vc::State::Modified: {
+        const GraphicsState before = g.Save();
+        g.TranslateTransform(8.0f, 8.0f);
+        g.RotateTransform(45.0f);
+        SolidBrush body(kWarning);
+        g.FillRectangle(&body, -1.9f, -7.0f, 3.8f, 10.0f);
+        const PointF tip[]{{-1.9f, 3.6f}, {1.9f, 3.6f}, {0.0f, 7.4f}};
+        SolidBrush point(ink);
+        g.FillPolygon(&point, tip, ARRAYSIZE(tip));
+        g.Restore(before);
+        break;
+    }
+    case vc::State::Replaced:
+        Circle(g);
+        break;
+    case vc::State::Deleted:
+        Line(g, kRed, 2.4f, 3.5f, 3.5f, 12.5f, 12.5f);
+        Line(g, kRed, 2.4f, 12.5f, 3.5f, 3.5f, 12.5f);
+        break;
+    case vc::State::Missing:
+    case vc::State::Conflicted: {
+        const PointF triangle[]{{8.0f, 1.0f}, {15.0f, 14.0f}, {1.0f, 14.0f}};
+        SolidBrush fill(state == vc::State::Missing ? kWarning : kRed);
+        g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
+        const Color mark = state == vc::State::Missing ? Color(255, 60, 60, 60) : kWhite;
+        Line(g, mark, 1.8f, 8.0f, 5.5f, 8.0f, 9.8f);
+        Line(g, mark, 1.8f, 8.0f, 11.2f, 8.0f, 13.0f);
+        break;
+    }
+    case vc::State::Unversioned: {
+        Pen pen(ink, 1.8f);
+        g.DrawArc(&pen, 4.8f, 2.2f, 6.0f, 6.0f, 180.0f, 225.0f);
+        Line(g, ink, 1.8f, 8.0f, 9.0f, 8.0f, 10.4f);
+        Line(g, ink, 1.8f, 8.0f, 12.0f, 8.0f, 13.8f);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void SetColors(bool dark)
+{
+    ink   = dark ? Color(255, 190, 190, 190) : Color(255, 90, 90, 90);
+    paper = dark ? Color(255, 50, 50, 50) : kWhite;
+}
+
+/// Draws an icon on a grid that is 16 units high.
+template <typename F>
+void AddIcon(HIMAGELIST list, int width, int height, const F& draw)
+{
+    Bitmap bitmap(width, height, PixelFormat32bppARGB);
+    {
+        Graphics g(&bitmap);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        g.ScaleTransform(height / 16.0f, height / 16.0f);
+        draw(g);
+    }
+    HICON icon = nullptr;
+    if (bitmap.GetHICON(&icon) == Ok) {
+        ImageList_AddIcon(list, icon);
+        DestroyIcon(icon);
+    }
+}
+
 } // namespace
 
 HIMAGELIST CreateIcons(int size, bool dark)
 {
-    ink   = dark ? Color(255, 190, 190, 190) : Color(255, 90, 90, 90);
-    paper = dark ? Color(255, 50, 50, 50) : kWhite;
-
+    SetColors(dark);
     constexpr int count = static_cast<int>(Icon::Count);
     HIMAGELIST list = ImageList_Create(size, size, ILC_COLOR32, count, 0);
     for (int i = 0; list && i < count; ++i) {
-        Bitmap bitmap(size, size, PixelFormat32bppARGB);
-        {
-            Graphics g(&bitmap);
-            g.SetSmoothingMode(SmoothingModeAntiAlias);
-            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-            g.ScaleTransform(size / 16.0f, size / 16.0f);
-            Draw(g, static_cast<Icon>(i));
-        }
-        HICON icon = nullptr;
-        if (bitmap.GetHICON(&icon) == Ok) {
-            ImageList_AddIcon(list, icon);
-            DestroyIcon(icon);
-        }
+        AddIcon(list, size, size, [i](Graphics& g) { Draw(g, static_cast<Icon>(i)); });
+    }
+    return list;
+}
+
+HIMAGELIST CreateStateIcons(int height, bool dark, bool dots)
+{
+    SetColors(dark);
+    const int width     = dots ? MulDiv(height, 10, 16) : height;
+    constexpr int count = static_cast<int>(vc::State::Conflicted) + 1;
+    HIMAGELIST list = ImageList_Create(width, height, ILC_COLOR32, count + 1, 0);
+    for (int i = -1; list && i < count; ++i) { // a tree never shows the first one
+        AddIcon(list, width, height, [i, dots](Graphics& g) {
+            const auto state = static_cast<vc::State>(std::max(i, 0));
+            if (state == vc::State::None) { // a picture without any alpha would be taken for a black one
+                const SolidBrush faint(Color(1, 128, 128, 128));
+                g.FillRectangle(&faint, 0, 0, 1, 1);
+                return;
+            }
+            dots ? DrawDot(g, state) : DrawSign(g, state);
+        });
     }
     return list;
 }

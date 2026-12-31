@@ -14,6 +14,7 @@
 #include "Icons.h"
 #include "NamePattern.h"
 #include "Project.h"
+#include "VersionControl.h"
 
 /// By the extension.
 Icon FileIcon(const std::wstring& path);
@@ -132,6 +133,10 @@ public:
     /// and what the filter hides would no longer be the selected one.
     bool GettingFocus() const { return gettingFocus_; }
 
+    /// The state of the files in version control, as a dot before each node. A project and a folder show whether there is a
+    /// change in them. The snapshot has to stay until the next call.
+    void SetStates(const vc::Snapshot& states);
+
     /// For TVN_ITEMEXPANDING: adds the nodes below a project.
     void OnItemExpanding(const NMTREEVIEWW& change);
     /// Answers TVN_GETINFOTIP with the full path of the node.
@@ -184,6 +189,9 @@ private:
     static std::vector<Node> MakeLevels(const ProjectGroup& group);
 
     HTREEITEM Insert(HTREEITEM parent, Node node);
+    vc::State StateOf(const Project& project) const;
+    vc::State UpdateStates(HTREEITEM item);
+    void UpdateAllStates();
     void Build();
     void Rebuild();
     void InsertProjects(HTREEITEM parent);
@@ -209,6 +217,8 @@ private:
     bool gettingFocus_ = false;
     HTREEITEM dropTarget_ = nullptr; ///< Of a file that is dragged.
     ProjectGroup content_;
+    const vc::Snapshot* states_ = nullptr;
+    bool pictures_ = false; ///< The nodes show the states.
     std::vector<Node> nodes_; ///< An item's lParam is the index. Without the children.
 
     bool byName_ = false; ///< The order of the projects.

@@ -391,7 +391,74 @@ void ProjectTree::Populate(HTREEITEM item)
     for (Node& node : MakeContent(*std::exchange(info->pending, nullptr))) {
         Insert(item, std::move(node));
     }
+    if (states_ && !states_->copies.empty()) {
+        UpdateStates(item);
+    }
 }
+
+// --- Version control ---
+
+void ProjectTree::SetStates(const vc::Snapshot& states)
+{
+    const RedrawLock lock(tree_);
+    states_ = &states;
+    UpdateAllStates();
+}
+
+/// Of all its files, whether they have nodes already or not.
+vc::State ProjectTree::StateOf(const Project& project) const
+{
+    vc::State state = states_->Of(project.path.native());
+    const auto add  = [&](const std::wstring& path) { state = vc::Combine(state, states_->Of(path)); };
+    for (const SourceFile& file : project.files) {
+        add(file.path);
+        std::ranges::for_each(file.members, add, &SourceFile::path);
+    }
+    const auto addOptionSets = [&add](const std::vector<OptionSet>& sets) {
+        std::ranges::for_each(sets, [&add](const OptionSet& set) { add(set.path.native()); });
+    };
+    const auto addConfigurations = [&](const auto& self, const std::vector<BuildConfiguration>& configurations) -> void {
+        for (const BuildConfiguration& configuration : configurations) {
+            addOptionSets(configuration.optionSets);
+            self(self, configuration.children);
+        }
+    };
+    addOptionSets(project.baseOptionSets);
+    addConfigurations(addConfigurations, project.configurations);
+    return state;
+}
+
+/// Of the node and those below, as far as they are there. Returns that of the node.
+vc::State ProjectTree::UpdateStates(HTREEITEM item)
+{
+    const Node& node = *Info(item);
+    HTREEITEM child  = TreeView_GetChild(tree_, item);
+    vc::State state  = node.file && !node.file->empty() ? states_->Of(*node.file) : vc::State::None;
+    for (; child; child = TreeView_GetNextSibling(tree_, child)) {
+        state = vc::Combine(state, UpdateStates(child));
+    }
+    if (node.project) {
+        state = StateOf(*node.project); // with a filter not everything has a node
+    }
+    const UINT picture = states_->copies.empty() ? 0 : StatePicture(state);
+    if ((TreeView_GetItemState(tree_, item, TVIS_STATEIMAGEMASK) & TVIS_STATEIMAGEMASK) != picture) {
+        TreeView_SetItemState(tree_, item, picture, TVIS_STATEIMAGEMASK);
+    }
+    return state;
+}
+
+void ProjectTree::UpdateAllStates()
+{
+    if (!states_ || (states_->copies.empty() && !pictures_)) {
+        return;
+    }
+    pictures_ = !states_->copies.empty();
+    for (HTREEITEM item = TreeView_GetRoot(tree_); item; item = TreeView_GetNextSibling(tree_, item)) {
+        UpdateStates(item);
+    }
+}
+
+// --- What is shown ---
 
 void ProjectTree::OnItemExpanding(const NMTREEVIEWW& change)
 {
@@ -412,6 +479,7 @@ void ProjectTree::Show(ProjectGroup group, bool again)
     content_         = std::move(group);
     updating_ = true;
     Build();
+    UpdateAllStates();
     updating_ = false;
 }
 
@@ -567,6 +635,7 @@ void ProjectTree::Rebuild()
     TreeView_DeleteAllItems(tree_);
     nodes_.clear();
     Build();
+    UpdateAllStates();
     updating_ = false;
 }
 
@@ -668,6 +737,7 @@ void ProjectTree::Update(const std::function<void(ProjectGroup&)>& change)
     nodes_.clear(); // they point into the content
     change(content_);
     Build();
+    UpdateAllStates();
     if (const HTREEITEM item = FindPath(top, false)) {
         TreeView_SelectSetFirstVisible(tree_, item);
     }
@@ -1067,7 +1137,12 @@ void ProjectTree::OnGetInfoTip(NMTVGETINFOTIPW& tip) const
 {
     const auto index = static_cast<size_t>(tip.lParam);
     if (index < nodes_.size() && tip.cchTextMax > 0) {
-        wcsncpy_s(tip.pszText, static_cast<size_t>(tip.cchTextMax), nodes_[index].tip.c_str(), _TRUNCATE);
+        const Node& node  = nodes_[index];
+        std::wstring text = node.tip;
+        if (const vc::State state = states_ && node.file ? states_->Of(*node.file) : vc::State::None; state != vc::State::None) {
+            text += std::wstring(L"\r\nSubversion: ") + vc::Text(state);
+        }
+        wcsncpy_s(tip.pszText, static_cast<size_t>(tip.cchTextMax), text.c_str(), _TRUNCATE);
     }
 }
 

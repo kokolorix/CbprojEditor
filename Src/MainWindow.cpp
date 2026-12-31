@@ -67,6 +67,7 @@ constexpr int kDocumentTabsId  = 117;
 constexpr int kReferencesId    = 118;
 constexpr int kBottomTabsId    = 119;
 constexpr int kTitleId         = 120;
+constexpr int kChangesId       = 121;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -124,15 +125,6 @@ void ForEachOptionSet(P& project, const F& take)
     };
     std::ranges::for_each(project.baseOptionSets, take);
     below(below, project.configurations);
-}
-
-bool UsesOptionSet(const Project& project, const std::filesystem::path& file)
-{
-    bool found = false;
-    if (EqualNoCase(file.extension().native(), L".optset")) {
-        ForEachOptionSet(project, [&](const OptionSet& set) { found = found || EqualNoCase(set.path.native(), file.native()); });
-    }
-    return found;
 }
 
 /// The positions of a file's elements in the project, with those of the unit's other files.
@@ -349,6 +341,8 @@ MainWindow::~MainWindow()
 {
     if (icons_) {
         ImageList_Destroy(icons_);
+        ImageList_Destroy(stateDots_);
+        ImageList_Destroy(stateSigns_);
     }
     std::ranges::for_each(menuBitmaps_, DeleteObject);
     if (font_) {
@@ -469,6 +463,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kReferencesMessage:
         OnReferencesFound(wParam);
         return 0;
+    case kStatusMessage:
+        OnStatusRead(wParam);
+        return 0;
+    case kTortoiseMessage:
+        --tortoises_;
+        OnTortoiseClosed();
+        return 0;
     case kSearchedMessage:
         OnContentsSearched(wParam);
         return 0;
@@ -517,6 +518,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (wParam) {
             PostMessageW(hwnd_, kVariablesMessage, 0, 0);
             symbols_.Refresh();
+            RefreshChanges();
         }
         break;
     case WM_ENABLE:
@@ -525,6 +527,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (wParam) {
             PostMessageW(hwnd_, kVariablesMessage, 0, 0);
+        }
+        if (wParam && tortoiseClosed_) {
+            tortoiseClosed_ = false;
+            ++tortoises_; // it counts again
+            PostMessageW(hwnd_, kTortoiseMessage, 0, 0);
         }
         if (wParam && handedOver_) { // a dialog was closed
             PostMessageW(hwnd_, kHandOverMessage, 0, 0);
@@ -997,6 +1004,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         generator_.Cancel();
         buildRun_.Stop();
         referenceSearch_.Cancel();
+        statusReader_.Cancel();
         symbols_.Stop();
         RemoveBuildSolution();
         Updater::Stop();
@@ -1017,7 +1025,8 @@ bool MainWindow::CreateControls()
     if (!toolbar_ || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
-        !working_.Create(hwnd_, kWorkingId, *this) || !tabs_.Create(hwnd_, kTabsId, {}) ||
+        !working_.Create(hwnd_, kWorkingId, *this) || !changes_.Create(hwnd_, kChangesId, *this) ||
+        !tabs_.Create(hwnd_, kTabsId, {}) ||
         !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !CreateEditor(mainEditor_, hwnd_) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
@@ -1095,11 +1104,19 @@ void MainWindow::UpdateIcons()
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
     working_.SetIcons(icons);
+    HIMAGELIST dots  = CreateStateIcons(Scale(16), Theme::IsDark(), true);
+    HIMAGELIST signs = CreateStateIcons(Scale(16), Theme::IsDark(), false);
+    TreeView_SetImageList(tree_.Handle(), dots, TVSIL_STATE);
+    changes_.SetIcons(icons, signs);
     referencesView_.SetIcons(icons);
     if (icons_) {
         ImageList_Destroy(icons_);
+        ImageList_Destroy(stateDots_);
+        ImageList_Destroy(stateSigns_);
     }
-    icons_ = icons;
+    icons_      = icons;
+    stateDots_  = dots;
+    stateSigns_ = signs;
     // The context menus take them over from the menu bar.
     std::vector<HBITMAP> bitmaps;
     for (const auto& [id, icon] : {std::pair{IDM_FORM_ALIGN_GRID, Icon::AlignGrid},
@@ -1118,7 +1135,15 @@ void MainWindow::UpdateIcons()
                                    {IDM_CLEAN_PROJECT, Icon::Clean},
                                    {IDM_BUILD_GROUP, Icon::BuildAll},
                                    {IDM_REBUILD_GROUP, Icon::RebuildAll},
-                                   {IDM_CLEAN_GROUP, Icon::CleanAll}}) {
+                                   {IDM_CLEAN_GROUP, Icon::CleanAll},
+                                   {IDM_SVN_UPDATE, Icon::UpdateCopy},
+                                   {IDM_SVN_COMMIT, Icon::Commit},
+                                   {IDM_SVN_ITEM_COMMIT, Icon::Commit},
+                                   {IDM_SVN_ITEM_UPDATE, Icon::UpdateCopy},
+                                   {IDM_SVN_ITEM_DIFF, Icon::Differences},
+                                   {IDM_SVN_ITEM_LOG, Icon::History},
+                                   {IDM_SVN_ITEM_REVERT, Icon::Revert},
+                                   {IDM_SVN_REFRESH, Icon::Reload}}) {
         bitmaps.push_back(CreateIconBitmap(icons_, {icon}));
         SetMenuPicture(GetMenu(hwnd_), static_cast<UINT>(id), bitmaps.back());
     }
@@ -1137,6 +1162,7 @@ void MainWindow::ApplyTheme()
     explorer_.ApplyTheme();
     searches_.ApplyTheme();
     working_.ApplyTheme();
+    changes_.ApplyTheme();
     tabs_.ApplyTheme();
     rightTabs_.ApplyTheme();
     documentTabs_.ApplyTheme();
@@ -1600,6 +1626,10 @@ void MainWindow::OnCommand(int id)
         }
         return;
     }
+    if (id >= IDM_SVN_COMMIT && id <= IDM_SVN_ITEM_REVERT) {
+        RunSvn(id, SelectedTarget());
+        return;
+    }
     const auto toggle = [this](bool& option) {
         option = !option;
         ApplyTextOptions();
@@ -1713,12 +1743,7 @@ void MainWindow::OnCommand(int id)
     case IDM_FILE_RELOAD:
         if (view_.filesystem) {
             explorer_.Refresh();
-            for (Editor* editor : editors_) {
-                KeepState(*editor);
-                editor->file.Clear(); // so that it is read again
-                editor->designer.Clear();
-            }
-            ShowSelection();
+            ReadFilesAgain();
         } else if (!open_.files.empty() && ConfirmDiscard()) {
             LoadRequest request = open_;
             request.reload = true;
@@ -1900,6 +1925,12 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_WORKING_FILES:
         FocusPage(Page::WorkingFiles);
         break;
+    case IDM_VIEW_CHANGES:
+        FocusPage(Page::Changes);
+        break;
+    case IDM_SVN_REFRESH:
+        RefreshChanges();
+        break;
     case IDM_VIEW_FILESYSTEM:
         FocusPage(Page::Filesystem);
         break;
@@ -1917,6 +1948,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_RIGHT_WORKING_FILES:
         MovePage(Page::WorkingFiles, !view_.pages.OnRight(Page::WorkingFiles));
+        break;
+    case IDM_RIGHT_CHANGES:
+        MovePage(Page::Changes, !view_.pages.OnRight(Page::Changes));
         break;
     case IDM_RIGHT_FILESYSTEM:
         MovePage(Page::Filesystem, !view_.pages.OnRight(Page::Filesystem));
@@ -2213,6 +2247,10 @@ void MainWindow::ShowTreeMenu(POINT point)
     default: // a directory, whose files are added with "Contains"
         break;
     }
+    if (const SvnTarget target = SelectedTarget(); !target.files.empty()) {
+        appendSeparator();
+        AppendSvnMenu(menu, target);
+    }
     if (endsWithSeparator()) {
         DeleteMenu(menu, static_cast<UINT>(GetMenuItemCount(menu) - 1), MF_BYPOSITION);
     }
@@ -2390,6 +2428,7 @@ void MainWindow::OnLoaded(WPARAM run)
         }
     }
     explorer_.SetProjectFolders(std::move(folders));
+    RefreshChanges(another && !reload);
 
     UpdateSummary();
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
@@ -2671,6 +2710,7 @@ void MainWindow::CloseFile()
     tree_.Clear();
     ShowFilterStatus();
     open_ = {};
+    RefreshChanges(true);
     summary_.clear();
     SetStatus(summary_);
     UpdateState();
@@ -2777,6 +2817,17 @@ void MainWindow::ShowProjectSelection(bool open)
 }
 
 // --- The open files ---
+
+/// Those that are shown.
+void MainWindow::ReadFilesAgain()
+{
+    for (Editor* editor : editors_) {
+        KeepState(*editor);
+        editor->file.Clear(); // so that it is read again
+        editor->designer.Clear();
+    }
+    ShowSelection();
+}
 
 /// Without showing it yet, see ShowDocument().
 void MainWindow::OpenDocument(Document document)
@@ -3145,6 +3196,11 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(IDM_DOCUMENT_COPY_PATH, L"Copy Full &Path", true);
     add(IDM_DOCUMENT_SHOW_FOLDER, L"Show in File &Explorer", onDisk);
+    const SvnTarget target = onDisk ? FileTarget(path) : SvnTarget();
+    if (!target.files.empty()) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendSvnMenu(menu, target);
+    }
     const auto command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
@@ -3182,6 +3238,9 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
         }
         break;
     default:
+        if (command >= IDM_SVN_ITEM_COMMIT && command <= IDM_SVN_ITEM_REVERT) {
+            RunSvn(command, target);
+        }
         break;
     }
 }
@@ -3590,6 +3649,8 @@ HWND MainWindow::PageHandle(Page page) const
     switch (page) {
     case Page::WorkingFiles:
         return working_.Handle();
+    case Page::Changes:
+        return changes_.Handle();
     case Page::Filesystem:
         return explorer_.Handle();
     case Page::Searches:
@@ -3695,6 +3756,8 @@ void MainWindow::UpdatePages()
         } else if (visible != shownPages_[i] || page == Page::WorkingFiles) {
             if (page == Page::WorkingFiles) {
                 working_.Show(visible);
+            } else if (page == Page::Changes) {
+                changes_.Show(visible);
             } else if (page == Page::Filesystem) {
                 explorer_.Show(visible);
             } else if (page == Page::Properties) {
@@ -3708,11 +3771,13 @@ void MainWindow::UpdatePages()
     const HMENU menu = GetMenu(hwnd_);
     for (const auto& [id, on] : {std::pair{IDM_VIEW_PROJECTS, view_.pages.Visible(Page::Projects)},
                                  {IDM_VIEW_WORKING_FILES, view_.pages.Visible(Page::WorkingFiles)},
+                                 {IDM_VIEW_CHANGES, view_.pages.Visible(Page::Changes)},
                                  {IDM_VIEW_FILESYSTEM, view_.pages.Visible(Page::Filesystem)},
                                  {IDM_VIEW_SEARCHES, view_.pages.Visible(Page::Searches)},
                                  {IDM_VIEW_LEFT, view_.pages.LeftVisible()},
                                  {IDM_VIEW_RIGHT, view_.pages.RightVisible()},
                                  {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
+                                 {IDM_RIGHT_CHANGES, view_.pages.OnRight(Page::Changes)},
                                  {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
                                  {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)},
                                  {IDM_VIEW_PROPERTIES, view_.pages.Visible(Page::Properties)},
@@ -4543,6 +4608,7 @@ bool MainWindow::Save()
         SearchContents(); // which reads the files
     }
     symbols_.Refresh();
+    RefreshChanges();
     UpdateState();
     std::wstring status = names.empty() ? summary_ : L"Saved " + names;
     constexpr size_t kMaxMethods = 4;
@@ -4687,6 +4753,7 @@ void MainWindow::UpdateEditCommands()
         EnableMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     }
     UpdateRunCommands();
+    UpdateSvnCommands();
     const bool designing = Designing();
     for (int id = IDM_FORM_ALIGN_GRID; id <= IDM_FORM_HIDE; ++id) {
         const bool enabled = designing && editor_->designer.CanRun(static_cast<FormDesigner::Command>(id - IDM_FORM_ALIGN_GRID));

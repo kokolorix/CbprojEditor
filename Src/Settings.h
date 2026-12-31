@@ -65,7 +65,7 @@ struct ReferenceOptions {
 ///     RightPage=Properties
 ///     LeftSide=1
 ///     RightSide=1
-///     PagesOnRight=WorkingFiles,Properties
+///     PagesOnRight=WorkingFiles,Changes,Properties
 ///     PagesOnLeft=Projects,Filesystem,Searches
 ///     Floating=Filesystem,Output
 ///     FloatingOpen=Filesystem
