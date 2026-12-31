@@ -70,6 +70,7 @@ constexpr int kBottomTabsId    = 119;
 constexpr int kTitleId         = 120;
 constexpr int kChangesId       = 121;
 constexpr int kChatId          = 122;
+constexpr int kDebugId         = 123;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -211,8 +212,8 @@ const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, cons
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 3;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
-constexpr int kViewMenu        = 3;
-constexpr int kToolsMenu       = 4;
+constexpr int kViewMenu        = 4;
+constexpr int kToolsMenu       = 5;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
 constexpr int kMovePosition    = 4;
 constexpr int kCopyPathPosition = 14;
@@ -494,6 +495,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case kBuildMessage:
         OnBuildNews();
         return 0;
+    case kDebugMessage:
+        OnDebugNews();
+        return 0;
     case kTextMessage:
         MarkModified();
         UpdateTitle();
@@ -547,6 +551,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             tortoiseClosed_ = false;
             ++tortoises_; // it counts again
             PostMessageW(hwnd_, kTortoiseMessage, 0, 0);
+        }
+        if (wParam && debugGo_) {
+            PostMessageW(hwnd_, kDebugMessage, 0, 0);
         }
         if (wParam && handedOver_) { // a dialog was closed
             PostMessageW(hwnd_, kHandOverMessage, 0, 0);
@@ -681,6 +688,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
+        if (LOWORD(wParam) == kDebugId) {
+            OnDebugView(HIWORD(wParam));
+            return 0;
+        }
         if (LOWORD(wParam) == kBottomTabsId) {
             const int code = HIWORD(wParam);
             const std::vector<Panel> panels = BottomPanels();
@@ -689,7 +700,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 return 0;
             }
             if (code == TabStrip::kChanged) {
-                referencesOnTop_ = panels[index] == Panel::References;
+                bottomTop_ = panels[index];
                 ShowBottom();
                 FocusPanel(panels[index]);
             } else if (code == TabStrip::kMaximize) {
@@ -1009,9 +1020,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                         MB_YESNO | MB_ICONQUESTION) != IDYES) {
             return 0;
         }
-        if (!ConfirmDiscard()) {
+        if (!ConfirmEndDebugging() || !ConfirmDiscard()) {
             return 0;
         }
+        debugger_.Close();
         RecordPlace();
         history_.Save();
         SaveWorkingFiles(true);
@@ -1029,6 +1041,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         loader_.Cancel();
         generator_.Cancel();
         buildRun_.Stop();
+        debugger_.Close();
         referenceSearch_.Cancel();
         statusReader_.Cancel();
         symbols_.Stop();
@@ -1054,6 +1067,7 @@ bool MainWindow::CreateControls()
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
         !referencesView_.Create(hwnd_, kReferencesId, view_.references) ||
+        !debugView_.Create(hwnd_, kDebugId, debugFile_.Watches()) ||
         !bottomTabs_.Create(hwnd_, kBottomTabsId, {}) || !rightTabs_.Create(hwnd_, kRightTabsId, {}) ||
         !title_.Create(hwnd_, kTitleId)) {
         return false;
@@ -1150,6 +1164,14 @@ void MainWindow::UpdateIcons()
                                    {IDM_FORM_FLIP_ALL, Icon::Flip},
                                    {IDM_PROJECT_RUN, Icon::Run},
                                    {IDM_PROGRAMS_END, Icon::Stop},
+                                   {IDM_DEBUG_START, Icon::Debug},
+                                   {IDM_DEBUG_CONTINUE, Icon::Run},
+                                   {IDM_DEBUG_PAUSE, Icon::Pause},
+                                   {IDM_DEBUG_STOP, Icon::Stop},
+                                   {IDM_DEBUG_OVER, Icon::StepOver},
+                                   {IDM_DEBUG_INTO, Icon::StepInto},
+                                   {IDM_DEBUG_OUT, Icon::StepOut},
+                                   {IDM_DEBUG_BREAKPOINT, Icon::Breakpoint},
                                    {IDM_BUILD_PROJECT, Icon::Build},
                                    {IDM_REBUILD_PROJECT, Icon::Rebuild},
                                    {IDM_CLEAN_PROJECT, Icon::Clean},
@@ -1203,6 +1225,7 @@ void MainWindow::ApplyTheme()
     output_.ApplyTheme();
     monitor_.ApplyTheme();
     referencesView_.ApplyTheme();
+    debugView_.ApplyTheme();
     bottomTabs_.ApplyTheme();
     title_.ApplyTheme();
     UpdateIcons();
@@ -1403,7 +1426,7 @@ LONG MainWindow::CoveredShift() const
     return maximized_ ? client.right : 0;
 }
 
-/// Of the output and the references, above their tabs.
+/// Of the output, the references and the debugger, above their tabs.
 RECT MainWindow::BottomArea() const
 {
     const RECT tree   = TreeSplitterRect();
@@ -1723,6 +1746,23 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_REFERENCES:
         ShowReferences(!ReferencesVisible());
         break;
+    case IDM_VIEW_DEBUG:
+        ShowDebug(!DebugVisible());
+        break;
+    case IDM_DEBUG_START:
+    case IDM_DEBUG_CONTINUE:
+    case IDM_DEBUG_PAUSE:
+    case IDM_DEBUG_STOP:
+    case IDM_DEBUG_OVER:
+    case IDM_DEBUG_INTO:
+    case IDM_DEBUG_OUT:
+    case IDM_DEBUG_RUN_TO:
+    case IDM_DEBUG_BREAKPOINT:
+    case IDM_DEBUG_REMOVE_ALL:
+    case IDM_DEBUG_WATCH:
+    case IDM_DEBUG_EXCEPTIONS:
+        OnDebugCommand(id);
+        break;
     case IDM_REFACTOR_RENAME:
     case IDM_REFACTOR_SIGNATURE:
     case IDM_REFACTOR_EXTRACT:
@@ -1940,6 +1980,10 @@ void MainWindow::OnCommand(int id)
                 referencesView_.ShowProblem(L"The search was stopped");
             } else if (!referencesView_.OnEscape()) {
                 ShowReferences(false);
+            }
+        } else if (debugView_.HasFocus()) {
+            if (!debugView_.OnEscape()) {
+                ShowDebug(false);
             }
         } else if (output_.HasFocus()) {
             if (!output_.OnEscape()) {
@@ -2296,7 +2340,7 @@ void MainWindow::ShowTreeMenu(POINT point)
         appendFile(true);
         break;
     case ProjectTree::Kind::Project:
-        appendPossible({IDM_BUILD_PROJECT, IDM_REBUILD_PROJECT, IDM_CLEAN_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN,
+        appendPossible({IDM_BUILD_PROJECT, IDM_REBUILD_PROJECT, IDM_CLEAN_PROJECT, IDM_BUILD_STOP, IDM_PROJECT_RUN, IDM_DEBUG_START,
                         IDM_PROJECT_START});
         appendSeparator();
         appendPossible({IDM_PROJECT_ACTIVATE, IDM_BUILD_SOONER, IDM_BUILD_LATER, IDM_PROJECT_REMOVE});
@@ -3435,6 +3479,7 @@ void MainWindow::RevealInFile(const TextPosition& position)
 /// Shows the file with what is not saved yet.
 void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, bool editable)
 {
+    KeepBreakpoints(editor);
     if (path.native() != editor.file.Path() && !AffectsTree(path)) { // for the others the tree has to be read, too
         edited_.Refresh(path);
     }
@@ -3445,6 +3490,7 @@ void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, boo
     }
     editor.file.SetEditable(editable);
     editor.editable = editable;
+    ShowDebugMarks(editor);
     ShowOriginals(false);
 }
 
@@ -4077,7 +4123,7 @@ void MainWindow::ShowTabMenu(Panel panel, POINT point)
         if (IsPage(panel)) {
             ShowPage(static_cast<Page>(panel));
         } else {
-            referencesOnTop_ = panel == Panel::References;
+            bottomTop_ = panel;
             ShowBottom();
         }
     }
@@ -4521,6 +4567,9 @@ void MainWindow::OnFileCommand(int code, Editor& editor)
             SetStatus(editor.file.Message());
         }
         break;
+    case FileView::kBreakpoint:
+        ToggleBreakpoint(editor);
+        break;
     case FileView::kLeft:
         PostMessageW(hwnd_, kLeftMessage, 0, 0);
         break;
@@ -4537,6 +4586,7 @@ void MainWindow::CommitText()
         if (!edit) {
             continue;
         }
+        KeepBreakpoints(*editor);
         const std::filesystem::path file = editor->file.Path();
         std::vector<EditedFiles::Edit> edits;
         edits.push_back({file, std::move(edit->before), std::move(edit->after)});
@@ -5024,6 +5074,7 @@ void MainWindow::OnGenerated(WPARAM run)
     } else if (build && generator_.Running()) { // once more, as files are to be replaced
         build_ = build;
     }
+    debugAfterBuild_ = debugAfterBuild_ && (build_ || !building_.empty()); // otherwise that has failed
     UpdateEditCommands();
 }
 
@@ -5130,6 +5181,7 @@ const Project* MainWindow::BuildProject(bool group) const
 /// Brings the files for Visual Studio up to date first; OnGenerated() goes on.
 void MainWindow::StartBuild(BuildAction action, bool group)
 {
+    debugAfterBuild_ = false;
     if (generator_.Running() || loader_.Running() || build_ || !building_.empty() || !BuildProject(group)) {
         return;
     }
@@ -5259,6 +5311,9 @@ void MainWindow::OnBuildNews()
         output_.Append(L"\n" + text + L"\n");
         SetStatus(text);
         UpdateEditCommands();
+        if (std::exchange(debugAfterBuild_, false) && !buildStopped_ && *news.exitCode == 0) {
+            StartDebugging(false);
+        }
     }
 }
 
@@ -5287,7 +5342,7 @@ void MainWindow::ShowOutput(bool show)
 {
     view_.output = show;
     if (show) {
-        referencesOnTop_ = false;
+        bottomTop_ = Panel::Output;
         Uncover(Panel::Output);
     } else if (output_.HasFocus() || GetFocus() == monitor_.Handle()) {
         LeaveBottom();
@@ -5315,8 +5370,8 @@ void MainWindow::ShowMonitor(bool show)
 void MainWindow::ShowReferences(bool show)
 {
     references_ = show;
-    referencesOnTop_ = show;
     if (show) {
+        bottomTop_ = Panel::References;
         Uncover(Panel::References);
     }
     if (!show && referencesView_.HasFocus()) {
@@ -5339,18 +5394,22 @@ void MainWindow::ShowBottom()
     const bool output  = OutputVisible();
     const bool monitor = MonitorVisible();
     const bool references = ReferencesVisible();
+    const bool debugger = DebugVisible();
     ShowWindow(output_.Handle(), output ? SW_SHOWNA : SW_HIDE);
     ShowWindow(monitor_.Handle(), monitor ? SW_SHOWNA : SW_HIDE);
     ShowWindow(referencesView_.Handle(), references ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(debugView_.Handle(), debugger ? SW_SHOWNA : SW_HIDE);
     const std::vector<Panel> panels = BottomPanels();
     std::vector<std::wstring> captions;
     std::ranges::transform(panels, std::back_inserter(captions), PanelCaption);
     bottomTabs_.SetCaptions(std::move(captions));
-    bottomTabs_.SetActive(panels.size() > 1 && referencesOnTop_ ? 1 : 0);
+    const auto top = std::ranges::find(panels, PanelOnTop(Zone::Bottom));
+    bottomTabs_.SetActive(top == panels.end() ? 0 : static_cast<int>(top - panels.begin()));
     ShowWindow(bottomTabs_.Handle(), panels.empty() ? SW_HIDE : SW_SHOWNA);
     for (const auto& [id, shown] : {std::pair{IDM_VIEW_OUTPUT, output},
                                     {IDM_VIEW_MONITOR, monitor},
                                     {IDM_VIEW_REFERENCES, references},
+                                    {IDM_VIEW_DEBUG, debugger},
                                     {IDM_VIEW_BOTTOM, !panels.empty()}}) {
         CheckMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
     }
@@ -6117,6 +6176,7 @@ void MainWindow::UpdateRunCommands()
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
     EnableButton(IDM_PROJECT_RUN, possible);
     UpdateEndCommand();
+    UpdateDebugCommands();
     UpdateLists();
 
     const bool busy = generator_.Running() || build_ || !building_.empty();

@@ -1,0 +1,102 @@
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+/// Reads the variables of a program that is being debugged, from its memory and the types in its .pdb files.
+///
+/// It uses the dbghelp.dll that the debug engine has loaded, which allows only one thread at a time: that of Debugger.
+namespace debug {
+
+/// Where a value is, and what it is.
+struct Object {
+    ULONG64 module = 0; ///< Its base address, for the type.
+    ULONG type = 0;
+    ULONG64 address = 0;
+    std::vector<std::byte> bytes; ///< In place of the address, for a value that is in a register.
+    int bitPosition = -1;         ///< Of a bit field.
+    ULONG bits = 0;
+};
+
+/// As it is shown.
+struct Description {
+    std::wstring value;
+    std::wstring type;
+    bool expandable = false;
+};
+
+struct Member {
+    std::wstring name;
+    Object object;
+};
+
+class Values {
+public:
+    /// @return The number of bytes that could be read.
+    using ReadMemory = std::function<size_t(ULONG64 address, void* buffer, size_t size)>;
+
+    /// @param process  The handle that the debug engine has given to dbghelp.dll.
+    void Attach(HANDLE process, ReadMemory read);
+
+    Description Describe(const Object& object) const;
+    /// What is inside: members, elements, or what a pointer points to.
+    std::vector<Member> Children(const Object& object) const;
+
+    std::optional<Object> Dereference(const Object& object) const;
+    /// Also of what a pointer points to, and of the classes that it derives from.
+    std::optional<Object> Find(const Object& object, const std::wstring& name) const;
+    std::optional<Object> Element(const Object& object, long long index) const;
+    std::optional<long long> Integer(const Object& object) const;
+
+    /// Of a class of Delphi and its message, if the address is that of an exception object. Otherwise empty.
+    std::wstring DelphiClass(ULONG64 object) const;
+    std::wstring DelphiMessage(ULONG64 exception) const;
+    /// What a C++ exception of the Itanium ABI is, such as "std::runtime_error: text".
+    std::wstring CppException(ULONG64 header) const;
+
+private:
+    template <typename T>
+    std::optional<T> Info(ULONG64 module, ULONG type, int what) const;
+    std::wstring Name(ULONG64 module, ULONG type) const;
+    std::vector<ULONG> ChildIds(ULONG64 module, ULONG type) const;
+    ULONG Tag(const Object& object) const;
+    /// Without typedefs, and a reference becomes what it refers to.
+    Object Resolved(Object object) const;
+    std::wstring TypeName(ULONG64 module, ULONG type, int depth = 0) const;
+    size_t Size(const Object& object) const;
+
+    bool Read(const Object& object, size_t offset, void* buffer, size_t size) const;
+    template <typename T>
+    std::optional<T> Get(const Object& object, size_t offset = 0) const;
+    template <typename T>
+    std::optional<T> At(ULONG64 address) const;
+
+    std::wstring Text(ULONG64 address, size_t unit, std::optional<size_t> length, UINT codePage) const;
+    std::wstring Basic(const Object& object) const;
+    std::wstring Enumerator(const Object& object) const;
+    std::wstring Pointer(const Object& object, bool& expandable) const;
+    /// Of the strings of C++Builder and of the standard library; nothing for other classes.
+    std::optional<std::wstring> StringClass(const Object& object, const std::wstring& name) const;
+    std::wstring Summary(const Object& object) const;
+
+    /// The elements of a std::vector or a DynamicArray.
+    struct Range {
+        ULONG64 begin = 0;
+        ULONG64 count = 0;
+        ULONG64 size = 0;
+        ULONG64 module = 0;
+        ULONG type = 0;
+    };
+    std::optional<Range> Elements(const Object& object, const std::wstring& name) const;
+    void AddMembers(const Object& object, std::vector<Member>& members) const;
+
+    HANDLE process_ = nullptr;
+    ReadMemory read_;
+};
+
+} // namespace debug

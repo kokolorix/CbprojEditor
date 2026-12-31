@@ -25,7 +25,13 @@ void FileView::SetAssistance(bool suggest, bool quickInfo)
     if (!suggest) {
         CloseAssistance();
     }
-    sci_(SCI_SETMOUSEDWELLTIME, quickInfo ? static_cast<uptr_t>(kDwellTime) : SC_TIME_FOREVER);
+    quickInfo_ = quickInfo;
+    UpdateDwellTime();
+}
+
+void FileView::UpdateDwellTime()
+{
+    sci_(SCI_SETMOUSEDWELLTIME, quickInfo_ || evaluate_ ? static_cast<uptr_t>(kDwellTime) : SC_TIME_FOREVER);
 }
 
 bool FileView::CanSuggest() const
@@ -406,10 +412,91 @@ void FileView::CloseCall()
 
 // --- Under the mouse ---
 
+/// The place of a name, and what belongs to it on its left.
+std::string FileView::ExpressionAt(sptr_t position) const
+{
+    constexpr sptr_t kMaxLength = 200;
+    const auto [begin, end] = SelectionRange();
+    const auto start = static_cast<sptr_t>(begin);
+    const auto stop  = static_cast<sptr_t>(end);
+    if (start < stop && position >= start && position <= stop) {
+        return stop - start <= kMaxLength && LineAt(begin) == LineAt(end) ? TextOf(start, stop) : std::string();
+    }
+    const sptr_t line = sci_(SCI_POSITIONFROMLINE, LineAt(static_cast<size_t>(position)));
+    const std::string text = TextOf(line, sci_(SCI_GETLINEENDPOSITION, LineAt(static_cast<size_t>(position))));
+    const auto part = [&text](size_t at) {
+        const auto c = static_cast<unsigned char>(text[at]);
+        return c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    };
+    size_t last = static_cast<size_t>(position - line);
+    while (last < text.size() && part(last)) {
+        ++last;
+    }
+    size_t first = std::min(static_cast<size_t>(position - line), text.size());
+    while (first > 0 && part(first - 1)) {
+        --first;
+    }
+    if (first == last || (text[first] >= '0' && text[first] <= '9')) {
+        return {};
+    }
+    for (;;) { // the objects before it
+        const std::string_view before = std::string_view(text).substr(0, first);
+        size_t at = first;
+        if (before.ends_with("->") || before.ends_with("::")) {
+            at -= 2;
+        } else if (before.ends_with('.')) {
+            at -= 1;
+        } else {
+            break;
+        }
+        while (at > 0 && text[at - 1] == ']') { // an element
+            int depth = 0;
+            do {
+                --at;
+                depth += text[at] == ']' ? 1 : text[at] == '[' ? -1 : 0;
+            } while (at > 0 && depth > 0);
+            if (depth != 0) {
+                return {};
+            }
+        }
+        const size_t name = at;
+        while (at > 0 && part(at - 1)) {
+            --at;
+        }
+        if (at == name) {
+            if (before.ends_with("::")) { // a global one
+                break;
+            }
+            return {}; // the result of a function, for example
+        }
+        first = at;
+    }
+    return text.substr(first, last - first);
+}
+
+/// Of the program that is being debugged. Returns false if there is none.
+bool FileView::ShowValue(sptr_t position)
+{
+    const std::string expression = evaluate_ ? ExpressionAt(position) : std::string();
+    if (expression.empty()) {
+        return false;
+    }
+    const std::optional<debug::Variable> found = evaluate_(FromUtf8(expression));
+    if (!found) {
+        return false;
+    }
+    hoverTip_.Show({{}, found->name + L" = " + found->value, {}, found->type},
+                   PlaceOf(sci_(SCI_WORDSTARTPOSITION, static_cast<uptr_t>(position), 1)), TextTip::Side::Below);
+    return true;
+}
+
 void FileView::OnHover(sptr_t position)
 {
-    if (position < 0 || !HasText() || language_ != Language::Cpp || !knowledge_.meaning || list_.Open() || symbolBar_.HasFocus() ||
+    if (position < 0 || !HasText() || language_ != Language::Cpp || list_.Open() || symbolBar_.HasFocus() ||
         GetKeyState(VK_LBUTTON) < 0 || GetForegroundWindow() != GetAncestor(hwnd_, GA_ROOT)) {
+        return;
+    }
+    if (ShowValue(position) || !quickInfo_ || !knowledge_.meaning) {
         return;
     }
     const symbols::Meaning meaning = knowledge_.meaning(static_cast<size_t>(position));

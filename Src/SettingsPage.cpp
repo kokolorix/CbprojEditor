@@ -119,6 +119,8 @@ const std::vector<Card>& Cards()
          {IDM_TOOLS_CONFIGURE}},
         {nullptr, Kind::Action, L'\xE771', L"Output colors",
          L"Rules and colors for the lines that a build writes, for light and dark", {IDM_OUTPUT_COLORS}},
+        {nullptr, Kind::Toggle, L'\xEBE8', L"Stop at exceptions",
+         L"The debugger stops where C++ and Delphi exceptions are thrown, also if the program handles them", {IDM_DEBUG_EXCEPTIONS}},
         {L"Claude", Kind::Action, L'\xE8D7', L"API key", L"For the commands in Edit > Claude; Windows keeps it encrypted",
          {IDM_CLAUDE_KEY}},
         {nullptr, Kind::Choice, L'\xE99A', L"Model", L"The better one costs more, see the prices of Anthropic",

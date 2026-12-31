@@ -22,22 +22,32 @@ const wchar_t* MainWindow::PanelCaption(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects",       L"Working Files", L"Pending Changes", L"Filesystem",
                                              L"Saved Searches", L"Properties",    L"Claude",          L"Output",
-                                             L"References"};
+                                             L"References",     L"Debug"};
     return kNames[static_cast<size_t>(panel)];
 }
 
 bool MainWindow::Floating(Panel panel) const
 {
-    return IsPage(panel)            ? view_.pages.Floating(static_cast<Page>(panel))
-           : panel == Panel::Output ? view_.outputFloats
-                                    : view_.referencesFloat;
+    return IsPage(panel)                ? view_.pages.Floating(static_cast<Page>(panel))
+           : panel == Panel::Output     ? view_.outputFloats
+           : panel == Panel::References ? view_.referencesFloat
+                                        : view_.debugFloats;
+}
+
+/// @param panel  One of those below the file.
+bool& MainWindow::BottomFloats(Panel panel)
+{
+    return panel == Panel::Output       ? view_.outputFloats
+           : panel == Panel::References ? view_.referencesFloat
+                                        : view_.debugFloats;
 }
 
 bool MainWindow::PanelVisible(Panel panel) const
 {
-    return IsPage(panel)            ? view_.pages.Visible(static_cast<Page>(panel))
-           : panel == Panel::Output ? OutputVisible()
-                                    : ReferencesVisible();
+    return IsPage(panel)                ? view_.pages.Visible(static_cast<Page>(panel))
+           : panel == Panel::Output     ? OutputVisible()
+           : panel == Panel::References ? ReferencesVisible()
+                                        : DebugVisible();
 }
 
 /// Where the panel is while it has no window of its own.
@@ -56,9 +66,11 @@ bool MainWindow::ZoneVisible(Zone zone) const
 /// @param zone  Not the one of the files.
 Panel MainWindow::PanelOnTop(Zone zone) const
 {
-    return zone != Zone::Bottom ? PanelOf(view_.pages.Active(zone == Zone::Right))
-           : OutputOnTop()      ? Panel::Output
-                                : Panel::References;
+    if (zone != Zone::Bottom) {
+        return PanelOf(view_.pages.Active(zone == Zone::Right));
+    }
+    const std::vector<Panel> panels = BottomPanels();
+    return panels.empty() || std::ranges::find(panels, bottomTop_) != panels.end() ? bottomTop_ : panels.front();
 }
 
 /// Those with a tab below the file.
@@ -70,6 +82,9 @@ std::vector<Panel> MainWindow::BottomPanels() const
     }
     if (references_ && !view_.referencesFloat) {
         panels.push_back(Panel::References);
+    }
+    if (debug_ && !view_.debugFloats) {
+        panels.push_back(Panel::Debug);
     }
     return panels;
 }
@@ -98,8 +113,10 @@ std::vector<HWND> MainWindow::PanelWindows(Panel panel) const
         return {chat_.Handle()};
     case Panel::Output:
         return {monitor_.Handle(), output_.Handle()};
-    default:
+    case Panel::References:
         return {referencesView_.Handle()};
+    default:
+        return {debugView_.Handle()};
     }
 }
 
@@ -139,6 +156,9 @@ void MainWindow::SetPanelFont(Panel panel, HFONT font, UINT dpi)
         break;
     case Panel::References:
         referencesView_.SetFont(font, dpi);
+        break;
+    case Panel::Debug:
+        debugView_.SetFont(font, dpi);
         break;
     }
 }
@@ -190,14 +210,18 @@ void MainWindow::MovePanel(Panel panel, RECT area)
     case Panel::References:
         referencesView_.Move(area);
         break;
+    case Panel::Debug:
+        debugView_.Move(area);
+        break;
     }
 }
 
 void MainWindow::FocusPanel(Panel panel)
 {
-    SetFocus(IsPage(panel)            ? PageHandle(static_cast<Page>(panel))
-             : panel == Panel::Output ? output_.Handle()
-                                      : referencesView_.Handle());
+    SetFocus(IsPage(panel)                ? PageHandle(static_cast<Page>(panel))
+             : panel == Panel::Output     ? output_.Handle()
+             : panel == Panel::References ? referencesView_.Handle()
+                                          : debugView_.Handle());
 }
 
 // --- Hiding ---
@@ -231,8 +255,9 @@ void MainWindow::ShowBottomSide(bool show)
                 SetTimer(hwnd_, kReferencesTimer, kReferencesInterval, nullptr);
             }
         }
-        view_.output     = view_.output || hidden.output;
-        referencesOnTop_ = hidden.referencesOnTop;
+        view_.output = view_.output || hidden.output;
+        debug_       = debug_ || hidden.debug;
+        bottomTop_   = hidden.top;
         view_.output = view_.output || !BottomVisible();
         ShowBottom();
         return;
@@ -240,13 +265,16 @@ void MainWindow::ShowBottomSide(bool show)
     const std::vector<Panel> panels = BottomPanels();
     const auto open = [&panels](Panel panel) { return std::ranges::find(panels, panel) != panels.end(); };
     const bool focused = (open(Panel::Output) && (output_.HasFocus() || GetFocus() == monitor_.Handle())) ||
-                         (open(Panel::References) && referencesView_.HasFocus());
-    hiddenBottom_ = {open(Panel::Output), open(Panel::References), referencesOnTop_};
+                         (open(Panel::References) && referencesView_.HasFocus()) || (open(Panel::Debug) && debugView_.HasFocus());
+    hiddenBottom_ = {open(Panel::Output), open(Panel::References), open(Panel::Debug), PanelOnTop(Zone::Bottom)};
     if (hiddenBottom_.output) {
         view_.output = false;
     }
     if (hiddenBottom_.references) {
         references_ = false;
+    }
+    if (hiddenBottom_.debug) {
+        debug_ = false;
     }
     ShowBottom();
     if (focused) {
@@ -259,7 +287,7 @@ void MainWindow::ToggleZone(Zone zone)
 {
     const bool show = !ZoneVisible(zone) || (maximized_ && *maximized_ != zone); // behind another one that is maximized
     RestorePanels();
-    if (zone == Zone::Bottom && show && view_.outputFloats && !hiddenBottom_.references) {
+    if (zone == Zone::Bottom && show && view_.outputFloats && !hiddenBottom_.references && !hiddenBottom_.debug) {
         ShowOutput(!OutputVisible()); // nothing else could be there, so the command is for its window
     } else if (zone == Zone::Bottom) {
         ShowBottomSide(show);
@@ -353,7 +381,7 @@ void MainWindow::FloatPanel(Panel panel)
         view_.pages.Float(static_cast<Page>(panel));
         UpdatePages();
     } else {
-        (panel == Panel::Output ? view_.outputFloats : view_.referencesFloat) = true;
+        BottomFloats(panel) = true;
         ShowBottom();
     }
     FocusPanel(panel);
@@ -367,8 +395,8 @@ void MainWindow::DockPanel(Panel panel)
         view_.pages.Dock(static_cast<Page>(panel));
         UpdatePages();
     } else {
-        (panel == Panel::Output ? view_.outputFloats : view_.referencesFloat) = false;
-        referencesOnTop_ = panel == Panel::References;
+        BottomFloats(panel) = false;
+        bottomTop_ = panel;
         ShowBottom();
     }
     Uncover(panel);
@@ -520,8 +548,10 @@ void MainWindow::OnFloatClosed(FloatingPanel& window)
         UpdatePages();
     } else if (panel == Panel::Output) {
         ShowOutput(false);
-    } else {
+    } else if (panel == Panel::References) {
         ShowReferences(false);
+    } else {
+        ShowDebug(false);
     }
     SaveView();
 }

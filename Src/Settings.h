@@ -173,6 +173,8 @@ struct View {
     SidePages pages;
     bool outputFloats = false;     ///< It is in a window of its own, with the build monitor.
     bool referencesFloat = false;  ///< Likewise the list of references.
+    bool debugFloats = false;      ///< Likewise the pane of the debugger.
+    bool stopAtExceptions = true;  ///< The debugger, also at those that the program handles.
     std::array<RECT, kPanels> floatBounds{}; ///< Of these windows, on the screen; empty if there was none yet.
     bool filesystem = false;     ///< What is selected on that page counts; otherwise in the project tree.
     bool projectsByName = false; ///< In a group; otherwise in the order in which they are built.

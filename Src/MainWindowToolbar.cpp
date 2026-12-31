@@ -60,6 +60,14 @@ constexpr Entry kRun[]{
     // The tooltips of these name the file, see ButtonTip().
     {IDM_PROJECT_RUN, Icon::Run, BTNS_AUTOSIZE, L"Run (F9)", L"Run", L"Run"},
     {IDM_PROGRAMS_END, Icon::Stop, BTNS_AUTOSIZE, L"Close Started Programs (Ctrl+F2)", L"EndPrograms", L"Close Started Programs"},
+    {IDM_DEBUG_START, Icon::Debug, BTNS_AUTOSIZE, L"Run with Debugger (Alt+F9)", L"Debug", L"Run with Debugger"},
+    kSeparator, // the others are only there while a program is being debugged
+    {IDM_DEBUG_CONTINUE, Icon::Run, BTNS_AUTOSIZE, L"Continue (F9)", L"DebugContinue", L"Debugger: Continue"},
+    {IDM_DEBUG_PAUSE, Icon::Pause, BTNS_AUTOSIZE, L"Pause", L"DebugPause", L"Debugger: Pause"},
+    {IDM_DEBUG_STOP, Icon::Stop, BTNS_AUTOSIZE, L"End the debugged program (Ctrl+F2)", L"DebugStop", L"Debugger: End Program"},
+    {IDM_DEBUG_OVER, Icon::StepOver, BTNS_AUTOSIZE, L"Step over (F8)", L"DebugOver", L"Debugger: Step Over"},
+    {IDM_DEBUG_INTO, Icon::StepInto, BTNS_AUTOSIZE, L"Step into (F7)", L"DebugInto", L"Debugger: Step Into"},
+    {IDM_DEBUG_OUT, Icon::StepOut, BTNS_AUTOSIZE, L"Step out (Shift+F8)", L"DebugOut", L"Debugger: Step Out"},
 };
 
 constexpr Entry kBuild[]{
@@ -356,9 +364,11 @@ std::vector<bool> MainWindow::WantedButtons(size_t bar) const
 {
     std::vector<bool> shown;
     for (const Entry& entry : kBars[bar].entries) {
-        shown.push_back(entry.id == IDM_HELP_UPDATES ? Updater::Available()
-                        : entry.key                  ? !Contains(toolbarView_.hiddenButtons, entry.key)
-                                                     : entry.id != kNoCommand);
+        const bool debugging = entry.id >= IDM_DEBUG_CONTINUE && entry.id <= IDM_DEBUG_OUT; // makes no sense without a program
+        shown.push_back(entry.id == IDM_HELP_UPDATES         ? Updater::Available()
+                        : debugging && !debugger_.Active() ? false
+                        : entry.key                          ? !Contains(toolbarView_.hiddenButtons, entry.key)
+                                                             : entry.id != kNoCommand);
     }
     return shown;
 }

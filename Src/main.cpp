@@ -19,6 +19,7 @@ using std::min;
 #include "ChangesView.h"
 #include "ChatView.h"
 #include "CommandLine.h"
+#include "DebugView.h"
 #include "DocumentTabs.h"
 #include "ExplorerView.h"
 #include "FileView.h"
@@ -77,8 +78,8 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         window.FollowFocus();
-        if (!window.HandleSettingsKeys(msg) && !TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
-            !window.HandleDialogKeys(msg)) {
+        if (!window.HandleSettingsKeys(msg) && !window.HandleDebugKeys(msg) &&
+            !TranslateAcceleratorW(window.Handle(), accelerators, &msg) && !window.HandleDialogKeys(msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -118,7 +119,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
                             DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
-                            ReferencesView::Register(hInstance) && FloatingPanel::Register(hInstance) &&
+                            ReferencesView::Register(hInstance) && DebugView::Register(hInstance) && FloatingPanel::Register(hInstance) &&
                             PanelTitle::Register(hInstance) && ToolbarArea::Register(hInstance) &&
                             ChangesView::Register(hInstance) && ChatView::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;

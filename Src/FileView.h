@@ -13,6 +13,7 @@
 #include "ClaudeClient.h"
 #include "CodeStyles.h"
 #include "CompletionList.h"
+#include "Debugger.h"
 #include "FindBar.h"
 #include "LineDiff.h"
 #include "MiniMap.h"
@@ -48,6 +49,8 @@ public:
     static constexpr int kFollow = 8;
     /// The user has chosen a symbol in the bar, see ChosenSymbol().
     static constexpr int kSymbolChosen = 9;
+    /// A click beside a line, for a breakpoint there. The caret is in it now.
+    static constexpr int kBreakpoint = 10;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -106,6 +109,25 @@ public:
     void SetOriginal(std::shared_ptr<const vc::Original> original);
     /// Goes to the next or the previous of them. Returns false if there is none.
     bool GoToChange(bool forward);
+    /// Of the debugger, until another file is shown. They move along with the text.
+    ///
+    /// @param lines  From 1.
+    /// @param bound  Those of them where the program stops.
+    void SetBreakpoints(const std::vector<size_t>& lines, const std::vector<size_t>& bound);
+    /// Where they are now.
+    std::vector<size_t> Breakpoints() const;
+    /// Whether the language of the text has them.
+    bool CanBreak() const { return HasText() && language_ == Language::Cpp; }
+    /// @param line   Where the program is stopped, from 1; nothing if it is not or if that is elsewhere.
+    /// @param inner  The line is the next one that it executes, not one with a call that has not returned yet.
+    void SetExecution(std::optional<size_t> line, bool inner);
+    /// Tells what an expression has as its value; nothing if there is none.
+    using Evaluate = std::function<std::optional<debug::Variable>(const std::wstring& expression)>;
+    /// For what is under the mouse, while a program is stopped; otherwise nullptr.
+    void SetEvaluate(Evaluate evaluate);
+    /// The selection if it is short, otherwise the name at a position with the objects before it, such as "a->b[2].c".
+    std::string ExpressionAt(sptr_t position) const;
+
     /// Hides the view.
     void Clear();
     bool Visible() const { return !path_.empty(); }
@@ -278,6 +300,8 @@ private:
     void ShowCall();
     void CloseCall();
     void OnHover(sptr_t position);
+    bool ShowValue(sptr_t position);
+    void UpdateDwellTime();
     RECT PlaceOf(sptr_t position) const;
 
     // What Claude suggests, see FileViewContinuation.cpp
@@ -372,6 +396,8 @@ private:
     bool signatureChosen_ = false; ///< By the user.
     std::vector<std::optional<symbols::Description>> descriptions_; ///< Of the signatures, as far as they were shown.
     TextTip hoverTip_;
+    bool quickInfo_ = true;
+    Evaluate evaluate_;
 
     claude::Client claude_;
     struct Continuation {

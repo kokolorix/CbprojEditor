@@ -34,6 +34,7 @@ constexpr sptr_t kMaxSymbolText = 4 * 1024 * 1024; // larger files have no list 
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
 constexpr int kChangeMarginWidth = 5;
+constexpr int kBreakpointMarginWidth = 16;
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
 constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
@@ -385,6 +386,7 @@ void FileView::SetText()
     setting_ = true;
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_CLEARALL);
+    sci_(SCI_MARKERDELETEALL, static_cast<uptr_t>(-1)); // the first line would keep them
     ApplyLanguage(sci_, language_, pointSize_);
     miniMap_.Reset();
     sci_(SCI_ADDTEXT, file_.text.size(), file_.text.data());
@@ -434,12 +436,38 @@ bool FileView::ReplaceText(const TextFile& file)
     }
     const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
     CloseAssistance();
+    // Scintilla would put the marks of all lines that are replaced on the first one.
+    const auto lineAt = [this](size_t position) { return static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, position)) + 1; };
+    const size_t firstLine = lineAt(difference.begin);
+    const size_t lastLine  = lineAt(difference.begin + difference.before);
+    const sptr_t lines     = sci_(SCI_GETLINECOUNT);
+    std::vector<std::pair<size_t, bool>> breakpoints;
+    for (const size_t number : Breakpoints()) {
+        breakpoints.emplace_back(number, (sci_(SCI_MARKERGET, number - 1) & 1 << kBreakpointMarker) != 0);
+    }
     setting_ = true;
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_SETTARGETRANGE, difference.begin, static_cast<sptr_t>(difference.begin + difference.before));
     sci_(SCI_REPLACETARGET, difference.after, file.text.data() + difference.begin);
     sci_(SCI_EMPTYUNDOBUFFER);
     setting_ = false;
+    if (!breakpoints.empty()) {
+        const sptr_t added = sci_(SCI_GETLINECOUNT) - lines;
+        std::vector<size_t> all;
+        std::vector<size_t> bound;
+        for (auto& [number, isBound] : breakpoints) {
+            if (number > lastLine) {
+                number = static_cast<size_t>(static_cast<sptr_t>(number) + added);
+            } else if (number > firstLine) {
+                number = std::min(number, static_cast<size_t>(std::max<sptr_t>(static_cast<sptr_t>(lastLine) + added, 1)));
+            }
+            all.push_back(number);
+            if (isBound) {
+                bound.push_back(number);
+            }
+        }
+        SetBreakpoints(all, bound);
+    }
     UpdateReadOnly();
     if (GetFocus() == editor_) {
         sci_(SCI_GOTOPOS, difference.begin + difference.after);
@@ -450,6 +478,51 @@ bool FileView::ReplaceText(const TextFile& file)
         Search();
     }
     return true;
+}
+
+// --- For the debugger ---
+
+void FileView::SetBreakpoints(const std::vector<size_t>& lines, const std::vector<size_t>& bound)
+{
+    sci_(SCI_MARKERDELETEALL, kBreakpointMarker);
+    sci_(SCI_MARKERDELETEALL, kUnboundMarker);
+    if (!CanBreak()) {
+        return;
+    }
+    for (const size_t line : lines) {
+        if (line > 0) {
+            const bool stops = std::ranges::find(bound, line) != bound.end();
+            sci_(SCI_MARKERADD, line - 1, stops ? kBreakpointMarker : kUnboundMarker);
+        }
+    }
+}
+
+std::vector<size_t> FileView::Breakpoints() const
+{
+    constexpr int kMask = 1 << kBreakpointMarker | 1 << kUnboundMarker;
+    std::vector<size_t> lines;
+    for (sptr_t line = sci_(SCI_MARKERNEXT, 0, kMask); line >= 0; line = sci_(SCI_MARKERNEXT, static_cast<uptr_t>(line) + 1, kMask)) {
+        lines.push_back(static_cast<size_t>(line) + 1);
+    }
+    return lines;
+}
+
+void FileView::SetExecution(std::optional<size_t> line, bool inner)
+{
+    for (const int marker : {kExecutionMarker, kExecutionLine, kCallerMarker, kCallerLine}) {
+        sci_(SCI_MARKERDELETEALL, static_cast<uptr_t>(marker));
+    }
+    if (line && *line > 0 && HasText()) {
+        sci_(SCI_MARKERADD, *line - 1, inner ? kExecutionMarker : kCallerMarker);
+        sci_(SCI_MARKERADD, *line - 1, inner ? kExecutionLine : kCallerLine);
+    }
+}
+
+void FileView::SetEvaluate(Evaluate evaluate)
+{
+    evaluate_ = std::move(evaluate);
+    hoverTip_.Close();
+    UpdateDwellTime();
 }
 
 // --- Editing ---
@@ -706,6 +779,10 @@ void FileView::ShowEditMenu(POINT point)
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tAlt+G", true);
         add(IDM_FIND_REFERENCES, L"Find &References\tShift+Alt+F", true);
+        if (evaluate_) {
+            add(IDM_DEBUG_RUN_TO, L"Run to C&ursor\tF4", true);
+            add(IDM_DEBUG_WATCH, L"Add &Watch", true);
+        }
         add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
         add(IDM_GO_TO_FORM, L"Switch between &Form and Source\tF12", true);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -735,7 +812,7 @@ void FileView::ShowEditMenu(POINT point)
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
-    if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
+    if (command == IDM_DEBUG_RUN_TO || command == IDM_DEBUG_WATCH || command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
         command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
         command == IDM_GO_TO_FORM || command == IDM_CHAT_SELECTION || command == IDM_CHAT_FUNCTION ||
         command == IDM_CHAT_FILE || (command >= IDM_REFACTOR_RENAME && command <= IDM_DOCUMENT_CODE)) {
@@ -1272,6 +1349,12 @@ void FileView::OnNotify(const NMHDR& header)
         }
         OnCharacter(notification.ch);
         break;
+    case SCN_MARGINCLICK:
+        if (notification.margin == static_cast<int>(kBreakpointMargin)) {
+            sci_(SCI_GOTOPOS, static_cast<uptr_t>(notification.position));
+            Notify(kBreakpoint);
+        }
+        break;
     case SCN_DWELLSTART:
         OnHover(notification.position);
         break;
@@ -1303,6 +1386,7 @@ void FileView::OnNotify(const NMHDR& header)
 void FileView::UpdateMargins()
 {
     const std::string digits(std::max<size_t>(3, std::to_string(sci_(SCI_GETLINECOUNT)).size()), '9');
+    sci_(SCI_SETMARGINWIDTHN, kBreakpointMargin, CanBreak() ? Scale(kBreakpointMarginWidth) : 0);
     sci_(SCI_SETMARGINWIDTHN, kChangeMargin, HasText() ? Scale(kChangeMarginWidth) : 0);
     sci_(SCI_SETMARGINWIDTHN, kNumberMargin, sci_(SCI_TEXTWIDTH, STYLE_LINENUMBER, ("_" + digits).c_str()));
     // Unfolding would show lines that the filter hides.

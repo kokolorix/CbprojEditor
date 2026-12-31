@@ -447,6 +447,47 @@ void Draw(Graphics& g, Icon icon)
         g.FillRectangle(&fill, 3.0f, 3.0f, 10.0f, 10.0f);
         break;
     }
+    case Icon::Debug: { // Run with a breakpoint
+        const PointF triangle[]{{3.5f, 1.5f}, {14.0f, 8.0f}, {3.5f, 14.5f}};
+        SolidBrush fill(kGreen);
+        SolidBrush gap(paper);
+        SolidBrush dot(kRed);
+        g.FillPolygon(&fill, triangle, ARRAYSIZE(triangle));
+        g.FillEllipse(&gap, 7.5f, 7.5f, 8.5f, 8.5f);
+        g.FillEllipse(&dot, 8.5f, 8.5f, 6.5f, 6.5f);
+        break;
+    }
+    case Icon::Pause: {
+        SolidBrush fill(kBlue);
+        g.FillRectangle(&fill, 3.5f, 2.5f, 3.0f, 11.0f);
+        g.FillRectangle(&fill, 9.5f, 2.5f, 3.0f, 11.0f);
+        break;
+    }
+    case Icon::StepOver:
+    case Icon::StepInto:
+    case Icon::StepOut: { // over a call, down into it or up out of it
+        Pen pen(kBlue, 1.8f);
+        SolidBrush head(kBlue);
+        SolidBrush call(ink);
+        if (icon == Icon::StepOver) {
+            g.DrawArc(&pen, 2.5f, 3.0f, 10.0f, 10.0f, 180.0f, 160.0f);
+            const PointF arrow[]{{9.0f, 7.0f}, {15.0f, 7.0f}, {12.2f, 11.5f}};
+            g.FillPolygon(&head, arrow, ARRAYSIZE(arrow));
+        } else {
+            const bool into = icon == Icon::StepInto;
+            g.DrawLine(&pen, 8.0f, into ? 1.0f : 5.0f, 8.0f, into ? 6.5f : 10.0f);
+            const PointF down[]{{4.5f, 5.5f}, {11.5f, 5.5f}, {8.0f, 10.0f}};
+            const PointF up[]{{4.5f, 5.5f}, {11.5f, 5.5f}, {8.0f, 1.0f}};
+            g.FillPolygon(&head, into ? down : up, 3);
+        }
+        g.FillEllipse(&call, 6.0f, 11.3f, 4.0f, 4.0f);
+        break;
+    }
+    case Icon::Breakpoint: {
+        SolidBrush fill(kRed);
+        g.FillEllipse(&fill, 3.0f, 3.0f, 10.0f, 10.0f);
+        break;
+    }
     case Icon::Build:
         Hammer(g);
         break;
