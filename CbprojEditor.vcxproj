@@ -120,6 +120,7 @@
   <ItemGroup>
     <ClCompile Include="Hlp\Clipboard.cpp" />
     <ClCompile Include="Hlp\Json.cpp" />
+    <ClCompile Include="Hlp\LineDiff.cpp" />
     <ClCompile Include="Hlp\NamePattern.cpp" />
     <ClCompile Include="Hlp\TextFile.cpp" />
     <ClCompile Include="Hlp\Sqlite.cpp" />
@@ -169,6 +170,7 @@
     <ClCompile Include="Src\ChangesView.cpp" />
     <ClCompile Include="Src\Subversion.cpp" />
     <ClCompile Include="Src\VersionControl.cpp" />
+    <ClCompile Include="Src\WorkingFolderDialog.cpp" />
     <ClCompile Include="Src\MainWindowSymbols.cpp" />
     <ClCompile Include="Src\SymbolIndex.cpp" />
     <ClCompile Include="Src\SymbolList.cpp" />
@@ -254,6 +256,7 @@
   <ItemGroup>
     <ClInclude Include="Hlp\Clipboard.h" />
     <ClInclude Include="Hlp\Json.h" />
+    <ClInclude Include="Hlp\LineDiff.h" />
     <ClInclude Include="Hlp\NamePattern.h" />
     <ClInclude Include="Hlp\Parallel.h" />
     <ClInclude Include="Hlp\TextFile.h" />
@@ -362,6 +365,7 @@
     <ClInclude Include="Src\ChangesView.h" />
     <ClInclude Include="Src\Subversion.h" />
     <ClInclude Include="Src\VersionControl.h" />
+    <ClInclude Include="Src\WorkingFolderDialog.h" />
     <ClInclude Include="Src\SidePages.h" />
     <ClInclude Include="Src\FloatingPanel.h" />
     <ClInclude Include="Src\PanelTitle.h" />

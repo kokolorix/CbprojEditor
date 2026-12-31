@@ -231,7 +231,21 @@ BEGIN
         MENUITEM "&Add...",                     IDM_SVN_ITEM_ADD
         MENUITEM "Re&solve...",                 IDM_SVN_ITEM_RESOLVE
         MENUITEM "&Revert...",                  IDM_SVN_ITEM_REVERT
+        POPUP "&Ignore"
+        BEGIN
+            MENUITEM "&Name",                   IDM_SVN_IGNORE_NAME
+            MENUITEM "&Extension",              IDM_SVN_IGNORE_TYPE
+            MENUITEM "Na&me, Recursively",      IDM_SVN_IGNORE_NAMES
+            MENUITEM "E&xtension, Recursively", IDM_SVN_IGNORE_TYPES
+        END
+        MENUITEM "Delete...",                   IDM_SVN_ITEM_DELETE
         MENUITEM SEPARATOR
+        MENUITEM "Ne&xt Change\tAlt+F3",        IDM_CHANGE_NEXT
+        MENUITEM "Pre&vious Change\tShift+Alt+F3", IDM_CHANGE_PREVIOUS
+        MENUITEM SEPARATOR
+        MENUITEM "Show Unversioned &Files",     IDM_SVN_UNVERSIONED
+        MENUITEM "Show I&gnored Files",         IDM_SVN_IGNORED
+        MENUITEM "Working Copy R&oot...",       IDM_SVN_ROOT
         MENUITEM "R&efresh the State",          IDM_SVN_REFRESH
     END
     POPUP "&Window"
@@ -287,6 +301,8 @@ BEGIN
     VK_F1, IDM_HELP_TOPIC,     VIRTKEY
     VK_F3, IDM_EDIT_FIND_NEXT, VIRTKEY
     VK_F3, IDM_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
+    VK_F3, IDM_CHANGE_NEXT,    VIRTKEY, ALT
+    VK_F3, IDM_CHANGE_PREVIOUS, VIRTKEY, ALT, SHIFT
     VK_F4, IDM_VIEW_PROPERTIES, VIRTKEY
     VK_F9, IDM_PROJECT_RUN,    VIRTKEY
     VK_F2, IDM_PROGRAMS_END,   VIRTKEY, CONTROL
@@ -606,6 +622,20 @@ BEGIN
     LTEXT         "", IDC_START_NOTE, 8, 206, 284, 20, SS_NOPREFIX
     DEFPUSHBUTTON "OK", IDOK, 306, 210, 50, 14
     PUSHBUTTON    "Cancel", IDCANCEL, 362, 210, 50, 14
+END
+
+IDD_WORKING_FOLDER DIALOGEX 0, 0, 320, 104
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Working Copy Root"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT         "&Only the files in this folder count for Subversion, relative to that of the group:", IDC_STATIC, 8, 8, 304, 9
+    EDITTEXT      IDC_WORKING_FOLDER, 8, 21, 244, 13, ES_AUTOHSCROLL
+    PUSHBUTTON    "&Browse...", IDC_WORKING_BROWSE, 258, 20, 54, 14
+    AUTOCHECKBOX  "&Determine automatically, with all working copies", IDC_WORKING_AUTOMATIC, 8, 42, 304, 10
+    LTEXT         "", IDC_WORKING_NOTE, 8, 58, 304, 18, SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 206, 82, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 262, 82, 50, 14
 END
 
 IDD_OUTPUT_COLORS DIALOGEX 0, 0, 482, 258

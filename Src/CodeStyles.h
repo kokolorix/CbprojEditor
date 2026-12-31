@@ -52,6 +52,18 @@ constexpr int kFindIndicator = INDICATOR_CONTAINER + 1;
 /// Underlines what Ctrl+click goes to.
 constexpr int kLinkIndicator = INDICATOR_CONTAINER + 2;
 
+/// The margins, from the left. Without a width that of the changes is not there.
+constexpr uptr_t kChangeMargin = 0;
+constexpr uptr_t kNumberMargin = 1;
+constexpr uptr_t kFoldMargin   = 2;
+
+/// Marks lines that differ from those in the repository. The last one is before a line where some were removed; if they
+/// were at the end of the text, after it.
+constexpr int kAddedMarker      = 0;
+constexpr int kModifiedMarker   = 1;
+constexpr int kRemovedMarker    = 2;
+constexpr int kChangeMarkers = 1 << kAddedMarker | 1 << kModifiedMarker | 1 << kRemovedMarker; ///< As a mask.
+
 /// Fonts, margins for line numbers and folding, and colors, as in ClipWatch. The control is
 /// read-only afterwards.
 void ConfigureEditor(const Sci& sci, int pointSize);

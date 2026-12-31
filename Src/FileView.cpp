@@ -28,9 +28,12 @@ constexpr UINT_PTR kSearchTimer = 1;
 constexpr UINT kSearchDelay = 200; // ms after a change
 constexpr UINT_PTR kSymbolTimer = 2;
 constexpr UINT kSymbolDelay = 400;
+constexpr UINT_PTR kChangeTimer = 3;
+constexpr UINT kChangeDelay = 250;
 constexpr sptr_t kMaxSymbolText = 4 * 1024 * 1024; // larger files have no list of symbols
 
 constexpr int kFoldMarginWidth = 14; // at 96 DPI
+constexpr int kChangeMarginWidth = 5;
 constexpr int kMiniMapGrip     = 4;  // at 96 DPI; at its left edge the mouse changes the width
 constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
@@ -152,6 +155,8 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
         } else if (wParam == kSymbolTimer) {
             UpdateSymbols();
+        } else if (wParam == kChangeTimer) {
+            UpdateChanges();
         }
         return 0;
     case WM_CTLCOLORSTATIC: // the message
@@ -307,6 +312,7 @@ void FileView::ShowProblem(const std::wstring& title, const std::wstring& proble
 void FileView::SetFile(const std::wstring& path, TextFile file, std::string bytes)
 {
     path_     = path;
+    original_.reset();
     unsaved_.reset();
     file_     = std::move(file);
     language_ = LanguageOf(path);
@@ -382,6 +388,7 @@ void FileView::SetText()
     sci_(SCI_SETXOFFSET, 0);
     UpdateMargins();
     UpdateSymbols();
+    UpdateChanges();
     if (findVisible_) {
         Search();
     }
@@ -948,6 +955,7 @@ void FileView::Clear()
         SetFocus(GetParent(hwnd_));
     }
     path_.clear();
+    original_.reset();
     unsaved_.reset();
     file_ = {};
     base_.clear();
@@ -1182,6 +1190,9 @@ void FileView::OnNotify(const NMHDR& header)
             searchStale_ = true;
             symbolsStale_ = true;
             SetTimer(hwnd_, kSymbolTimer, kSymbolDelay, nullptr);
+            if (original_) {
+                SetTimer(hwnd_, kChangeTimer, kChangeDelay, nullptr);
+            }
             if (!setting_) {
                 OnTyped(notification);
             }
@@ -1218,9 +1229,73 @@ void FileView::OnNotify(const NMHDR& header)
 void FileView::UpdateMargins()
 {
     const std::string digits(std::max<size_t>(3, std::to_string(sci_(SCI_GETLINECOUNT)).size()), '9');
-    sci_(SCI_SETMARGINWIDTHN, 0, sci_(SCI_TEXTWIDTH, STYLE_LINENUMBER, ("_" + digits).c_str()));
+    sci_(SCI_SETMARGINWIDTHN, kChangeMargin, HasText() ? Scale(kChangeMarginWidth) : 0);
+    sci_(SCI_SETMARGINWIDTHN, kNumberMargin, sci_(SCI_TEXTWIDTH, STYLE_LINENUMBER, ("_" + digits).c_str()));
     // Unfolding would show lines that the filter hides.
-    sci_(SCI_SETMARGINWIDTHN, 1, linesFiltered_ ? 0 : Scale(kFoldMarginWidth));
+    sci_(SCI_SETMARGINWIDTHN, kFoldMargin, linesFiltered_ ? 0 : Scale(kFoldMarginWidth));
+}
+
+void FileView::SetOriginal(std::shared_ptr<const vc::Original> original)
+{
+    if (original && !HasText()) {
+        return;
+    }
+    if (original == original_ || (original && original_ && original->text == original_->text)) {
+        original_ = std::move(original); // it may treat the text in another way, but that is rare
+        return;
+    }
+    original_ = std::move(original);
+    UpdateChanges();
+}
+
+/// Compares the text and sets the marks. Until the next time they move along with their lines.
+void FileView::UpdateChanges()
+{
+    KillTimer(hwnd_, kChangeTimer);
+    changes_ = original_ ? CompareLines(original_->text, original_->normalize(Text())) : std::vector<LineChange>();
+    sci_(SCI_MARKERDELETEALL, kAddedMarker);
+    sci_(SCI_MARKERDELETEALL, kModifiedMarker);
+    sci_(SCI_MARKERDELETEALL, kRemovedMarker);
+    const auto last = static_cast<size_t>(sci_(SCI_GETLINECOUNT) - 1);
+    for (const LineChange& change : changes_) {
+        if (change.afterCount == 0) {
+            sci_(SCI_MARKERADD, std::min(change.after, last), kRemovedMarker);
+        }
+        for (size_t i = 0; i < change.afterCount; ++i) {
+            sci_(SCI_MARKERADD, change.after + i, change.beforeCount == 0 ? kAddedMarker : kModifiedMarker);
+        }
+    }
+    InvalidateRect(miniMap_.Handle(), nullptr, FALSE);
+    if (original_ || !changes_.empty()) {
+        Notify(kStatusChanged);
+    }
+}
+
+bool FileView::GoToChange(bool forward)
+{
+    if (!HasText() || !original_) {
+        return false;
+    }
+    UpdateChanges(); // the last keys may not be in them yet
+    const auto caret = static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(sci_(SCI_GETCURRENTPOS))));
+    const auto last  = static_cast<size_t>(sci_(SCI_GETLINECOUNT) - 1);
+    const auto place = [last](const LineChange& change) { return std::min(change.after, last); };
+    if (forward) {
+        const auto next = std::ranges::upper_bound(changes_, caret, {}, place);
+        if (next == changes_.end()) {
+            return false;
+        }
+        Reveal({place(*next), 0, 0});
+    } else {
+        const auto next = std::ranges::lower_bound(changes_, caret, {}, place);
+        if (next == changes_.begin()) {
+            return false;
+        }
+        Reveal({place(*(next - 1)), 0, 0});
+    }
+    // Not at the edge of the window, where the lines after it would not be seen.
+    sci_(SCI_VERTICALCENTRECARET);
+    return true;
 }
 
 void FileView::HighlightBraces()

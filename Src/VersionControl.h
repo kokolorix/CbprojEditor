@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -11,7 +13,8 @@ namespace vc {
 
 /// In the order in which one of them prevails for a folder, see Combine().
 enum class State : uint8_t {
-    None,        ///< In no working copy, or ignored there.
+    None,        ///< In no working copy, or a file that is ignored there.
+    Ignored,     ///< Only among the changes, not as the state of a file.
     Normal,      ///< As in the repository.
     Unversioned, ///< Not added yet.
     Added,
@@ -46,6 +49,12 @@ struct WorkingCopy {
     bool operator==(const WorkingCopy&) const = default;
 };
 
+/// A file as it is in the repository, to compare it with a text.
+struct Original {
+    std::string text; ///< UTF-8, in the form that normalize() gives.
+    std::function<std::string(std::string_view)> normalize; ///< Leaves out what does not count, such as the line ends.
+};
+
 /// The state of the files at one moment.
 struct Snapshot {
     std::vector<WorkingCopy> copies;
@@ -53,6 +62,9 @@ struct Snapshot {
                                                   ///< One that is ignored has None.
 
     static std::wstring KeyOf(const std::filesystem::path& path);
+    /// Leaves only what is in the folder. If that is within a working copy, it takes its place as the root.
+    void Restrict(const std::filesystem::path& folder);
+
     /// None if the file was not asked for, with exactly this path but for the case.
     State Of(const std::wstring& path) const;
     /// Likewise for any path: what is not among the changes counts as unchanged within a working copy.

@@ -62,8 +62,8 @@ bool BuildOutput::CreateControls()
     sci_(SCI_USEPOPUP, SC_POPUP_NEVER); // see ShowMenu()
     sci_(SCI_SETUNDOCOLLECTION, 0);
     sci_(SCI_SETEOLMODE, SC_EOL_LF);
-    sci_(SCI_SETMARGINWIDTHN, 0, 0);
-    sci_(SCI_SETMARGINWIDTHN, 1, 0);
+    sci_(SCI_SETMARGINWIDTHN, kNumberMargin, 0);
+    sci_(SCI_SETMARGINWIDTHN, kFoldMargin, 0);
     return true;
 }
 

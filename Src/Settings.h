@@ -159,6 +159,8 @@ struct View {
     ReferenceOptions references; ///< Of Find References.
     bool checkForUpdates = true; ///< By itself, see Updater.
     int historyLength = NavigationHistory::kDefaultLength;
+    bool unversioned = false;    ///< The page with the pending changes shows files that are not versioned.
+    bool ignored = false;        ///< Likewise those that are ignored.
     std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.
 };
 
@@ -197,6 +199,13 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+constexpr size_t kMaxWorkingFolders = 200;
+
+/// The folder in which the state of version control matters, as the user has chosen it for a group or a project; empty if it
+/// is to be found by itself.
+std::filesystem::path LoadWorkingFolder(const std::filesystem::path& group);
+void SaveWorkingFolder(const std::filesystem::path& group, const std::filesystem::path& folder);
 
 constexpr size_t kMaxFloatingFiles = 100;
 
