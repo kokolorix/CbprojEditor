@@ -50,6 +50,7 @@
 #include "Unit.h"
 #include "VersionControl.h"
 #include "VisualStudio.h"
+#include "WorkingFiles.h"
 #include "WorkingFilesView.h"
 
 /// The application window: menu, toolbar, on the left the project tree, then the open files with their tabs,
@@ -226,6 +227,9 @@ private:
     bool SelectNode(const Document& document);
     std::wstring ProjectName(const std::filesystem::path& file, const std::filesystem::path& preferred) const;
     std::vector<std::filesystem::path> ChangedFiles() const;
+    std::filesystem::path OpenGroup() const;
+    void SaveWorkingFiles(bool closing);
+    bool RestoreWorkingFiles();
 
     // In the main window and in windows of their own, see MainWindowEditors.cpp
     bool CreateEditor(Editor& editor, HWND parent);
@@ -574,6 +578,7 @@ private:
     HiddenBottom hiddenBottom_;
     Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
     Documents documents_;
+    std::vector<std::wstring> savedDocuments_; ///< What SaveWorkingFiles() has saved, without the places in the files.
     DocumentTabs documentTabs_; ///< Above the file.
     std::vector<std::filesystem::path> cycle_; ///< The order of Ctrl+Tab, until Ctrl is released.
     size_t cyclePlace_ = 0;
