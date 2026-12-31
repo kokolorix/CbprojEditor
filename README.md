@@ -209,9 +209,6 @@ Each project and each group remembers its working files: they are open again the
 places, also in windows of their own. Files that are gone by then are left out. A temporary group has nothing to remember
 them for, and files in archives are not remembered.
 
-Started without a file, CbprojEditor opens the project or the group that was open last, with its working files. It starts empty
-if that was closed before, or if CbprojEditor is already running. File → Reopen Last Group at Start turns this off.
-
 F6 and Shift+F6 go from one pane to the next, and from the window of a panel back to the main window.
 
 The page *Properties*, at first on the right, has those of the selected node as the file sets them, by

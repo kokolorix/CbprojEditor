@@ -20,7 +20,6 @@ BEGIN
         MENUITEM "&Reload\tF5",      IDM_FILE_RELOAD
         MENUITEM "&Close",           IDM_FILE_CLOSE
         MENUITEM SEPARATOR
-        MENUITEM "Reopen Last &Group at Start", IDM_FILE_REOPEN
         MENUITEM "Se&ttings...\tCtrl+,", IDM_FILE_SETTINGS
         MENUITEM SEPARATOR
         MENUITEM "E&xit",            IDM_FILE_EXIT

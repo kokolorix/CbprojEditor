@@ -430,7 +430,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         floatingFiles_ = Settings::LoadFloatingFiles();
         SwitchDesigner(view_.designer);
         FillRecentMenu(); // the settings page reads the menu, too
-        CheckReopen();
         output_.SetFindVisible(view_.outputFind);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
@@ -1271,11 +1270,6 @@ void MainWindow::ApplyProjectOrder()
                        view_.projectsByName ? IDM_SORT_NAME : IDM_SORT_BUILD_ORDER, MF_BYCOMMAND);
 }
 
-void MainWindow::CheckReopen()
-{
-    CheckMenuItem(GetMenu(hwnd_), IDM_FILE_REOPEN, MF_BYCOMMAND | (view_.reopen ? MF_CHECKED : MF_UNCHECKED));
-}
-
 /// Reads the list each time, since another instance may have changed it.
 void MainWindow::FillRecentMenu()
 {
@@ -2084,11 +2078,6 @@ void MainWindow::OnCommand(int id)
         ShowUpdateState();
         SaveView();
         break;
-    case IDM_FILE_REOPEN:
-        view_.reopen = !view_.reopen;
-        CheckReopen();
-        SaveView();
-        break;
     case IDM_FILE_EXIT:
         SendMessageW(hwnd_, WM_CLOSE, 0, 0);
         break;
@@ -2480,8 +2469,6 @@ void MainWindow::OnLoaded(WPARAM run)
     explorer_.SetProjectFolders(std::move(folders));
     RefreshChanges(another && !reload);
 
-    Settings::SaveLastGroup(OpenGroup());
-
     UpdateSummary();
     SetStatus(known > 0 ? summary_ + std::format(L" ({} already in the group)", known) : summary_);
     UpdateState();
@@ -2552,16 +2539,6 @@ std::optional<Place> PlaceOf(const CommandLine& line)
     return place;
 }
 
-/// Of another instance.
-bool HasOtherWindow(HWND own)
-{
-    HWND window = nullptr;
-    do {
-        window = FindWindowExW(nullptr, window, kClassName, nullptr);
-    } while (window == own);
-    return window != nullptr;
-}
-
 } // namespace
 
 void MainWindow::Open(const CommandLine& line)
@@ -2571,11 +2548,6 @@ void MainWindow::Open(const CommandLine& line)
         Open(line.files, place);
     } else if (place) {
         GoTo(*place);
-    } else if (view_.reopen && !HasOtherWindow(hwnd_)) { // a second window is for something else
-        std::error_code error;
-        if (std::filesystem::path group = Settings::LoadLastGroup(); std::filesystem::is_regular_file(group, error)) {
-            Open({std::move(group)});
-        }
     }
 }
 
@@ -2784,7 +2756,6 @@ void MainWindow::CloseFile()
     tree_.Clear();
     ShowFilterStatus();
     open_ = {};
-    Settings::SaveLastGroup({});
     RefreshChanges(true);
     summary_.clear();
     SetStatus(summary_);
