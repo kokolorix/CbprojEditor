@@ -1711,6 +1711,14 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_REFERENCES:
         ShowReferences(!ReferencesVisible());
         break;
+    case IDM_REFACTOR_RENAME:
+    case IDM_REFACTOR_SIGNATURE:
+    case IDM_REFACTOR_EXTRACT:
+    case IDM_DOCUMENT_SYMBOL:
+    case IDM_DOCUMENT_FILE:
+    case IDM_DOCUMENT_CODE:
+        ChangeCode(id);
+        break;
     case IDM_CLAUDE_KEY:
         AskForClaudeKey(GetLastActivePopup(hwnd_));
         break;
@@ -4763,6 +4771,12 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_LIST_SYMBOLS, !Designing() && editor_->file.SymbolsVisible()},
                                       {IDM_GO_TO_SYMBOL, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_REFACTOR_RENAME, CanChangeCode()},
+                                      {IDM_REFACTOR_SIGNATURE, CanChangeCode()},
+                                      {IDM_REFACTOR_EXTRACT, CanChangeCode() && editor_->file.Selection().second > editor_->file.Selection().first},
+                                      {IDM_DOCUMENT_SYMBOL, CanChangeCode()},
+                                      {IDM_DOCUMENT_FILE, CanChangeCode()},
+                                      {IDM_DOCUMENT_CODE, CanChangeCode()},
                                       {IDM_FIND_REFERENCES, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
                                       {IDM_GO_TO_OTHER_FILE, FormShown() || symbols::IsCppFile(editor_->file.Path())},
                                       {IDM_GO_TO_FORM, FormShown() || symbols::IsCppFile(editor_->file.Path())},

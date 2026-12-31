@@ -789,6 +789,25 @@ is something in it. Add it to the version control to share the tools, or ignore 
 | Run with the debugger parameters | Program | `$(Target)` | `$(DebuggerArgs)` |
 | Search the selection | PowerShell | `Get-ChildItem $(ProjectDir) -Recurse -Include *.cpp, *.h` | `\| Select-String -SimpleMatch $(Selection)` |
 
+## Refactoring and comments
+In a C++ file, Edit → Refactor and Edit → Claude, both also in the context menu of the text, change the code. Each command shows
+all changes before anything happens, makes them one step to undo even over several files, and leaves saving to you.
+
+* **Rename** (Shift+Alt+R) needs no Claude. It lists all places that Find References knows, also in the forms, together with the
+  same method in base and derived classes if it is virtual. What surely means the symbol is checked; the same word in comments,
+  strings and behind objects of an unknown type is not. *Ask Claude about the Uncertain Ones* looks at these and checks what fits.
+  What C++Builder declares cannot be renamed.
+* **Change Signature** (Shift+Alt+C) takes the new declaration, or in words what is to change. Claude adapts declarations,
+  definitions, overrides and calls.
+* **Extract Function** (Shift+Alt+E) moves the selected code into a function or method of its own, with its declaration in the
+  class. Without a name Claude chooses one.
+* **Document Symbol** (Shift+Alt+D) writes a Doxygen comment for the symbol at the caret, or a new one in place of the one it has.
+  **Document File** does that for all symbols of the file that have none.
+* **Comment Code** writes comments into the function at the caret or into the selection.
+
+Comments follow the style and the language of those in the file. Whatever Claude answers, these commands only add comments and
+never change code. For the refactoring that is not so: look at the preview, and build afterwards.
+
 ## Claude
 Some commands ask Claude, over the API of Anthropic. They need an API key of your own, whose account pays for the
 questions; a subscription of claude.ai has none. Edit → Claude → API Key, also in the settings, takes it, and *Test* there

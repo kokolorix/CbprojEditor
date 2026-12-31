@@ -185,6 +185,10 @@
     <ClCompile Include="Src\ClaudeKey.cpp" />
     <ClCompile Include="Src\ClaudeKeyDialog.cpp" />
     <ClCompile Include="Src\MainWindowClaude.cpp" />
+    <ClCompile Include="Src\Refactoring.cpp" />
+    <ClCompile Include="Src\ClaudeTasks.cpp" />
+    <ClCompile Include="Src\ClaudeDialog.cpp" />
+    <ClCompile Include="Src\RenameDialog.cpp" />
     <ClCompile Include="Src\ClearButton.cpp" />
     <ClCompile Include="Src\CloneDialog.cpp" />
     <ClCompile Include="Src\CommandLine.cpp" />
@@ -311,6 +315,10 @@
     <ClInclude Include="Src\ClaudeClient.h" />
     <ClInclude Include="Src\ClaudeKey.h" />
     <ClInclude Include="Src\ClaudeKeyDialog.h" />
+    <ClInclude Include="Src\Refactoring.h" />
+    <ClInclude Include="Src\ClaudeTasks.h" />
+    <ClInclude Include="Src\ClaudeDialog.h" />
+    <ClInclude Include="Src\RenameDialog.h" />
     <ClInclude Include="Src\ClearButton.h" />
     <ClInclude Include="Src\CloneDialog.h" />
     <ClInclude Include="Src\CommandLine.h" />

@@ -7,6 +7,7 @@
 #include <format>
 #include <utility>
 
+#include "DialogText.h"
 #include "ScriptRun.h"
 #include "Settings.h"
 #include "TextFile.h"
@@ -220,40 +221,6 @@ void Layout(HWND hwnd)
     InvalidateRect(hwnd, nullptr, TRUE);
 }
 
-/// As large as the last time, over the middle of the owner.
-void Place(HWND hwnd)
-{
-    const auto dpi = static_cast<int>(GetDpiForWindow(hwnd));
-    SIZE size = Settings::LoadScriptSize();
-    RECT own{};
-    GetWindowRect(hwnd, &own);
-    size = {size.cx ? MulDiv(size.cx, dpi, USER_DEFAULT_SCREEN_DPI) : own.right - own.left,
-            size.cy ? MulDiv(size.cy, dpi, USER_DEFAULT_SCREEN_DPI) : own.bottom - own.top};
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    GetMonitorInfoW(MonitorFromWindow(GetParent(hwnd), MONITOR_DEFAULTTONEAREST), &info);
-    const RECT& work = info.rcWork;
-    RECT owner = work;
-    GetWindowRect(GetParent(hwnd), &owner);
-    size.cx = std::min(size.cx, work.right - work.left);
-    size.cy = std::min(size.cy, work.bottom - work.top);
-    const LONG x = std::clamp((owner.left + owner.right - size.cx) / 2, work.left, work.right - size.cx);
-    const LONG y = std::clamp((owner.top + owner.bottom - size.cy) / 2, work.top, work.bottom - size.cy);
-    SetWindowPos(hwnd, nullptr, x, y, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-}
-
-void RememberSize(HWND hwnd)
-{
-    WINDOWPLACEMENT placement{};
-    placement.length = sizeof(placement);
-    if (GetWindowPlacement(hwnd, &placement)) {
-        const RECT& rect = placement.rcNormalPosition;
-        const auto dpi = static_cast<int>(GetDpiForWindow(hwnd));
-        Settings::SaveScriptSize({MulDiv(rect.right - rect.left, USER_DEFAULT_SCREEN_DPI, dpi),
-                                  MulDiv(rect.bottom - rect.top, USER_DEFAULT_SCREEN_DPI, dpi)});
-    }
-}
-
 /// Scintilla takes all keys, among them those that a dialog has for itself.
 LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
 {
@@ -316,7 +283,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     ShowLineNumbers(editor);
 
     Theme::ApplyToDialog(hwnd);
-    Place(hwnd);
+    PlaceDialog(hwnd, Settings::LoadScriptSize());
     Layout(hwnd);
     EnableButtons(hwnd, dialog);
     Resolve(hwnd, dialog);
@@ -355,7 +322,7 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id)
     case IDOK:
         dialog.run.Stop();
         dialog.text = TextOf(dialog.editor);
-        RememberSize(hwnd);
+        Settings::SaveScriptSize(SizeOfDialog(hwnd));
         EndDialog(hwnd, id);
         break;
     default:

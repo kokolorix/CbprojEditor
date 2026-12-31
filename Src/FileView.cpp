@@ -680,6 +680,21 @@ void FileView::ShowEditMenu(POINT point)
         add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
         add(IDM_GO_TO_FORM, L"Switch between &Form and Source\tF12", true);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        const auto addPopup = [&](const wchar_t* title, std::initializer_list<std::pair<UINT, const wchar_t*>> entries) {
+            HMENU inner = CreatePopupMenu(); // the menu destroys it
+            for (const auto& [id, text] : entries) {
+                const bool enabled = writable && (selected || id != IDM_REFACTOR_EXTRACT);
+                AppendMenuW(inner, MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, text);
+            }
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(inner), title);
+        };
+        addPopup(L"Refac&tor", {{IDM_REFACTOR_RENAME, L"&Rename...\tShift+Alt+R"},
+                                {IDM_REFACTOR_SIGNATURE, L"&Change Signature...\tShift+Alt+C"},
+                                {IDM_REFACTOR_EXTRACT, L"&Extract Function...\tShift+Alt+E"}});
+        addPopup(L"D&ocument with Claude", {{IDM_DOCUMENT_SYMBOL, L"&Symbol...\tShift+Alt+D"},
+                                            {IDM_DOCUMENT_FILE, L"&File..."},
+                                            {IDM_DOCUMENT_CODE, L"&Comment Code..."}});
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
     add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
     const auto command = static_cast<UINT>(
@@ -687,7 +702,7 @@ void FileView::ShowEditMenu(POINT point)
     DestroyMenu(menu);
     if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
         command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
-        command == IDM_GO_TO_FORM) {
+        command == IDM_GO_TO_FORM || (command >= IDM_REFACTOR_RENAME && command <= IDM_DOCUMENT_CODE)) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
