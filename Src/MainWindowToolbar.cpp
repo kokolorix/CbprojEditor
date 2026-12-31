@@ -334,16 +334,8 @@ void MainWindow::ShowButton(size_t bar, size_t index, bool show)
 /// After a change of the font or of the icons. A hidden button has no width, so all of them are there meanwhile.
 void MainWindow::MeasureButtons()
 {
-    // Only those with a text next to an icon are as high as they should be.
-    int height = 0;
-    for (const HWND toolbar : toolbars_.Bars()) {
-        height = std::max<int>(height, HIWORD(SendMessageW(toolbar, TB_GETBUTTONSIZE, 0, 0)));
-    }
-    for (const HWND toolbar : toolbars_.Bars()) {
-        const LRESULT size = SendMessageW(toolbar, TB_GETBUTTONSIZE, 0, 0);
-        SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(LOWORD(size), height));
-    }
     buttonWidths_.assign(std::size(kBars), {});
+    buttonHeight_ = 0;
     for (size_t bar = 0; bar < std::size(kBars); ++bar) {
         const size_t count = kBars[bar].entries.size();
         for (size_t i = 0; i < count; ++i) {
@@ -354,6 +346,7 @@ void MainWindow::MeasureButtons()
             SendMessageW(toolbars_.Bar(bar), TB_GETITEMRECT, i, reinterpret_cast<LPARAM>(&area));
             buttonWidths_[bar].push_back(area.right - area.left);
         }
+        buttonHeight_ = std::max<int>(buttonHeight_, HIWORD(SendMessageW(toolbars_.Bar(bar), TB_GETBUTTONSIZE, 0, 0)));
     }
     PlaceToolbars();
 }
@@ -385,6 +378,10 @@ void MainWindow::FitButtons(size_t bar, int width)
     }
     for (size_t i = 0; i < entries.size(); ++i) {
         ShowButton(bar, i, shown[i]);
+    }
+    // Only a toolbar with a text next to an icon is that high by itself, and a change of a state measures it again.
+    if (const LRESULT size = SendMessageW(toolbars_.Bar(bar), TB_GETBUTTONSIZE, 0, 0); HIWORD(size) != buttonHeight_) {
+        SendMessageW(toolbars_.Bar(bar), TB_SETBUTTONSIZE, 0, MAKELPARAM(LOWORD(size), buttonHeight_));
     }
     // From the least to the wanted width, or from that to the full one
     const int space  = std::clamp(width - need.buttons, need.least, need.full);

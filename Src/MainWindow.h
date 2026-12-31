@@ -543,6 +543,7 @@ private:
     Settings::Toolbars toolbarView_;  ///< Has every toolbar in one of its rows.
     std::wstring toolbarScreen_;      ///< For which these settings are.
     std::vector<std::vector<int>> buttonWidths_; ///< Of all buttons of each toolbar in pixels, also of the hidden ones.
+    int buttonHeight_ = 0;            ///< Of all toolbars, in pixels.
     LONG top_ = 0;                    ///< The height of the toolbars that the panels were placed for.
     std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
     FilterBar filter_;      ///< Above the project tree.
