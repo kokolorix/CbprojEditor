@@ -1,6 +1,7 @@
 #include "CodeStyles.h"
 
 #include <initializer_list>
+#include <tuple>
 #include <utility>
 
 #include <ILexer.h>
@@ -295,12 +296,30 @@ void ApplyEditorColors(const Sci& sci)
         sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldFore));
         sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldBack));
     }
-    sci(SCI_SETMARGINBACKN, kChangeMargin, static_cast<sptr_t>(colors.marginBack));
+    for (const uptr_t margin : {kBreakpointMargin, kChangeMargin}) {
+        sci(SCI_SETMARGINBACKN, margin, static_cast<sptr_t>(colors.marginBack));
+    }
     for (const auto& [marker, color] : {std::pair{kAddedMarker, colors.lineAdded},
                                         {kModifiedMarker, colors.lineModified},
                                         {kRemovedMarker, colors.lineRemoved}}) {
         sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(color));
         sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(color));
+    }
+    constexpr COLORREF kStop = RGB(205, 60, 50);
+    const COLORREF execution = Theme::IsDark() ? RGB(210, 170, 40) : RGB(240, 180, 20);
+    const COLORREF caller    = Theme::IsDark() ? RGB(80, 160, 90) : RGB(100, 185, 110);
+    for (const auto& [marker, line, fill] : {std::tuple{kBreakpointMarker, kStop, kStop},
+                                             {kUnboundMarker, kStop, colors.marginBack},
+                                             {kExecutionMarker, colors.text, execution},
+                                             {kCallerMarker, colors.text, caller}}) {
+        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(line));
+        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(fill));
+    }
+    // Over the color of the line with the caret, but the selection has to be seen through it.
+    constexpr sptr_t kLineAlpha = 0x50000000;
+    for (const auto& [marker, color] : {std::pair{kExecutionLine, execution}, {kCallerLine, caller}}) {
+        sci(SCI_MARKERSETBACKTRANSLUCENT, static_cast<uptr_t>(marker), static_cast<sptr_t>(color) | kLineAlpha);
+        sci(SCI_MARKERSETLAYER, static_cast<uptr_t>(marker), SC_LAYER_UNDER_TEXT);
     }
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
@@ -396,7 +415,12 @@ void ConfigureEditor(const Sci& sci, int pointSize)
         sci(SCI_ASSIGNCMDKEY, static_cast<uptr_t>(key), command);
     }
 
-    sci(SCI_SETMARGINS, 3);
+    sci(SCI_SETMARGINS, 4);
+    sci(SCI_SETMARGINTYPEN, kBreakpointMargin, SC_MARGIN_COLOUR);
+    sci(SCI_SETMARGINMASKN, kBreakpointMargin, kDebugMarkers);
+    sci(SCI_SETMARGINWIDTHN, kBreakpointMargin, 0);
+    sci(SCI_SETMARGINSENSITIVEN, kBreakpointMargin, 1);
+    sci(SCI_SETMARGINCURSORN, kBreakpointMargin, SC_CURSORARROW);
     sci(SCI_SETMARGINTYPEN, kChangeMargin, SC_MARGIN_COLOUR);
     sci(SCI_SETMARGINMASKN, kChangeMargin, kChangeMarkers);
     sci(SCI_SETMARGINWIDTHN, kChangeMargin, 0);
@@ -408,6 +432,12 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_MARKERDEFINE, kAddedMarker, SC_MARK_FULLRECT);
     sci(SCI_MARKERDEFINE, kModifiedMarker, SC_MARK_FULLRECT);
     sci(SCI_MARKERDEFINE, kRemovedMarker, SC_MARK_ARROW);
+    sci(SCI_MARKERDEFINE, kBreakpointMarker, SC_MARK_CIRCLE);
+    sci(SCI_MARKERDEFINE, kUnboundMarker, SC_MARK_CIRCLE);
+    sci(SCI_MARKERDEFINE, kExecutionMarker, SC_MARK_SHORTARROW);
+    sci(SCI_MARKERDEFINE, kCallerMarker, SC_MARK_SHORTARROW);
+    sci(SCI_MARKERDEFINE, kExecutionLine, SC_MARK_BACKGROUND);
+    sci(SCI_MARKERDEFINE, kCallerLine, SC_MARK_BACKGROUND);
 
     for (const auto& [number, symbol] : std::initializer_list<std::pair<int, int>>{
              {SC_MARKNUM_FOLDEROPEN, SC_MARK_BOXMINUS},

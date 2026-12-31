@@ -469,7 +469,7 @@ void MainWindow::GoToForm()
 ///
 /// @param position  Without it the file is where the user has left it.
 /// @param keep      Whether the file stays open when another one is selected.
-void MainWindow::GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep)
+void MainWindow::GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep, bool focus)
 {
     FinishEditing();
     RecordPlace(); // for the way back
@@ -483,5 +483,5 @@ void MainWindow::GoFrom(const std::filesystem::path& file, std::optional<TextPos
     if (position && symbols::IsFormFile(file)) {
         place.designer = false; // the place is in the text
     }
-    GoTo(place, true, keep);
+    GoTo(place, focus, keep);
 }

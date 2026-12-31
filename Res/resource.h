@@ -415,6 +415,19 @@
 #define IDM_CHAT_SELECTION    41323 // this and the next two put code into the message for Claude
 #define IDM_CHAT_FUNCTION     41324
 #define IDM_CHAT_FILE         41325
+#define IDM_DEBUG_START       41901 // the debugger, see MainWindowDebug.cpp
+#define IDM_DEBUG_CONTINUE    41902
+#define IDM_DEBUG_PAUSE       41903
+#define IDM_DEBUG_STOP        41904
+#define IDM_DEBUG_OVER        41905
+#define IDM_DEBUG_INTO        41906
+#define IDM_DEBUG_OUT         41907
+#define IDM_DEBUG_RUN_TO      41908
+#define IDM_DEBUG_BREAKPOINT  41909
+#define IDM_DEBUG_REMOVE_ALL  41910
+#define IDM_DEBUG_WATCH       41911
+#define IDM_DEBUG_EXCEPTIONS  41912
+#define IDM_VIEW_DEBUG        41913
 #define IDM_CLAUDE_KEY        41801
 #define IDM_CLAUDE_MODEL_FIRST 41802 // consecutive in the order of claude::kModels
 #define IDM_CLAUDE_MODEL_LAST 41804

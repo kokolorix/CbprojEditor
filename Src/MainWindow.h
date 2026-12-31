@@ -22,6 +22,9 @@
 #include "ChatView.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
+#include "DebugFile.h"
+#include "DebugView.h"
+#include "Debugger.h"
 #include "DocumentTabs.h"
 #include "Documents.h"
 #include "EditedFiles.h"
@@ -82,6 +85,8 @@ public:
     /// Before the accelerators: those keys that mean something else on the settings page. Returns true if the message is
     /// done.
     bool HandleSettingsKeys(const MSG& message) { return settingsPage_.HandleFindKey(message); }
+    /// Likewise those that mean something else while a program is being debugged.
+    bool HandleDebugKeys(const MSG& message);
     /// Before each message: the commands are for the file that has the focus, in this window or in one of its own.
     void FollowFocus();
     /// After the window was closed: whether an update asks to start the program again.
@@ -120,6 +125,7 @@ private:
     static constexpr UINT kStatusMessage   = WM_APP + 13; ///< See OnStatusRead().
     static constexpr UINT kTortoiseMessage = WM_APP + 14; ///< See OnTortoiseClosed().
     static constexpr UINT kOriginalMessage = WM_APP + 15; ///< See OnOriginalsRead().
+    static constexpr UINT kDebugMessage    = WM_APP + 16; ///< See OnDebugNews().
     static constexpr UINT_PTR kReferencesTimer = 9; ///< See CompleteReferences(). The others are there as well.
     static constexpr UINT kReferencesInterval  = 500; ///< ms
     // The controls of each Editor. The other ones are in MainWindow.cpp.
@@ -287,6 +293,7 @@ private:
     Panel PanelOnTop(Zone zone) const;
     std::vector<Panel> BottomPanels() const;
     std::vector<HWND> PanelWindows(Panel panel) const;
+    bool& BottomFloats(Panel panel);
     void SetPanelFont(Panel panel, HFONT font, UINT dpi);
     void MovePanel(Panel panel, RECT area);
     void FocusPanel(Panel panel);
@@ -393,6 +400,26 @@ private:
     void CheckPrograms();
     void UpdateEndCommand();
 
+    // The debugger, see MainWindowDebug.cpp
+    const Project* DebugProject() const;
+    std::wstring ChangedSource(const Project& project, const std::filesystem::path& program) const;
+    void StartDebugging(bool ask);
+    void OnDebugNews();
+    void OnDebugPaused(debug::Paused paused);
+    void OnDebugEnded(const debug::Ended& ended);
+    bool ConfirmEndDebugging();
+    std::filesystem::path DebugSource(const std::wstring& file) const;
+    void GoToDebugFrame();
+    void KeepBreakpoints(const Editor& editor);
+    void ShowDebugMarks(Editor& editor);
+    void ShowAllDebugMarks();
+    void ToggleBreakpoint(Editor& editor);
+    void RemoveBreakpoints();
+    void OnDebugCommand(int id);
+    void OnDebugView(int code);
+    void UpdateDebugCommands();
+    void ShowDebug(bool show);
+
     // The toolbars and their buttons, see MainWindowToolbar.cpp
     bool CreateToolbars(int id);
     HWND ToolbarWith(int id) const;
@@ -433,7 +460,7 @@ private:
     void GoToTarget(const symbols::Target& target);
     std::optional<symbols::Target> ChooseTarget(const std::vector<symbols::Target>& targets);
     std::wstring NoTargetText(const symbols::Found& found) const;
-    void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep);
+    void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep, bool focus = true);
 
     void SendToChat(int id); ///< See MainWindowChat.cpp.
 
@@ -531,15 +558,14 @@ private:
     void ShowMonitor(bool show);
     void ShowReferences(bool show);
     void ShowBottom();
-    /// Below the file there is the output or the list of references, or both, with tabs.
+    /// Below the file there are the output, the list of references and the debugger, as many as are open, with tabs.
     bool BottomVisible() const { return !BottomPanels().empty(); }
-    bool OutputOnTop() const
-    {
-        return view_.output && !view_.outputFloats && !(references_ && !view_.referencesFloat && referencesOnTop_);
-    }
+    bool OnTop(Panel panel) const { return BottomVisible() && PanelOnTop(Zone::Bottom) == panel; }
+    bool OutputOnTop() const { return OnTop(Panel::Output); }
     /// There or in a window of its own.
     bool OutputVisible() const { return view_.output && (view_.outputFloats || OutputOnTop()); }
-    bool ReferencesVisible() const { return references_ && (view_.referencesFloat || !OutputOnTop()); }
+    bool ReferencesVisible() const { return references_ && (view_.referencesFloat || OnTop(Panel::References)); }
+    bool DebugVisible() const { return debug_ && (view_.debugFloats || OnTop(Panel::Debug)); }
     bool MonitorVisible() const { return OutputVisible() && view_.monitor; }
     void LeaveBottom();
     void GoToMessage();
@@ -601,7 +627,8 @@ private:
     struct HiddenBottom {
         bool output = false;
         bool references = false;
-        bool referencesOnTop = false;
+        bool debug = false;
+        Panel top = Panel::Output;
     };
     HiddenBottom hiddenBottom_;
     Page focusPage_ = Page::Projects; ///< Gets the focus from the window.
@@ -623,9 +650,11 @@ private:
     BuildOutput output_; ///< Below the file.
     BuildMonitor monitor_; ///< On the left of the output.
     ReferencesView referencesView_; ///< In the place of these two.
+    DebugView debugView_;    ///< Likewise.
     TabStrip bottomTabs_;    ///< Below them.
     bool references_ = false; ///< The list of references is open.
-    bool referencesOnTop_ = false;
+    bool debug_ = false;      ///< The pane of the debugger is open.
+    Panel bottomTop_ = Panel::Output; ///< The last one of these that was chosen.
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
     HIMAGELIST icons_ = nullptr;
@@ -702,6 +731,14 @@ private:
     std::vector<std::wstring> platforms_;
     std::wstring endText_;       ///< Of the command that ends them.
     StartedPrograms programs_;   ///< With Run; they go on when this window closes.
+    DebugFile debugFile_{Settings::File().parent_path()};
+    std::wstring debugName_;     ///< Of the program that is or was debugged last.
+    std::vector<debug::Breakpoint> bound_; ///< Those where it stops.
+    std::optional<debug::Paused> paused_;  ///< Where it is stopped; nothing while it runs.
+    bool debugGo_ = false;       ///< The file with that place is still to be shown.
+    bool debugFocus_ = false;    ///< Likewise with the focus.
+    bool debugAfterBuild_ = false; ///< The user has chosen to build first.
+    debug::Debugger debugger_;
     std::vector<Tool> tools_;    ///< The entries of the menu, read when it opens.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.

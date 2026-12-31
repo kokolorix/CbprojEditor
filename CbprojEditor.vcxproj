@@ -138,6 +138,11 @@
     <ClCompile Include="Src\VclStyles.cpp" />
     <ClCompile Include="Src\CodeStyles.cpp" />
     <ClCompile Include="Src\ContentSearch.cpp" />
+    <ClCompile Include="Src\DebugFile.cpp" />
+    <ClCompile Include="Src\DebugValues.cpp" />
+    <ClCompile Include="Src\DebugView.cpp" />
+    <ClCompile Include="Src\Debugger.cpp" />
+    <ClCompile Include="Src\MainWindowDebug.cpp" />
     <ClCompile Include="Src\Dfm.cpp" />
     <ClCompile Include="Src\DocWiki.cpp" />
     <ClCompile Include="Src\DfmEdit.cpp" />
@@ -294,6 +299,10 @@
     <ClInclude Include="Src\VclStyles.h" />
     <ClInclude Include="Src\CodeStyles.h" />
     <ClInclude Include="Src\ContentSearch.h" />
+    <ClInclude Include="Src\DebugFile.h" />
+    <ClInclude Include="Src\DebugValues.h" />
+    <ClInclude Include="Src\DebugView.h" />
+    <ClInclude Include="Src\Debugger.h" />
     <ClInclude Include="Src\Dfm.h" />
     <ClInclude Include="Src\DocWiki.h" />
     <ClInclude Include="Src\DfmEdit.h" />

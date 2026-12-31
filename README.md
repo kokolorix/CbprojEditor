@@ -55,7 +55,7 @@ the projects on one side and the filesystem on the other, the commands and the p
 focus last.
 
 Three buttons in the toolbar, also in the View menu, hide and show what is around the file: the left side (Ctrl+B), the
-bottom with the output and the references (Ctrl+J), and the right side (Ctrl+Alt+B). A side that is hidden stays hidden when
+bottom with the output, the references and the debugger (Ctrl+J), and the right side (Ctrl+Alt+B). A side that is hidden stays hidden when
 a project is opened or you go to another file; only a command for one of its pages shows it again.
 
 A double click on a tab of these panels maximizes the panel over everything between the toolbar and the status bar. Another
@@ -523,7 +523,7 @@ toolbar shows, for its active configuration and platform. The menu names the pro
 
 It gets the parameters, the working directory and the environment variables of the debugger options, also those that
 are not saved yet, and the environment variables of C++Builder, among them its `PATH`. Relative paths begin at the folder of the project; without a working directory the program starts in its own
-folder. It runs without a debugger, and nothing is built before, see *Build* for that. The command is not available for a
+folder. It runs without a debugger, see *Debug* for one, and nothing is built before, see *Build* for that. The command is not available for a
 project without such a program or for another system than Windows.
 
 ### Ending the programs
@@ -540,6 +540,61 @@ A program that waits for a dialog, or that has no visible window, cannot be aske
 Only what this window has started counts: never another instance of the same program, nor what a program has started itself.
 The programs go on when CbprojEditor is closed, and it does not know them any more after a restart. A program that runs as
 administrator can only be ended if CbprojEditor does so as well.
+
+## Debug
+Debug → Run with Debugger (Alt+F9), also in the toolbar and in the context menu of a project, starts the same program as
+*Run*, but under a debugger. This is for the platform **Windows 64-bit (Modern)** only, `Win64x`; for others the command is
+not available. A DLL or a package is debugged in its host application.
+
+It uses the debug engine that is part of Windows (`dbgeng.dll`), so there is nothing to install, not even C++Builder. The
+engine reads the `.pdb` files that the compiler of this platform writes beside the program. They are only there if it was
+built with debug information, as the configuration Debug does. If a source has changed since the build, a question offers to
+build first; the program starts by itself after that.
+
+| Key | Command |
+|---|---|
+| Alt+F9 | Run with debugger |
+| Ctrl+F8 | Set or remove a breakpoint in the line of the caret |
+| F9 | Continue |
+| F8 | Step over |
+| F7 | Step into |
+| Shift+F8 | Step out |
+| F4 | Run to the cursor |
+| Ctrl+F2 | End the program |
+
+The last six, as in C++Builder, are only for the debugger while a program is being debugged. Otherwise they keep their usual
+meanings, such as F9 for *Run*. Their buttons are only in the toolbar during that time.
+
+**Breakpoints** are set with a click on the left edge of a C++ file as well. They move along with the text and are kept for
+the next start. While a program is being debugged, a hollow circle is one where the program does not stop: the DLL with it is
+not loaded yet, the file does not belong to the program, or there is no code. In a line without code the program stops at the
+next one that has some, and at the beginning of a function where its parameters have their values, mostly the first statement.
+Breakpoints can be changed while the program runs.
+
+When the program stops, the file opens at that line, which has a yellow arrow. The pane *Debug* below the file (View → Debug)
+shows
+
+- the **threads** of the program and the **calls** that led there. Those without source are gray. Selecting another call shows
+  its line, with a green arrow, and its variables.
+- the **variables** of the call: parameters, local ones and `this`. What has changed since the last stop is red. Strings of
+  C++Builder and of the standard library are shown as text, `std::vector` and `DynamicArray` with their elements, and an
+  object of Delphi with the name of its class.
+- the **watches**: expressions that stay there. Enter in the field at the top adds one, Debug → Add Watch the name at the
+  caret, and Del removes one.
+
+The value of a variable under the mouse appears in the file, also of a selected expression. An expression can have
+members (`.` and `->`), elements (`[2]`, `[i]`) and `*`, but no calculations and no calls.
+
+*Step into* passes over functions without source, such as those of the VCL. A step at the end of an event handler lets the
+program run on until something else stops it.
+
+With Debug → Stop at Exceptions, the program stops where an exception of C++ or Delphi is thrown, with its class and its
+message in the status bar; otherwise only at those that nothing handles. Access violations and other errors of the processor
+always stop it. *Continue* passes the exception on to the program, and a step leads to the `catch` block that handles it.
+
+The output shows what the program writes with `OutputDebugString`, and its exit code. *End Program* ends it by force, and
+so does closing CbprojEditor, after a question. A program that runs as administrator needs CbprojEditor to do so as well.
+Values cannot be changed, and there are no conditions for breakpoints.
 
 ## Build
 Project → Build all Projects from the group (Ctrl+Shift+F9), also in the context menu of the group, and Build with the name
@@ -980,8 +1035,8 @@ the colors of the build output, see *Output colors*, `CbprojEditor.starts` the s
 parameters that each project had, `CbprojEditor.searches` the saved
 searches as XML with the folders nested as in the tab, `History.txt` the visited places
 and `LastPlaces.txt` the last one in each project or group, see
-`Src/NavigationHistory.h`, and `WorkingFiles.txt` the files that were open in each of them,
-see `Src/WorkingFiles.h`.
+`Src/NavigationHistory.h`, `WorkingFiles.txt` the files that were open in each of them,
+see `Src/WorkingFiles.h`, and `Debug.txt` the breakpoints and the watches.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in

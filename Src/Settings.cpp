@@ -206,7 +206,7 @@ static const wchar_t* PanelName(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects", L"WorkingFiles", L"Changes", L"Filesystem",
                                              L"Searches", L"Properties",   L"Chat",    L"Output",
-                                             L"References"};
+                                             L"References", L"Debug"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -333,6 +333,8 @@ View LoadView()
     view.pages          = LoadPages(view.filesystem);
     view.outputFloats    = Listed(Read(kView, L"Floating"), PanelName(Panel::Output));
     view.referencesFloat = Listed(Read(kView, L"Floating"), PanelName(Panel::References));
+    view.debugFloats     = Listed(Read(kView, L"Floating"), PanelName(Panel::Debug));
+    view.stopAtExceptions = ReadInt(kView, L"StopAtExceptions", view.stopAtExceptions, 0, 1) != 0;
     for (size_t i = 0; i < kPanels; ++i) {
         std::wistringstream bounds(Read(kView, (L"Float" + std::wstring(PanelName(static_cast<Panel>(i)))).c_str()));
         view.floatBounds[i] = ReadBounds(bounds);
@@ -403,9 +405,10 @@ void SaveView(const View& view)
     for (size_t i = 0; i < kPanels; ++i) {
         const Panel panel = static_cast<Panel>(i);
         const std::wstring name = PanelName(panel);
-        if (IsPage(panel)                 ? view.pages.Floating(static_cast<Page>(i))
-            : panel == Panel::Output      ? view.outputFloats
-                                          : view.referencesFloat) {
+        if (IsPage(panel)                ? view.pages.Floating(static_cast<Page>(i))
+            : panel == Panel::Output     ? view.outputFloats
+            : panel == Panel::References ? view.referencesFloat
+                                         : view.debugFloats) {
             floating += (floating.empty() ? L"" : L",") + name;
         }
         if (IsPage(panel) && view.pages.FloatOpen(static_cast<Page>(i))) {
@@ -417,6 +420,7 @@ void SaveView(const View& view)
     }
     Write(kView, L"Floating", floating);
     Write(kView, L"FloatingOpen", open);
+    WriteInt(kView, L"StopAtExceptions", view.stopAtExceptions);
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
