@@ -76,6 +76,8 @@ private:
     std::optional<size_t> GripAt(POINT point) const;
     BarDrop DropAt(POINT point) const;
     void ShowMarker(const BarDrop& drop);
+    void Cancel();
+    void WaitForDrop();
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
     HWND hwnd_   = nullptr;

@@ -1108,6 +1108,7 @@ void MainWindow::UpdateIcons()
     HIMAGELIST icons = CreateIcons(Scale(16), Theme::IsDark());
     for (const HWND bar : toolbars_.Bars()) {
         SendMessageW(bar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
+        SendMessageW(bar, TB_SETBUTTONSIZE, 0, 0); // the present height could stay with a lower DPI
         // Only a font makes a toolbar measure its buttons again; larger icons alone would cut off the texts.
         SendMessageW(bar, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     }

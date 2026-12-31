@@ -334,6 +334,15 @@ void MainWindow::ShowButton(size_t bar, size_t index, bool show)
 /// After a change of the font or of the icons. A hidden button has no width, so all of them are there meanwhile.
 void MainWindow::MeasureButtons()
 {
+    // Only those with a text next to an icon are as high as they should be.
+    int height = 0;
+    for (const HWND toolbar : toolbars_.Bars()) {
+        height = std::max<int>(height, HIWORD(SendMessageW(toolbar, TB_GETBUTTONSIZE, 0, 0)));
+    }
+    for (const HWND toolbar : toolbars_.Bars()) {
+        const LRESULT size = SendMessageW(toolbar, TB_GETBUTTONSIZE, 0, 0);
+        SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(LOWORD(size), height));
+    }
     buttonWidths_.assign(std::size(kBars), {});
     for (size_t bar = 0; bar < std::size(kBars); ++bar) {
         const size_t count = kBars[bar].entries.size();
@@ -391,7 +400,7 @@ void MainWindow::FitButtons(size_t bar, int width)
         SendMessageW(toolbars_.Bar(bar), TB_GETITEMRECT, i, reinterpret_cast<LPARAM>(&area));
         const int low  = Scale(ample ? entry.wanted : entry.least);
         const int high = Scale(ample ? entry.width : entry.wanted);
-        const int size = low + (range > 0 ? MulDiv(space - from, high - low, range) : 0);
+        const int size = low + (range > 0 ? (space - from) * (high - low) / range : 0);
         if (area.right - area.left != size) {
             TBBUTTONINFOW info{};
             info.cbSize = sizeof(info);
@@ -525,7 +534,8 @@ void MainWindow::ShowButtonMenu()
     SendMessageW(tips, TTM_ACTIVATE, FALSE, 0); // it would lie on the menu
     UINT animation = 0;
     for (;;) {
-        // The toolbars, and in a second column the buttons of those that are shown
+        // The toolbars, and below them the buttons of those that are shown. With several columns, Windows would draw the menu
+        // in its old style.
         const HMENU menu = CreatePopupMenu();
         std::vector<HBITMAP> bitmaps;
         for (size_t bar = 0; bar < kLastBar; ++bar) {
@@ -536,21 +546,17 @@ void MainWindow::ShowButtonMenu()
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (all ? MF_GRAYED : MF_ENABLED), IDM_TOOLBAR_ALL, L"Show &All");
         AppendMenuW(menu, MF_STRING, IDM_TOOLBAR_RESET, L"Reset Arran&gement");
-        UINT column = MF_MENUBARBREAK;
         for (size_t bar = 0; bar < kLastBar; ++bar) {
             if (Contains(toolbarView_.hidden, kBars[bar].key)) {
                 continue;
             }
-            if (column == 0) {
-                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            }
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             for (const Entry& entry : kBars[bar].entries) {
                 if (!entry.key) {
                     continue;
                 }
                 const bool shown = !Contains(toolbarView_.hiddenButtons, entry.key);
-                AppendMenuW(menu, MF_STRING | (shown ? MF_CHECKED : MF_UNCHECKED) | std::exchange(column, 0),
-                            static_cast<UINT_PTR>(entry.id), entry.name);
+                AppendMenuW(menu, MF_STRING | (shown ? MF_CHECKED : MF_UNCHECKED), static_cast<UINT_PTR>(entry.id), entry.name);
                 // Windows draws no check mark next to a picture, so it is part of that.
                 bitmaps.push_back(CreateIconBitmap(icons_, {shown ? Icon::Check : Icon::Count, entry.icon}));
                 SetMenuPicture(menu, static_cast<UINT>(entry.id), bitmaps.back());

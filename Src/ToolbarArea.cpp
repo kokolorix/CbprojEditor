@@ -246,6 +246,36 @@ void ToolbarArea::ShowMarker(const BarDrop& drop)
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
+void ToolbarArea::Cancel()
+{
+    pressed_.reset();
+    drop_.reset();
+    ShowWindow(marker_, SW_HIDE);
+}
+
+/// Until the mouse is released. The keys would go to the control with the focus, and Escape would do something else there.
+void ToolbarArea::WaitForDrop()
+{
+    MSG msg{};
+    while (GetCapture() == hwnd_) {
+        const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+        if (got <= 0) {
+            ReleaseCapture();
+            if (got == 0) {
+                PostQuitMessage(static_cast<int>(msg.wParam)); // for the loop of the application
+            }
+            return;
+        }
+        if (msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST) {
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+                ReleaseCapture();
+            }
+        } else {
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
 LRESULT CALLBACK ToolbarArea::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     if (msg == WM_NCCREATE) {
@@ -295,16 +325,15 @@ LRESULT ToolbarArea::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             SetCapture(hwnd_);
             pressed_ = bar;
             start_   = point;
+            WaitForDrop();
         }
         return 0;
     case WM_MOUSEMOVE:
         if (!pressed_) {
             return 0;
         }
-        if (GetKeyState(VK_ESCAPE) < 0 || GetAsyncKeyState(VK_ESCAPE) < 0) {
-            ReleaseCapture();
-        } else if (drop_ || std::abs(point.x - start_.x) >= GetSystemMetrics(SM_CXDRAG) ||
-                   std::abs(point.y - start_.y) >= GetSystemMetrics(SM_CYDRAG)) {
+        if (drop_ || std::abs(point.x - start_.x) >= GetSystemMetrics(SM_CXDRAG) ||
+            std::abs(point.y - start_.y) >= GetSystemMetrics(SM_CYDRAG)) {
             if (const BarDrop drop = DropAt(point); drop_ != drop) {
                 drop_ = drop;
                 ShowMarker(drop);
@@ -313,7 +342,7 @@ LRESULT ToolbarArea::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_LBUTTONUP: {
         const std::optional<BarDrop> drop = drop_;
-        if (pressed_) {
+        if (GetCapture() == hwnd_ && !(wParam & MK_RBUTTON)) {
             ReleaseCapture();
         }
         if (drop) {
@@ -323,14 +352,18 @@ LRESULT ToolbarArea::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_RBUTTONDOWN:
-        if (pressed_) { // cancels as well
-            ReleaseCapture();
+        if (pressed_) { // cancels as well, but keeps the mouse, as releasing the button would open the context menu
+            Cancel();
         }
         return 0;
+    case WM_RBUTTONUP:
+        if (GetCapture() == hwnd_) {
+            ReleaseCapture();
+            return 0;
+        }
+        break;
     case WM_CAPTURECHANGED:
-        pressed_.reset();
-        drop_.reset();
-        ShowWindow(marker_, SW_HIDE);
+        Cancel();
         return 0;
     default:
         break;
@@ -350,7 +383,8 @@ void ToolbarArea::Paint(HDC dc) const
         const RECT grip  = GripRect(i);
         const int x      = grip.left + Scale(4);
         const int height = (grip.bottom - grip.top) * 2 / 3;
-        for (int y = grip.top + (grip.bottom - grip.top - height) / 2; y + dot <= grip.bottom - (grip.bottom - grip.top - height) / 2; y += step) {
+        const int top    = (grip.top + grip.bottom - height) / 2;
+        for (int y = top; y + dot <= top + height; y += step) {
             const RECT part{x, y, x + dot, y + dot};
             FillRect(dc, &part, Theme::Brush(colors.grayText));
         }
