@@ -68,7 +68,7 @@ struct ReferenceOptions {
 ///     RightPage=Properties
 ///     LeftSide=1
 ///     RightSide=1
-///     PagesOnRight=WorkingFiles,Changes,Properties
+///     PagesOnRight=WorkingFiles,Changes,Properties,Chat
 ///     PagesOnLeft=Projects,Filesystem,Searches
 ///     Floating=Filesystem,Output
 ///     FloatingOpen=Filesystem
@@ -103,6 +103,8 @@ struct ReferenceOptions {
 ///     File1=C:\Projects\Sample.groupproj
 ///     [FloatingFiles]
 ///     File1=1,200,150,900,700,C:\Projects\Unit1.cpp
+///     [Chat]
+///     Url=https://claude.ai/new
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ///     [Claude]
@@ -135,6 +137,7 @@ struct ReferenceOptions {
 /// one, CbprojEditor.tools, see ToolFile, and the colors of the build output in CbprojEditor.colors, see OutputColors.
 /// CbprojEditor.starts has the start parameters that the projects had, see StartHistory.h.
 /// The API key for Claude is not in the file, see ClaudeKey.h. Url is only read; it is for a gateway that is in front of the API.
+/// That in the section Chat is the page of the chat, see ChatView, and only read as well.
 /// BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
@@ -183,6 +186,10 @@ struct View {
     bool unversioned = false;    ///< The page with the pending changes shows files that are not versioned.
     bool ignored = false;        ///< Likewise those that are ignored.
 };
+
+/// The page of the chat, and where its cookies and its cache are.
+std::wstring ChatUrl();
+std::filesystem::path ChatFolder();
 
 /// The names are in MainWindowToolbar.cpp.
 struct Toolbars {

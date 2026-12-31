@@ -387,6 +387,9 @@
     <ClCompile Include="Src\NavigationHistory.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\WorkingFiles.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\PaletteView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -412,6 +415,15 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\ChangesView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ChatText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ChatView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindowChat.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Subversion.cpp">
@@ -500,6 +512,9 @@
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Hlp\TextFile.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Hlp\InstanceLock.h">
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Hlp\Sqlite.h">
@@ -724,6 +739,9 @@
     <ClInclude Include="Src\NavigationHistory.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\WorkingFiles.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Places.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -827,6 +845,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ChangesView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ChatText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ChatView.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Subversion.h">
