@@ -276,6 +276,20 @@
 #define IDC_CLAUDE_KEY_TEST        1814
 #define IDC_CLAUDE_KEY_REMOVE      1815
 
+#define IDD_RENAME                 138
+#define IDC_RENAME_LABEL           1821
+#define IDC_RENAME_NAME            1822
+#define IDC_RENAME_PLACES          1823
+#define IDC_RENAME_NOTE            1824
+#define IDC_RENAME_ASK             1825
+
+#define IDD_CLAUDE                 139
+#define IDC_CLAUDE_LABEL           1831
+#define IDC_CLAUDE_INPUT           1832
+#define IDC_CLAUDE_STATE           1833
+#define IDC_CLAUDE_PREVIEW         1834
+#define IDC_CLAUDE_ASK             1835
+
 #define IDD_UNITS                  134
 #define IDC_UNITS_NAME             1701
 #define IDC_UNITS_LIST             1702
@@ -404,6 +418,12 @@
 #define IDM_CLAUDE_KEY        41801
 #define IDM_CLAUDE_MODEL_FIRST 41802 // consecutive in the order of claude::kModels
 #define IDM_CLAUDE_MODEL_LAST 41804
+#define IDM_REFACTOR_RENAME   41805 // this and the next ones change the code at the caret, see MainWindow::ChangeCode()
+#define IDM_REFACTOR_SIGNATURE 41806
+#define IDM_REFACTOR_EXTRACT  41807
+#define IDM_DOCUMENT_SYMBOL   41808
+#define IDM_DOCUMENT_FILE     41809
+#define IDM_DOCUMENT_CODE     41810
 #define IDM_SVN_REFRESH       41701 // this and the next ones up to IDM_SVN_CLEANUP are for the working copy
 #define IDM_SVN_COMMIT        41702
 #define IDM_SVN_UPDATE        41703

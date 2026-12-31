@@ -279,6 +279,9 @@ std::wstring SaveOutputColors(const OutputColors& colors);
 /// Of the dialog for a script, at 96 DPI; 0 if it had none yet.
 SIZE LoadScriptSize();
 void SaveScriptSize(SIZE size);
+/// Likewise that of the windows for the changes by Claude.
+SIZE LoadClaudeSize();
+void SaveClaudeSize(SIZE size);
 
 /// Which one of claude::kModels answers.
 size_t LoadClaudeModel();

@@ -744,6 +744,19 @@ void SaveScriptSize(SIZE size)
     WriteInt(kWindow, L"ScriptHeight", size.cy);
 }
 
+SIZE LoadClaudeSize()
+{
+    return {ReadInt(kWindow, L"ClaudeWidth", 0, kMinWindowWidth, 100000),
+            ReadInt(kWindow, L"ClaudeHeight", 0, kMinWindowHeight, 100000)};
+}
+
+void SaveClaudeSize(SIZE size)
+{
+    Prepare();
+    WriteInt(kWindow, L"ClaudeWidth", size.cx);
+    WriteInt(kWindow, L"ClaudeHeight", size.cy);
+}
+
 size_t LoadClaudeModel()
 {
     return claude::FindModel(Read(kClaude, L"Model")).value_or(0);

@@ -46,3 +46,36 @@ void DrawListLine(const DRAWITEMSTRUCT& draw)
     InflateRect(&rect, -MulDiv(4, static_cast<int>(GetDpiForWindow(draw.hwndItem)), 96), 0);
     DrawTextW(draw.hDC, text.c_str(), -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
+
+void PlaceDialog(HWND dialog, SIZE size)
+{
+    const auto dpi = static_cast<int>(GetDpiForWindow(dialog));
+    RECT own{};
+    GetWindowRect(dialog, &own);
+    size = {size.cx ? MulDiv(size.cx, dpi, USER_DEFAULT_SCREEN_DPI) : own.right - own.left,
+            size.cy ? MulDiv(size.cy, dpi, USER_DEFAULT_SCREEN_DPI) : own.bottom - own.top};
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(MonitorFromWindow(GetParent(dialog), MONITOR_DEFAULTTONEAREST), &info);
+    const RECT& work = info.rcWork;
+    RECT owner = work;
+    GetWindowRect(GetParent(dialog), &owner);
+    size.cx = std::min(size.cx, work.right - work.left);
+    size.cy = std::min(size.cy, work.bottom - work.top);
+    const LONG x = std::clamp((owner.left + owner.right - size.cx) / 2, work.left, work.right - size.cx);
+    const LONG y = std::clamp((owner.top + owner.bottom - size.cy) / 2, work.top, work.bottom - size.cy);
+    SetWindowPos(dialog, nullptr, x, y, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+SIZE SizeOfDialog(HWND dialog)
+{
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(dialog, &placement)) {
+        return {};
+    }
+    const RECT& rect = placement.rcNormalPosition;
+    const auto dpi = static_cast<int>(GetDpiForWindow(dialog));
+    return {MulDiv(rect.right - rect.left, USER_DEFAULT_SCREEN_DPI, dpi),
+            MulDiv(rect.bottom - rect.top, USER_DEFAULT_SCREEN_DPI, dpi)};
+}

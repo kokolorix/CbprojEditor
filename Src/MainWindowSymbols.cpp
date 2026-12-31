@@ -197,17 +197,10 @@ void MainWindow::FindReferences()
     SearchReferences(std::move(subject), std::move(unsaved));
 }
 
-/// In the files of all projects and in the headers that these include, but not in those of C++Builder.
-///
-/// @param again  What is shown stays until the result is there, and so does the focus.
-void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again)
+/// What to search for the references: the files of all projects and the headers that these include, but not those of
+/// C++Builder.
+ReferenceSearch::Job MainWindow::ReferenceJob(symbols::Subject subject, symbols::Unsaved unsaved) const
 {
-    if (subject.word.empty()) {
-        SetStatus(L"The symbol is not there any more");
-        return;
-    }
-    KillTimer(hwnd_, kReferencesTimer);
-    referencesComplete_ = !symbols_.Busy(); // before the snapshot is taken, which may be the last but one otherwise
     ReferenceSearch::Job job;
     job.snapshot = symbols_.Get();
     std::unordered_set<std::wstring> known;
@@ -254,6 +247,19 @@ void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved uns
     }
     job.unsaved = std::move(unsaved);
     job.subject = std::move(subject);
+    return job;
+}
+
+/// @param again  What is shown stays until the result is there, and so does the focus.
+void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again)
+{
+    if (subject.word.empty()) {
+        SetStatus(L"The symbol is not there any more");
+        return;
+    }
+    KillTimer(hwnd_, kReferencesTimer);
+    referencesComplete_ = !symbols_.Busy(); // before the snapshot is taken, which may be the last but one otherwise
+    ReferenceSearch::Job job = ReferenceJob(std::move(subject), std::move(unsaved));
     referencesView_.ShowSearching(job.subject, again);
     if (!again) {
         ShowReferences(true);

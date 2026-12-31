@@ -1767,7 +1767,10 @@ private:
         KeepFitting(resolved.entries, CountArguments(*token));
         reference.certain = !resolved.guess && !resolved.entries.empty();
         return resolved.entries.empty() ||
-               std::ranges::any_of(resolved.entries, [&](const Entry& entry) { return Means(entry, subject); });
+               std::ranges::any_of(resolved.entries, [&](const Entry& entry) {
+                   const std::optional<Entry> owner = OwnerOf(entry); // of a constructor, such as in ": TBase(1)"
+                   return Means(entry, subject) || (owner && Means(*owner, subject));
+               });
     }
 
     bool Means(const Entry& entry, const Subject& subject) const

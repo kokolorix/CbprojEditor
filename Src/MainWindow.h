@@ -36,6 +36,7 @@
 #include "PropertyPanel.h"
 #include "SavedSearches.h"
 #include "ReferenceSearch.h"
+#include "Refactoring.h"
 #include "ReferencesView.h"
 #include "ScriptRun.h"
 #include "SearchesView.h"
@@ -418,6 +419,7 @@ private:
     symbols::Unsaved UnsavedSymbols(const std::filesystem::path& except = {}) const;
     FileView::Knowledge KnowledgeFor(const Editor& editor);
     void FindReferences();
+    ReferenceSearch::Job ReferenceJob(symbols::Subject subject, symbols::Unsaved unsaved) const;
     void SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again = false);
     void SearchReferencesAgain();
     void OnReferencesFound(WPARAM run);
@@ -434,6 +436,12 @@ private:
 
     // What Claude does, see MainWindowClaude.cpp
     void ShowClaudeModel();
+    bool CanChangeCode() const;
+    void ChangeCode(int command);
+    std::optional<std::string> ReadCode(const std::filesystem::path& file);
+    std::optional<std::vector<refactoring::FileChange>> AskForChanges(int command, const std::string& text);
+    bool HasClaudeKey();
+    void ApplyChanges(const std::vector<refactoring::FileChange>& changes);
 
     // Version control, see MainWindowSubversion.cpp
     /// What a command is for.
