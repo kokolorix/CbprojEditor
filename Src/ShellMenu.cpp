@@ -1,10 +1,15 @@
 #include "ShellMenu.h"
 
 #include <commctrl.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
+#include <algorithm>
+#include <array>
+#include <string>
 #include <utility>
 
+#pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
 
@@ -13,7 +18,49 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-/// Works for items of different folders, too, such as those of a search.
+/// For items of different folders, such as those of a search, which Windows has no menu for: seen from
+/// the desktop, with the extensions for all files or for all folders. Open, Edit and Print are not in it.
+ComPtr<IContextMenu> CommandsFromDesktop(const std::vector<fs::path>& files, const std::vector<PIDLIST_ABSOLUTE>& items)
+{
+    const auto folders = std::ranges::count_if(files, [](const fs::path& file) {
+        const DWORD attributes = GetFileAttributesW(file.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+    });
+    std::vector<const wchar_t*> classes{L"AllFilesystemObjects"};
+    if (folders == 0) {
+        classes.push_back(L"*");
+    } else if (static_cast<size_t>(folders) == files.size()) {
+        classes.push_back(L"Directory");
+        classes.push_back(L"Folder");
+    }
+    std::array<HKEY, 3> keys{};
+    UINT count = 0;
+    for (const wchar_t* name : classes) {
+        if (RegOpenKeyExW(HKEY_CLASSES_ROOT, name, 0, KEY_READ, &keys[count]) == ERROR_SUCCESS) {
+            ++count;
+        }
+    }
+    std::vector<PCUITEMID_CHILD> children; // of the desktop, with their whole paths
+    for (const PIDLIST_ABSOLUTE item : items) {
+        children.push_back(reinterpret_cast<PCUITEMID_CHILD>(item));
+    }
+    ComPtr<IContextMenu> commands;
+    ComPtr<IShellFolder> desktop;
+    if (SUCCEEDED(SHGetDesktopFolder(&desktop))) {
+        DEFCONTEXTMENU definition{};
+        definition.psf   = desktop.Get();
+        definition.cidl  = static_cast<UINT>(children.size());
+        definition.apidl = children.data();
+        definition.cKeys = count;
+        definition.aKeys = keys.data();
+        SHCreateDefaultContextMenu(&definition, IID_PPV_ARGS(&commands));
+    }
+    for (UINT i = 0; i < count; ++i) {
+        RegCloseKey(keys[i]);
+    }
+    return commands;
+}
+
 ComPtr<IContextMenu> CommandsOf(const std::vector<fs::path>& files)
 {
     std::vector<PIDLIST_ABSOLUTE> items;
@@ -30,6 +77,9 @@ ComPtr<IContextMenu> CommandsOf(const std::vector<fs::path>& files)
         if (SUCCEEDED(SHCreateShellItemArrayFromIDLists(
                 static_cast<UINT>(items.size()), const_cast<PCIDLIST_ABSOLUTE_ARRAY>(items.data()), &array))) {
             array->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(&commands));
+        }
+        if (!commands) {
+            commands = CommandsFromDesktop(files, items);
         }
     }
     for (const PIDLIST_ABSOLUTE item : items) {
