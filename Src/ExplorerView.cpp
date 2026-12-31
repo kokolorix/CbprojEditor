@@ -19,6 +19,7 @@
 #include "ClearButton.h"
 #include "Clipboard.h"
 #include "NamePattern.h"
+#include "ShellMenu.h"
 #include "Theme.h"
 #include "TreeText.h"
 
@@ -1392,6 +1393,52 @@ void ExplorerView::ShowSelectionInFileExplorer() const
     }
 }
 
+/// Takes the selected items out of the tree that a command has deleted or moved. The others stay as
+/// they are, with their open folders.
+void ExplorerView::RemoveMissing()
+{
+    if (scanMode_) { // the scan refers to its items
+        return;
+    }
+    std::vector<HTREEITEM> missing;
+    for (const HTREEITEM item : SelectedItems()) {
+        const Node* node = NodeOf(item);
+        if (node && !node->root &&
+            (node->kind == Kind::Folder || node->kind == Kind::File || node->kind == Kind::Archive) &&
+            GetFileAttributesW(node->file.c_str()) == INVALID_FILE_ATTRIBUTES &&
+            (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND)) {
+            missing.push_back(item);
+        }
+    }
+    // Those below another one go with it.
+    std::erase_if(missing, [this, all = missing](HTREEITEM item) {
+        while ((item = TreeView_GetParent(tree_, item)) != nullptr) {
+            if (std::ranges::find(all, item) != all.end()) {
+                return true;
+            }
+        }
+        return false;
+    });
+    if (missing.empty()) {
+        return;
+    }
+    ClearExtraSelection();
+    anchor_ = nullptr;
+    for (const HTREEITEM item : missing) {
+        const HTREEITEM parent = TreeView_GetParent(tree_, item);
+        if (Node* above = NodeOf(parent); above && above->last == item) {
+            above->last = TreeView_GetPrevSibling(tree_, item);
+        }
+        TreeView_DeleteItem(tree_, item); // which selects another one if it was the caret
+        if (parent && !TreeView_GetChild(tree_, parent)) { // needs no button
+            TVITEMW data{};
+            data.mask  = TVIF_CHILDREN;
+            data.hItem = parent;
+            TreeView_SetItem(tree_, &data);
+        }
+    }
+}
+
 void ExplorerView::AskForFolders()
 {
     ComPtr<IFileOpenDialog> dialog;
@@ -1467,7 +1514,14 @@ void ExplorerView::OnContextMenu(POINT point)
 
     const Node* node = NodeOf(item);
     std::vector<fs::path> projects;
+    std::vector<fs::path> onDisk;
+    bool inArchive = false;
     for (const ExplorerItem& chosen : item ? Selection() : std::vector<ExplorerItem>()) {
+        if (chosen.entry.empty()) {
+            onDisk.push_back(chosen.file);
+        } else {
+            inArchive = true; // unknown to Windows
+        }
         if (chosen.entry.empty() && !chosen.folder && IsProject(chosen.file)) {
             projects.push_back(chosen.file);
         }
@@ -1486,7 +1540,8 @@ void ExplorerView::OnContextMenu(POINT point)
         kProjectFolder,
         kSaveSearch,
         kRefresh,
-        kCollapse
+        kCollapse,
+        kFirstShellCommand = 1000 // up to ShellMenu::kLastId
     };
     HMENU menu = CreatePopupMenu();
     const auto add = [menu](UINT id, const wchar_t* text, bool enabled = true) {
@@ -1516,9 +1571,19 @@ void ExplorerView::OnContextMenu(POINT point)
     add(kSaveSearch, L"Save &This Search...", Search().has_value());
     add(kRefresh, L"&Refresh\tF5");
     add(kCollapse, L"Co&llapse All");
+    separator();
+    const bool hasShellMenu = !onDisk.empty() && !inArchive;
+    ShellMenu shellMenu(hwnd_, std::move(onDisk), kFirstShellCommand);
+    AppendMenuW(menu, MF_POPUP | (hasShellMenu ? MF_ENABLED : MF_GRAYED),
+                reinterpret_cast<UINT_PTR>(shellMenu.Handle()), L"E&xplorer");
     const auto command = static_cast<UINT>(
-        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, point.x, point.y, 0, hwnd_, nullptr));
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+    const bool shellCommand = shellMenu.Invoke(command, point);
     DestroyMenu(menu);
+    if (shellCommand) {
+        RemoveMissing();
+        return;
+    }
     switch (command) {
     case kOpen:
     case kAdd:

@@ -79,7 +79,9 @@ folders. The search runs in the background: it starts again with every change of
 Escape stops it and keeps what was found; another Escape clears the field. Ctrl and
 Shift select several items, and Ctrl+C copies them as files.
 A double click on a `.cbproj` or `.groupproj` opens it. F5 reads the folders
-again while they are shown.
+again while they are shown. *Explorer* in its context menu is the menu of the Windows Explorer for the
+selected files and folders, with the commands of the installed programs, such as TortoiseSVN; Shift adds
+the extended ones. It is not there for the content of archives.
 
 The *Saved Searches* keep searches of the projects and of the filesystem with all
 their parameters: the texts, the options and the folders chosen for the explorer, like the

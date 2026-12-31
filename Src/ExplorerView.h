@@ -190,6 +190,7 @@ private:
     void CopyPaths(PathKind kind) const;
     std::wstring RelativePath(const ExplorerItem& item) const;
     void ShowSelectionInFileExplorer() const;
+    void RemoveMissing();
     void AskForFolders();
 
     std::wstring Text(int id) const;
