@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include <objbase.h>
 #include <objidl.h>
+#include <ole2.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -101,6 +102,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         return 1;
     }
+    // Copy and Cut in the menu of the Windows Explorer need OLE for the clipboard.
+    const bool ole = SUCCEEDED(OleInitialize(nullptr));
     const INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES | ICC_TREEVIEW_CLASSES | ICC_LISTVIEW_CLASSES |
                                             ICC_PROGRESS_CLASS | ICC_UPDOWN_CLASS};
     InitCommonControlsEx(&controls);
@@ -121,6 +124,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     FileView::Unregister();
 
     Gdiplus::GdiplusShutdown(gdiplus);
+    if (ole) {
+        OleFlushClipboard(); // keeps what was copied
+        OleUninitialize();
+    }
     CoUninitialize();
     return result;
 }

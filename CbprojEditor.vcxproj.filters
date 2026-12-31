@@ -339,6 +339,9 @@
     <ClCompile Include="Src\SettingsPage.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ShellMenu.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Theme.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -758,6 +761,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SettingsPage.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ShellMenu.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Updater.h">
