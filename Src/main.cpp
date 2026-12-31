@@ -77,7 +77,7 @@ int Run(HINSTANCE hInstance, int nCmdShow)
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         window.FollowFocus();
-        if (!TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
+        if (!window.HandleSettingsKeys(msg) && !TranslateAcceleratorW(window.Handle(), accelerators, &msg) &&
             !window.HandleDialogKeys(msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

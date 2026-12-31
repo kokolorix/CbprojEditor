@@ -79,6 +79,9 @@ public:
     /// Moves the focus between the panes with the Tab key, also in the windows of the panels. Returns true if the message
     /// is done.
     bool HandleDialogKeys(MSG& message);
+    /// Before the accelerators: those keys that mean something else on the settings page. Returns true if the message is
+    /// done.
+    bool HandleSettingsKeys(const MSG& message) { return settingsPage_.HandleFindKey(message); }
     /// Before each message: the commands are for the file that has the focus, in this window or in one of its own.
     void FollowFocus();
     /// After the window was closed: whether an update asks to start the program again.
