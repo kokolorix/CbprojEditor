@@ -369,6 +369,9 @@
     <ClCompile Include="Src\NavigationHistory.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\WorkingFiles.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\PaletteView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -482,6 +485,9 @@
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Hlp\TextFile.h">
+      <Filter>Hlp</Filter>
+    </ClInclude>
+    <ClInclude Include="Hlp\InstanceLock.h">
       <Filter>Hlp</Filter>
     </ClInclude>
     <ClInclude Include="Hlp\Sqlite.h">
@@ -701,6 +707,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\NavigationHistory.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\WorkingFiles.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Places.h">

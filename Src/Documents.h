@@ -49,6 +49,8 @@ public:
     void Close(size_t index);
     void CloseOthers(size_t index);
     void Clear();
+    /// In place of what is open. The one with the highest use is shown.
+    void Restore(std::vector<Document> documents);
     void Move(size_t from, size_t to);
     /// Their indexes, the one used last first.
     std::vector<size_t> ByUse() const;

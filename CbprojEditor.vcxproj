@@ -219,6 +219,7 @@
     <ClCompile Include="Src\HistoryDialog.cpp" />
     <ClCompile Include="Src\UnitSearchDialog.cpp" />
     <ClCompile Include="Src\NavigationHistory.cpp" />
+    <ClCompile Include="Src\WorkingFiles.cpp" />
     <ClCompile Include="Src\PaletteView.cpp" />
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
@@ -265,6 +266,7 @@
     <ClInclude Include="Hlp\LineDiff.h" />
     <ClInclude Include="Hlp\NamePattern.h" />
     <ClInclude Include="Hlp\Parallel.h" />
+    <ClInclude Include="Hlp\InstanceLock.h" />
     <ClInclude Include="Hlp\TextFile.h" />
     <ClInclude Include="Hlp\Sqlite.h" />
     <ClInclude Include="Hlp\Xml.h" />
@@ -331,6 +333,7 @@
     <ClInclude Include="Src\HistoryDialog.h" />
     <ClInclude Include="Src\UnitSearchDialog.h" />
     <ClInclude Include="Src\NavigationHistory.h" />
+    <ClInclude Include="Src\WorkingFiles.h" />
     <ClInclude Include="Src\Places.h" />
     <ClInclude Include="Src\ProjectUses.h" />
     <ClInclude Include="Src\PropertyDialog.h" />
