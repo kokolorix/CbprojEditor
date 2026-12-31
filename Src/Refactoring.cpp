@@ -200,11 +200,11 @@ void AddOverrides(const symbols::Snapshot& snapshot, const symbols::Unsaved& uns
         return;
     }
     const std::string_view parameters = own->symbol->parameters;
+    const std::string owner = own->owner; // removing others ends the iterator
     Classes classes(snapshot, unsaved);
     std::erase_if(methods, [&](const Method& method) { return method.symbol->parameters != parameters; });
 
     // The bases that declare it, and then everything below them
-    const std::string owner = own->owner;
     std::unordered_set<std::string> roots{owner};
     for (const Method& method : methods) {
         if (classes.WithBases(owner).contains(method.owner)) {

@@ -202,7 +202,6 @@ SignatureTask::SignatureTask(const symbols::Snapshot& snapshot, symbols::Unsaved
     : read_(std::move(read))
 {
     const auto own = symbols::Parse(path, text);
-    const auto word = [](const Symbol& symbol) { return symbol.at + (symbol.name.starts_with('~') ? 1 : 0); };
     const auto declared = std::ranges::find_if(own->symbols, [&](const Symbol& symbol) {
         return symbol.kind == Symbol::Kind::Function && position >= symbol.at && position <= symbol.at + symbol.name.size();
     });
@@ -217,7 +216,10 @@ SignatureTask::SignatureTask(const symbols::Snapshot& snapshot, symbols::Unsaved
         }
     }
     if (function) {
-        subject_ = symbols::SubjectAt(snapshot, unsaved, path, text, word(*function));
+        if (function->name.starts_with('~')) {
+            throw std::wstring(L"The signature of a destructor cannot change.");
+        }
+        subject_ = symbols::SubjectAt(snapshot, unsaved, path, text, function->at);
         if (subject_.word.empty()) {
             throw std::wstring(L"There is no function at the caret.");
         }
@@ -327,6 +329,9 @@ void SignatureTask::SetReferences(const std::vector<ReferenceSearch::File>& file
 
 std::wstring SignatureTask::Summary() const
 {
+    if (places_.empty()) {
+        return L"The function was not found in the files.";
+    }
     std::vector<fs::path> files;
     for (const Place& place : places_) {
         if (std::ranges::find(files, place.path) == files.end()) {
