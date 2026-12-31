@@ -3188,7 +3188,7 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
     if (document && document->floating) {
-        add(kDock, L"&Dock", true);
+        add(kDock, L"&Dock\tCtrl+Double-click", true);
     } else if (document) {
         add(kMaximize, maximized_ == Zone::Files ? L"&Dock\tDouble-click" : L"Ma&ximize\tDouble-click", true);
         add(kFloat, L"&Own Window\tCtrl+Double-click", true);
