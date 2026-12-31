@@ -269,6 +269,13 @@
 #define IDC_START_LABEL            1610
 #define IDC_START_VALUE            1620
 
+#define IDD_CLAUDE_KEY             137
+#define IDC_CLAUDE_KEY             1811
+#define IDC_CLAUDE_KEY_NOTE        1812
+#define IDC_CLAUDE_KEY_PAGE        1813
+#define IDC_CLAUDE_KEY_TEST        1814
+#define IDC_CLAUDE_KEY_REMOVE      1815
+
 #define IDD_UNITS                  134
 #define IDC_UNITS_NAME             1701
 #define IDC_UNITS_LIST             1702
@@ -392,6 +399,9 @@
 #define IDM_CHAT_SELECTION    41323 // this and the next two put code into the message for Claude
 #define IDM_CHAT_FUNCTION     41324
 #define IDM_CHAT_FILE         41325
+#define IDM_CLAUDE_KEY        41801
+#define IDM_CLAUDE_MODEL_FIRST 41802 // consecutive in the order of claude::kModels
+#define IDM_CLAUDE_MODEL_LAST 41804
 #define IDM_SVN_REFRESH       41701 // this and the next ones up to IDM_SVN_CLEANUP are for the working copy
 #define IDM_SVN_COMMIT        41702
 #define IDM_SVN_UPDATE        41703

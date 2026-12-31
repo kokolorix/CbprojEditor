@@ -426,6 +426,9 @@ private:
 
     void SendToChat(int id); ///< See MainWindowChat.cpp.
 
+    // What Claude does, see MainWindowClaude.cpp
+    void ShowClaudeModel();
+
     // Version control, see MainWindowSubversion.cpp
     /// What a command is for.
     struct SvnTarget {

@@ -16,6 +16,7 @@
 #include "AboutDialog.h"
 #include "ArrangeDialogs.h"
 #include "Clipboard.h"
+#include "ClaudeKeyDialog.h"
 #include "CloneDialog.h"
 #include "DocWiki.h"
 #include "EmptyHandlers.h"
@@ -415,6 +416,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         recentMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 0), kRecentPosition);
         moveMenu_ = GetSubMenu(GetSubMenu(GetMenu(hwnd_), kProjectMenu), kMovePosition);
         toolsMenu_ = GetSubMenu(GetMenu(hwnd_), kToolsMenu);
+        ShowClaudeModel();
         configurationMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_CONFIGURATION_FIRST);
         platformMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_PLATFORM_FIRST);
         toolbarMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kViewMenu), IDM_TOOLBAR_FIRST);
@@ -1712,6 +1714,15 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_REFERENCES:
         ShowReferences(!ReferencesVisible());
+        break;
+    case IDM_CLAUDE_KEY:
+        AskForClaudeKey(GetLastActivePopup(hwnd_));
+        break;
+    case IDM_CLAUDE_MODEL_FIRST:
+    case IDM_CLAUDE_MODEL_FIRST + 1:
+    case IDM_CLAUDE_MODEL_LAST:
+        Settings::SaveClaudeModel(static_cast<size_t>(id - IDM_CLAUDE_MODEL_FIRST));
+        ShowClaudeModel();
         break;
     case IDM_OUTPUT_COLORS:
         ConfigureOutputColors();

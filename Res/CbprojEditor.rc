@@ -35,12 +35,19 @@ BEGIN
             MENUITEM "&Block Comment\tCtrl+K, C",             IDM_EDIT_COMMENT_BLOCK
             MENUITEM "&Remove Block Comment\tCtrl+K, U",      IDM_EDIT_UNCOMMENT_BLOCK
         END
-        MENUITEM SEPARATOR
-        POPUP "Send to Claude"
+        POPUP "Clau&de"
         BEGIN
-            MENUITEM "&Selection",       IDM_CHAT_SELECTION
-            MENUITEM "&Function",        IDM_CHAT_FUNCTION
-            MENUITEM "F&ile",            IDM_CHAT_FILE
+            MENUITEM "Send &Selection to Chat", IDM_CHAT_SELECTION
+            MENUITEM "Send &Function to Chat",  IDM_CHAT_FUNCTION
+            MENUITEM "Send F&ile to Chat",      IDM_CHAT_FILE
+            MENUITEM SEPARATOR
+            MENUITEM "API &Key...", IDM_CLAUDE_KEY
+            POPUP "&Model" // in the order of claude::kModels, whose names it gets
+            BEGIN
+                MENUITEM "Opus",   IDM_CLAUDE_MODEL_FIRST
+                MENUITEM "Sonnet", IDM_CLAUDE_MODEL_FIRST + 1
+                MENUITEM "Haiku",  IDM_CLAUDE_MODEL_LAST
+            END
         END
         MENUITEM SEPARATOR
         MENUITEM "Copy &Value",                     IDM_EDIT_COPY_VALUE
@@ -670,6 +677,22 @@ BEGIN
     LTEXT         "", IDC_WORKING_NOTE, 8, 58, 304, 18, SS_NOPREFIX
     DEFPUSHBUTTON "OK", IDOK, 206, 82, 50, 14
     PUSHBUTTON    "Cancel", IDCANCEL, 262, 82, 50, 14
+END
+
+IDD_CLAUDE_KEY DIALOGEX 0, 0, 320, 122
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "API Key for Claude"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT         "&API key of Anthropic, whose account pays for the questions:", IDC_STATIC, 8, 8, 304, 9
+    EDITTEXT      IDC_CLAUDE_KEY, 8, 21, 304, 13, ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT         "Windows keeps it encrypted in the Credential Manager. Code goes to Anthropic only when a command asks Claude.", IDC_STATIC, 8, 40, 304, 18, SS_NOPREFIX
+    LTEXT         "", IDC_CLAUDE_KEY_NOTE, 8, 62, 304, 34, SS_NOPREFIX
+    PUSHBUTTON    "&Get a Key...", IDC_CLAUDE_KEY_PAGE, 8, 100, 56, 14
+    PUSHBUTTON    "&Test", IDC_CLAUDE_KEY_TEST, 68, 100, 50, 14
+    PUSHBUTTON    "&Remove", IDC_CLAUDE_KEY_REMOVE, 122, 100, 50, 14
+    DEFPUSHBUTTON "OK", IDOK, 206, 100, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 262, 100, 50, 14
 END
 
 IDD_OUTPUT_COLORS DIALOGEX 0, 0, 482, 258
