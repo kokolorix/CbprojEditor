@@ -109,6 +109,7 @@ bool MainWindow::CreateEditor(Editor& editor, HWND parent)
     editor.file.SetFindOperator([this, &editor](size_t position) {
         return &editor == editor_ ? OperatorAt(position) : std::nullopt;
     });
+    editor.file.SetKnowledge(KnowledgeFor(editor));
     return true;
 }
 
@@ -145,6 +146,8 @@ Editor* MainWindow::AddEditor(const Document& document)
     editor->designer.SetStructureHeight(editor_->designer.StructureHeight());
     editor->designer.SetAids(view_.formGrid, view_.formGuidelines);
     editor->designer.SetLocked(view_.lockControls);
+    editor->file.SetAssistance(view_.suggestions, view_.quickInfo);
+    editor->file.SetContinue(view_.claudeContinues);
     editor->designer.ShowNonVisual(!iconsHidden_);
     editor->designer.ApplyTheme();
 

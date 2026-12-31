@@ -147,6 +147,8 @@
     <ClCompile Include="Src\ExplorerScan.cpp" />
     <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
+    <ClCompile Include="Src\FileViewCompletion.cpp" />
+    <ClCompile Include="Src\FileViewContinuation.cpp" />
     <ClCompile Include="Src\FilterBar.cpp" />
     <ClCompile Include="Src\FindBar.cpp" />
     <ClCompile Include="Src\FindSymbolDialog.cpp" />
@@ -179,6 +181,9 @@
     <ClCompile Include="Src\SymbolIndex.cpp" />
     <ClCompile Include="Src\SymbolList.cpp" />
     <ClCompile Include="Src\SymbolSearch.cpp" />
+    <ClCompile Include="Src\Completion.cpp" />
+    <ClCompile Include="Src\CompletionList.cpp" />
+    <ClCompile Include="Src\Continuation.cpp" />
     <ClCompile Include="Src\ReferenceSearch.cpp" />
     <ClCompile Include="Src\Symbols.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
@@ -238,6 +243,7 @@
     <ClCompile Include="Src\BuildTimeline.cpp" />
     <ClCompile Include="Src\LoadMeter.cpp" />
     <ClCompile Include="Src\TextSearch.cpp" />
+    <ClCompile Include="Src\TextTip.cpp" />
     <ClCompile Include="Src\OutputColors.cpp" />
     <ClCompile Include="Src\OutputColorsDialog.cpp" />
     <ClCompile Include="Src\ScriptRun.cpp" />
@@ -330,6 +336,9 @@
     <ClInclude Include="Src\CommandLine.h" />
     <ClInclude Include="Src\ComponentIcon.h" />
     <ClInclude Include="Src\CommentCode.h" />
+    <ClInclude Include="Src\Completion.h" />
+    <ClInclude Include="Src\CompletionList.h" />
+    <ClInclude Include="Src\Continuation.h" />
     <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\StartCode.h" />
     <ClInclude Include="Src\StartDialog.h" />
@@ -369,6 +378,7 @@
     <ClInclude Include="Src\BuildTimeline.h" />
     <ClInclude Include="Src\LoadMeter.h" />
     <ClInclude Include="Src\TextSearch.h" />
+    <ClInclude Include="Src\TextTip.h" />
     <ClInclude Include="Src\OutputColors.h" />
     <ClInclude Include="Src\OutputColorsDialog.h" />
     <ClInclude Include="Src\ScriptRun.h" />

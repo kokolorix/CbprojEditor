@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -415,7 +416,8 @@ private:
     void GoToSymbol(bool exact = false);
     std::optional<std::pair<size_t, size_t>> OperatorAt(size_t position) const;
     void FindSymbol();
-    symbols::Unsaved UnsavedSymbols(bool all) const;
+    symbols::Unsaved UnsavedSymbols(const std::filesystem::path& except = {}) const;
+    FileView::Knowledge KnowledgeFor(const Editor& editor);
     void FindReferences();
     ReferenceSearch::Job ReferenceJob(symbols::Subject subject, symbols::Unsaved unsaved) const;
     void SearchReferences(symbols::Subject subject, symbols::Unsaved unsaved, bool again = false);
@@ -668,6 +670,8 @@ private:
     std::optional<CommandLine> handedOver_; ///< Where another process wants to go, until that is possible.
     symbols::Index symbols_;      ///< Of the C++ files, read in the background.
     symbols::Sources symbolSources_; ///< Only the projects.
+    /// The changed files that UnsavedSymbols() has read, by their path, with the hash of their bytes.
+    mutable std::unordered_map<std::wstring, std::pair<size_t, std::shared_ptr<const symbols::FileSymbols>>> parsed_;
     std::unordered_set<std::wstring> symbolFiles_; ///< Their files, see symbols::KeyOf().
     ReferenceSearch referenceSearch_;
     bool referencesComplete_ = true; ///< The index had read all files when the search began.

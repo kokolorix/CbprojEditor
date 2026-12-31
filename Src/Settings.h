@@ -55,6 +55,9 @@ struct ReferenceOptions {
 ///     FormGrid=1
 ///     FormGuidelines=1
 ///     LockControls=0
+///     Suggestions=1
+///     QuickInfo=1
+///     ClaudeContinues=0
 ///     WordWrap=0
 ///     TabWidth=4
 ///     ShowSpaceTab=0
@@ -116,7 +119,9 @@ struct ReferenceOptions {
 /// them, see MainWindowToolbar.cpp for the names. Each computer has a section of its own for each resolution of a monitor
 /// that the window was on. Those in the section View are the last ones that were used, with which another resolution
 /// starts.
-/// LockControls is 1 if the designer neither moves nor resizes them. LeftPage and RightPage are those on top,
+/// LockControls is 1 if the designer neither moves nor resizes them. Suggestions is 1 if they open while C++ is typed, and
+/// QuickInfo if a name under the mouse shows its declaration. ClaudeContinues is 1 if Claude is asked for the code that
+/// follows whenever the user pauses. LeftPage and RightPage are those on top,
 /// LeftSide and RightSide are 1 if the side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
 /// a page that was moved there from one that the version before did not have: until then the properties had a pane of
 /// their own, with Properties and PropertiesWidth. Filesystem is 1 if the commands are for that
@@ -161,6 +166,9 @@ struct View {
     bool formGrid = true;        ///< The dots; the grid is always there.
     bool formGuidelines = true;
     bool lockControls = false;   ///< In the designer, for all forms.
+    bool suggestions = true;     ///< In C++, while the user types.
+    bool quickInfo = true;       ///< The declaration of a name under the mouse.
+    bool claudeContinues = false; ///< Claude is asked when the user pauses, which sends code without a command.
     TextOptions text;
     SidePages pages;
     bool outputFloats = false;     ///< It is in a window of its own, with the build monitor.

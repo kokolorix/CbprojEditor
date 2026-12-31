@@ -91,9 +91,9 @@ std::vector<Listed> List(const std::vector<std::shared_ptr<const FileSymbols>>& 
     return list;
 }
 
-Icon IconOf(const Symbol& symbol)
+Icon IconOf(Symbol::Kind kind)
 {
-    switch (symbol.kind) {
+    switch (kind) {
     case Kind::Class:
         return Icon::SymbolClass;
     case Kind::Enum:

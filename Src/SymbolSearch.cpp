@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "Completion.h"
 #include "NamePattern.h"
 
 namespace symbols {
@@ -110,6 +111,7 @@ TypeParts Split(std::string_view type)
 struct Typed {
     std::string type;
     std::string scope;
+    bool indexed = false; ///< A property such as "Strings[int Index]", which needs an index.
 };
 
 bool SameUnit(const fs::path& a, const fs::path& b)
@@ -368,6 +370,52 @@ private:
         return std::nullopt;
     }
 
+    static std::string PairOf(const TypeParts& map)
+    {
+        return "std::pair<" + map.arguments[0] + "," + map.arguments[1] + ">";
+    }
+
+    /// The type of a member that is used with an object of this type. In a container or a pair it depends on the arguments.
+    std::optional<Typed> TypeOfMember(const Entry& owner, std::string_view name, Typed object) const
+    {
+        const std::optional<Typed> typed = MemberType(owner, name);
+        TypeParts parts = Split(object.type);
+        for (int i = 0; i < kMaxDepth && parts.arguments.empty() && !parts.name.empty(); ++i) { // behind an alias
+            const std::optional<Entry> alias = FindType(parts.name, object.scope);
+            if (!alias || alias->symbol->kind != Kind::Type) {
+                return typed;
+            }
+            object = {std::string(alias->symbol->type), std::string(alias->symbol->scope)};
+            parts  = Split(object.type);
+        }
+        if (parts.arguments.empty()) {
+            return typed;
+        }
+        if (LastPart(parts.name) == "pair" && parts.arguments.size() > 1 && (name == "first" || name == "second")) {
+            return Typed{parts.arguments[name == "first" ? 0 : 1], object.scope};
+        }
+        if (!typed) {
+            return typed;
+        }
+        constexpr std::array<std::string_view, 3> kElements{"reference", "const_reference", "value_type"};
+        constexpr std::array<std::string_view, 6> kIterators{"iterator", "const_iterator", "reverse_iterator",
+                                                             "const_reverse_iterator", "pointer", "const_pointer"};
+        const std::string type = Split(typed->type).name;
+        const std::string_view last = LastPart(type);
+        const bool map = In(LastPart(parts.name), kMaps) && parts.arguments.size() > 1;
+        if (map && last == "mapped_type") {
+            return Typed{parts.arguments[1], object.scope};
+        }
+        const std::string element = map ? PairOf(parts) : parts.arguments.front();
+        if (In(last, kElements)) {
+            return Typed{element, object.scope};
+        }
+        if (In(last, kIterators)) { // it is used like a pointer
+            return Typed{element + "*", object.scope};
+        }
+        return type.empty() ? typed : WithArgument(*typed, parts);
+    }
+
     /// In a template, a type that nobody knows most likely is its parameter.
     Typed WithArgument(const Typed& typed, const TypeParts& owner) const
     {
@@ -415,7 +463,8 @@ private:
     {
         for (const Entry& member : Members(owner, name)) {
             if (!member.symbol->type.empty()) {
-                return Typed{std::string(member.symbol->type), member.symbol->Full()};
+                const bool indexed = member.symbol->kind == Kind::Variable && member.symbol->most > 0;
+                return Typed{std::string(member.symbol->type), member.symbol->Full(), indexed};
             }
         }
         for (const std::string& base : depth < kMaxDepth ? Bases(owner) : std::vector<std::string>()) {
@@ -434,9 +483,10 @@ private:
     std::string_view Text(size_t token) const { return token < tokens_.size() ? tokens_[token].text : std::string_view(); }
 
     /// The innermost function whose body or head has the token.
-    const Symbol* FunctionAt(size_t token) const
+    const Symbol* FunctionAt(size_t token) const { return FunctionAround(tokens_[token].at); }
+
+    const Symbol* FunctionAround(size_t at) const
     {
-        const size_t at = tokens_[token].at;
         const Symbol* found = nullptr;
         for (const Symbol& symbol : file_->symbols) {
             if (symbol.kind == Kind::Function && symbol.end > 0 && symbol.begin <= at && at < symbol.end &&
@@ -448,10 +498,11 @@ private:
     }
 
     /// Where the token is: in a method that is its class.
-    std::string ScopeAt(size_t token) const
+    std::string ScopeAt(size_t token) const { return ScopeAround(tokens_[token].at); }
+
+    std::string ScopeAround(size_t at) const
     {
-        const size_t at = tokens_[token].at;
-        const Symbol* found = FunctionAt(token);
+        const Symbol* found = FunctionAround(at);
         if (found) {
             return std::string(found->scope);
         }
@@ -465,10 +516,12 @@ private:
     }
 
     /// The class around the token and those around it.
-    std::vector<Entry> ClassesAt(size_t token) const
+    std::vector<Entry> ClassesAt(size_t token) const { return ClassesAround(ScopeAt(token)); }
+
+    std::vector<Entry> ClassesAround(std::string scope) const
     {
         std::vector<Entry> classes;
-        for (std::string scope = ScopeAt(token); !scope.empty(); scope = WithoutLast(scope)) {
+        for (; !scope.empty(); scope = WithoutLast(scope)) {
             if (const std::optional<Entry> type = FindType(scope, {}); type && type->symbol->kind == Kind::Class) {
                 classes.push_back(*type);
             }
@@ -488,31 +541,44 @@ private:
         if (!function) {
             return DeclaredInBrackets(from, name);
         }
-        const auto begin = static_cast<size_t>(std::ranges::lower_bound(tokens_, function->begin, {}, &cpp::Token::at) -
+        std::optional<Local> found;
+        VisitNames(*function, from, [&](size_t token) {
+            if (Text(token) == name) {
+                found = DeclaredAt(token, function);
+            }
+            return !found;
+        });
+        return found;
+    }
+
+    /// The words from a token back to the begin of the function, without what is in blocks that have ended.
+    ///
+    /// @param take  Returns whether to go on.
+    template <typename Take>
+    void VisitNames(const Symbol& function, size_t from, const Take& take) const
+    {
+        const auto begin = static_cast<size_t>(std::ranges::lower_bound(tokens_, function.begin, {}, &cpp::Token::at) -
                                                tokens_.begin());
         for (size_t i = from + 1; i-- > begin;) {
             const std::string_view text = tokens_[i].text;
             if (text == "}" || text == ")" || text == "]") {
                 size_t open = MatchBackward(tokens_, i);
                 if (open >= i) {
-                    return std::nullopt;
+                    return;
                 }
                 if (text == "}" && open > begin && Text(open - 1) == ")") { // for (...) {...} is over
                     const size_t head = MatchBackward(tokens_, open - 1);
                     open = head < open ? head : open;
                     i = open;
-                } else if (text != ")" || !Declares(open, *function)) {
+                } else if (text != ")" || !Declares(open, function)) {
                     i = open;
                 }
                 continue;
             }
-            if (text == name) {
-                if (std::optional<Local> local = DeclaredAt(i, function)) {
-                    return local;
-                }
+            if (IsName(text) && !take(i)) {
+                return;
             }
         }
-        return std::nullopt;
     }
 
     /// Whether the brackets can declare something for what follows.
@@ -672,7 +738,7 @@ private:
         std::optional<Typed> typed = TypeOf(end - 1);
         --depth_;
         if (typed && next == ":") {
-            typed = ElementOf(*typed);
+            typed = ElementOf(*typed, true);
         }
         return typed ? typed->type : std::string();
     }
@@ -702,7 +768,7 @@ private:
         if (last > 1 && (before == "." || before == "->")) {
             const std::optional<Typed> typed = TypeOf(last - 2);
             const std::optional<Entry> owner = typed ? ClassOf(*typed, before == "->") : std::nullopt;
-            return owner ? MemberType(*owner, text) : std::nullopt;
+            return owner ? TypeOfMember(*owner, text, *typed) : std::nullopt;
         }
         if (last > 1 && before == "::") {
             const std::optional<Entry> owner = ClassOf({Qualifier(last), scope}, false);
@@ -771,8 +837,14 @@ private:
     }
 
     /// Of an array, a pointer or a container.
-    std::optional<Typed> ElementOf(Typed typed) const
+    ///
+    /// @param loop  What "for" takes from it, otherwise what "[]" does. Only for a map this is not the same.
+    std::optional<Typed> ElementOf(Typed typed, bool loop = false) const
     {
+        if (typed.indexed) {
+            typed.indexed = false;
+            return typed;
+        }
         for (int i = 0; i < kMaxDepth; ++i) {
             const TypeParts parts = Split(typed.type);
             if (parts.pointer) {
@@ -780,8 +852,8 @@ private:
                 return typed;
             }
             if (!parts.arguments.empty()) {
-                const bool second = In(LastPart(parts.name), kMaps) && parts.arguments.size() > 1;
-                return Typed{parts.arguments[second ? 1 : 0], typed.scope};
+                const bool map = In(LastPart(parts.name), kMaps) && parts.arguments.size() > 1;
+                return Typed{map && loop ? PairOf(parts) : parts.arguments[map ? 1 : 0], typed.scope};
             }
             const std::optional<Entry> found = parts.name.empty() ? std::nullopt : FindType(parts.name, typed.scope);
             if (found && found->symbol->kind == Kind::Type && !found->symbol->type.empty()) {
@@ -1743,6 +1815,566 @@ private:
         return symbol == file_->symbols.end() ? nullptr : &*symbol;
     }
 
+    // --- While typing ---
+
+public:
+    Completions Complete(size_t position, bool asked) const
+    {
+        Completions result;
+        position = std::min(position, text_.size());
+        size_t begin = position;
+        size_t end   = position;
+        while (begin > 0 && cpp::IsWord(text_[begin - 1])) {
+            --begin;
+        }
+        while (end < text_.size() && cpp::IsWord(text_[end])) {
+            ++end;
+        }
+        result.begin = begin;
+        result.end   = end;
+        if (begin < end && text_[begin] >= '0' && text_[begin] <= '9') {
+            return result;
+        }
+        if (!IsCode(position) || InDirective(position > 0 ? position - 1 : 0)) {
+            return result;
+        }
+        const std::string_view typed = text_.substr(begin, position - begin);
+        const auto next = static_cast<size_t>(std::ranges::lower_bound(tokens_, begin, {}, &cpp::Token::at) - tokens_.begin());
+        const std::string_view before = next > 0 ? Text(next - 1) : std::string_view();
+        Offer offer{typed, ScopeAround(begin), FunctionAround(begin), {}, {}};
+        if (next > 1 && (before == "." || before == "->")) {
+            result.member = true;
+            const std::optional<Typed> typedOwner = TypeOf(next - 2);
+            if (!typedOwner) {
+                return result;
+            }
+            const bool dot = before == ".";
+            const bool pointer = dot && tokens_[next - 1].End() == begin && IsPointer(*typedOwner);
+            if (const std::optional<Entry> owner = ClassOf(*typedOwner, !dot || pointer)) {
+                OfferMembers(offer, *owner, false, 0);
+                if (pointer) {
+                    result.arrow = tokens_[next - 1].at;
+                }
+            }
+        } else if (before == "::") {
+            result.member = true;
+            OfferScope(offer, Qualifier(next));
+        } else if (asked || (!typed.empty() && !DeclaresName(next))) {
+            OfferAll(offer, next);
+        }
+        Finish(offer, result);
+        return result;
+    }
+
+    Call CallAt(size_t position) const
+    {
+        Call call; // also in a string, as the brackets around it still count
+        size_t token = static_cast<size_t>(std::ranges::lower_bound(tokens_, position, {}, &cpp::Token::at) - tokens_.begin());
+        const size_t end = token;
+        size_t commas = 0;
+        while (token-- > 0) {
+            const std::string_view text = Text(token);
+            if (text == ")" || text == "]" || text == "}") {
+                const size_t open = MatchBackward(tokens_, token);
+                if (open >= token) {
+                    return call;
+                }
+                token = open;
+            } else if (text == ">") { // Get<int, char>()
+                const size_t open = MatchBackward(tokens_, token);
+                if (open > 0 && open < token && IsName(Text(open - 1)) && Text(token + 1) == "(") {
+                    token = open;
+                }
+            } else if (text == ";" || text == "{") {
+                return call;
+            } else if (text == "[") {
+                commas = 0;
+            } else if (text == ",") {
+                ++commas;
+            } else if (text == "(") {
+                size_t name = token > 0 ? token - 1 : 0;
+                if (Text(name) == ">") {
+                    const size_t open = MatchBackward(tokens_, name);
+                    name = open > 0 && open < name ? open - 1 : name;
+                }
+                if (token > 0 && IsName(Text(name))) {
+                    AddSignatures(name, call);
+                    if (!call.signatures.empty()) {
+                        call.open     = tokens_[token].at;
+                        call.argument = commas;
+                        call.count    = end > token + 1 ? commas + 1 : 0;
+                        return call;
+                    }
+                }
+                commas = 0; // "f(a, (b + c", or a function that nobody knows
+            }
+        }
+        return call;
+    }
+
+    Meaning MeaningAt(size_t position) const
+    {
+        Meaning meaning;
+        size_t begin = std::min(position, text_.size());
+        size_t end   = begin;
+        while (begin > 0 && cpp::IsWord(text_[begin - 1])) {
+            --begin;
+        }
+        while (end < text_.size() && cpp::IsWord(text_[end])) {
+            ++end;
+        }
+        meaning.begin = begin;
+        meaning.end   = end;
+        const std::optional<size_t> token = TokenAt(begin);
+        if (!token || !IsName(Text(*token))) {
+            return meaning;
+        }
+        meaning.name = text_.substr(begin, end - begin);
+        std::vector<Entry> entries;
+        if (const Symbol* symbol = DeclaredHere(begin)) {
+            entries.push_back({symbol->name, symbol, file_.get()});
+        } else {
+            Resolved resolved = Resolve(*token);
+            if (resolved.local) {
+                meaning.declaration = (resolved.local->type.empty() ? "" : resolved.local->type + " ") + meaning.name;
+                return meaning;
+            }
+            if (resolved.guess || resolved.entries.empty()) {
+                return meaning;
+            }
+            entries = std::move(resolved.entries);
+            KeepFitting(entries, CountArguments(*token));
+        }
+        Entry entry = entries.front();
+        if (entry.symbol->definition && (entry.symbol->kind == Kind::Function || entry.symbol->kind == Kind::Variable)) {
+            if (const std::vector<Entry> declared = Counterparts(entry, false); !declared.empty()) { // there the comment is
+                entry = declared.front();
+            }
+        }
+        for (int depth = 0; IsRedeclared(*entry.symbol) && depth < kMaxDepth; ++depth) {
+            const std::optional<Entry> owner = FindType(entry.symbol->scope, {});
+            std::vector<Entry> inherited;
+            for (const std::string& base : owner ? Bases(*owner) : std::vector<std::string>()) {
+                if (const std::optional<Entry> next = ClassOf({base, std::string(owner->symbol->scope)}, false); next && inherited.empty()) {
+                    inherited = Members(*next, entry.symbol->name);
+                }
+            }
+            if (inherited.empty()) {
+                break;
+            }
+            entry = inherited.front();
+        }
+        std::unordered_set<std::string> labels;
+        for (const Entry& other : entries) {
+            labels.insert(other.symbol->Label());
+        }
+        meaning.declaration = Declaration(*entry.symbol);
+        meaning.overloads   = labels.size() - 1;
+        meaning.path        = entry.file->path;
+        meaning.at          = entry.symbol->at;
+        return meaning;
+    }
+
+private:
+    struct Offered {
+        std::string_view name;
+        const Symbol* symbol = nullptr; ///< Without one it is a variable of the function or a keyword.
+        const FileSymbols* file = nullptr;
+        std::optional<std::string> type; ///< Of a variable of the function.
+        int distance = 0;
+        size_t rank = 0;
+        std::vector<const Symbol*> others; ///< Functions with the same name.
+    };
+
+    /// What is collected for Complete().
+    struct Offer {
+        std::string_view typed;
+        std::string scope; ///< Of the place.
+        const Symbol* function = nullptr;
+        std::vector<Offered> items;
+        std::unordered_map<std::string_view, size_t> known; ///< In items.
+    };
+
+    /// How likely something is meant.
+    enum Distances { kLocal, kOwnMember, kBaseMember, kWord = 8, kOwnUnit, kIncluded, kIndirect, kElsewhere };
+    static constexpr size_t kMaxOffered = 1000;
+    static constexpr size_t kPartLength = 4; ///< Letters from which on a part of any name in the headers is of use.
+
+    /// Not in a comment, a string or a number.
+    bool IsCode(size_t position) const
+    {
+        bool code = true;
+        cpp::ForEachPart(text_, [&](cpp::Part part, std::string_view piece) {
+            if (part != cpp::Part::Comment && part != cpp::Part::String) {
+                return;
+            }
+            const auto at  = static_cast<size_t>(piece.data() - text_.data());
+            const size_t end = at + piece.size();
+            // A line comment goes on at its end, and so does what has no end yet.
+            const bool open = part == cpp::Part::Comment ? piece.starts_with("//") || !piece.ends_with("*/")
+                                                         : piece.size() < 2 || piece.back() != piece[piece.find_first_of("\"'")];
+            code = code && !(position > at && (position < end || (open && position == end)));
+        });
+        return code;
+    }
+
+    /// A property of a base class with another access, "__property Caption;", whose type is only there.
+    static bool IsRedeclared(const Symbol& symbol) { return symbol.kind == Kind::Variable && symbol.type.empty(); }
+
+    static void SetDeclared(Offered& item, const Entry& entry)
+    {
+        if (item.symbol && IsRedeclared(*item.symbol) && entry.symbol->kind == Kind::Variable) {
+            item.symbol = entry.symbol;
+            item.file   = entry.file;
+        }
+    }
+
+    static void Add(Offer& offer, const Entry& entry, int distance)
+    {
+        const std::string_view name = entry.name;
+        const std::optional<size_t> rank = Matches(name, offer.typed);
+        if (!rank || name.starts_with('~') || name.find(' ') != name.npos ||
+            (name.starts_with("operator") && name.size() > 8 && !cpp::IsWord(name[8])) ||
+            (*rank == kPart && distance > kOwnUnit && offer.typed.size() < kPartLength)) {
+            return;
+        }
+        const auto [it, added] = offer.known.try_emplace(name, offer.items.size());
+        if (added) {
+            offer.items.push_back({name, entry.symbol, entry.file, {}, distance, *rank, {}});
+        } else if (Offered& item = offer.items[it->second];
+                   item.symbol && item.symbol->kind == Kind::Function && entry.symbol->kind == Kind::Function) {
+            item.others.push_back(entry.symbol);
+        } else {
+            SetDeclared(item, entry);
+        }
+    }
+
+    /// Such as "int TForm1::Width".
+    static std::string Declaration(const Symbol& symbol)
+    {
+        switch (symbol.kind) {
+        case Kind::Class:
+            return "class " + symbol.Full() + (symbol.bases.empty() ? "" : " : " + std::string(symbol.bases));
+        case Kind::Enum:
+            return "enum " + symbol.Full();
+        case Kind::Type:
+            return "typedef " + (symbol.type.empty() ? "" : std::string(symbol.type) + " ") + symbol.Full();
+        case Kind::Macro:
+            return "#define " + std::string(symbol.name);
+        default:
+            return (symbol.type.empty() ? "" : std::string(symbol.type) + " ") + symbol.Label();
+        }
+    }
+
+    /// Those of the class and of its ancestors that the place may use.
+    ///
+    /// @param all  Also types and the like, as behind "::".
+    void OfferMembers(Offer& offer, const Entry& owner, bool all, int distance) const
+    {
+        const std::vector<Entry> classes = offer.function || !all ? ClassesAround(offer.scope) : std::vector<Entry>();
+        const bool anything = all && !offer.function; // where a method is defined
+        const std::string whole = owner.symbol->Full();
+        // Protected members of a base are only for objects of the own class: not those of a TButton in a TForm1.
+        std::vector<Entry> heirs = classes;
+        std::erase_if(heirs, [&](const Entry& c) {
+            return !all && c.symbol->Full() != whole && !IsDescendant(owner, c.symbol->Full());
+        });
+        std::unordered_set<const Symbol*> visited;
+        const auto visit = [&](const auto& self, const Entry& type, int depth) -> void {
+            if (!visited.insert(type.symbol).second || depth > kMaxDepth) {
+                return;
+            }
+            const std::string scope = type.symbol->Full();
+            const bool own = std::ranges::any_of(classes, [&](const Entry& c) { return c.symbol->Full() == scope; });
+            const bool heir = own || std::ranges::any_of(heirs, [&](const Entry& c) { return IsDescendant(c, scope); });
+            for (const Symbol& symbol : type.file->symbols) {
+                if (type.symbol->kind == Kind::Enum) {
+                    if (symbol.kind == Kind::Enumerator && symbol.at >= type.symbol->begin && symbol.at <= type.symbol->end) {
+                        Add(offer, {symbol.name, &symbol, type.file}, distance);
+                    }
+                    continue;
+                }
+                if (symbol.scope != scope || symbol.kind == Kind::Macro ||
+                    (!own && symbol.name.starts_with('_') && !offer.typed.starts_with('_')) ||
+                    (symbol.kind == Kind::Function && symbol.name == type.symbol->name && !anything) ||
+                    (!all && symbol.kind != Kind::Function && symbol.kind != Kind::Variable)) {
+                    continue;
+                }
+                if (anything || own || symbol.access == Symbol::Access::Public ||
+                    (heir && symbol.access == Symbol::Access::Protected)) {
+                    Add(offer, {symbol.name, &symbol, type.file}, distance + std::min(depth, kWord - kBaseMember - 1));
+                } else if (const auto known = offer.known.find(symbol.name); known != offer.known.end()) { // it was made public
+                    SetDeclared(offer.items[known->second], {symbol.name, &symbol, type.file});
+                }
+            }
+            for (const std::string& base : Bases(type)) {
+                if (const std::optional<Entry> next = ClassOf({base, std::string(type.symbol->scope)}, false)) {
+                    self(self, *next, depth + 1);
+                }
+            }
+        };
+        visit(visit, owner, 0);
+    }
+
+    /// Behind "::", of a class or a namespace; without a name before it what is in none.
+    void OfferScope(Offer& offer, const std::string& qualifier) const
+    {
+        if (!qualifier.empty()) {
+            if (const std::optional<Entry> owner = ClassOf({qualifier, offer.scope}, false)) {
+                OfferMembers(offer, *owner, true, 0);
+                return;
+            }
+        }
+        std::unordered_map<std::string_view, bool> fits;
+        ForEachMatch(offer.typed, [&](const Entry& entry) {
+            const std::string_view scope = entry.symbol->scope;
+            if (entry.symbol->kind == Kind::Macro) {
+                return;
+            }
+            const auto [it, added] = fits.try_emplace(scope, false);
+            if (added) {
+                it->second = qualifier.empty() ? scope.empty() : !scope.empty() && ScopesFit(scope, qualifier);
+            }
+            if (it->second && (offer.typed.starts_with('_') || !entry.name.starts_with('_'))) {
+                if (const int distance = Distance(file_.get(), entry.file); distance < kUnrelated) {
+                    Add(offer, entry, Likely(distance));
+                }
+            }
+        });
+    }
+
+    static int Likely(int distance)
+    {
+        return distance <= 0 ? kOwnUnit : distance == 1 ? kIncluded : distance == kSameProject ? kElsewhere : kIndirect;
+    }
+
+    /// The symbols of all files whose name matches.
+    template <typename Take>
+    void ForEachMatch(std::string_view typed, const Take& take) const
+    {
+        std::string_view last; // the same name is there many times
+        bool matches = false;
+        for (const Entry& entry : snapshot_.Entries()) {
+            if (entry.name != last || typed.empty()) {
+                matches = Matches(entry.name, typed).has_value();
+                last    = entry.name;
+            }
+            if (matches && !IsReplaced(entry.file)) {
+                take(entry);
+            }
+        }
+        for (const auto& file : unsaved_) {
+            for (const Symbol& symbol : file->symbols) {
+                if (Matches(symbol.name, typed)) {
+                    take(Entry{symbol.name, &symbol, file.get()});
+                }
+            }
+        }
+    }
+
+    /// Whether the word that begins there is a new name, as behind a type.
+    bool DeclaresName(size_t token) const
+    {
+        size_t last = token;
+        while (last > 0 && (Text(last - 1) == "*" || Text(last - 1) == "&")) {
+            --last;
+        }
+        if (last == 0) {
+            return false;
+        }
+        const std::string_view before = Text(last - 1);
+        if (IsTypeWord(before)) {
+            constexpr std::array<std::string_view, 11> kNoTypes{"const",    "constexpr", "consteval",  "constinit", "mutable", "static",
+                                                                "volatile", "__fastcall", "__cdecl",   "__stdcall", "thread_local"};
+            return !In(before, kNoTypes);
+        }
+        if (before == "class" || before == "struct" || before == "union" || before == "namespace" || before == "enum" ||
+            before == "#") {
+            return true;
+        }
+        if (before == ">" && last == token) { // std::vector<int> name, but also a > b
+            const size_t open = MatchBackward(tokens_, last - 1);
+            return open > 0 && open < last && IsName(Text(open - 1)) && FindType(Text(open - 1), ScopeAt(open)).has_value();
+        }
+        if (!IsName(before)) {
+            return false;
+        }
+        const bool type = FindType(before, ScopeAt(last - 1)).has_value();
+        return last == token ? type || !IsMacro(before) : type && !FindLocal(before, last - 1);
+    }
+
+    bool IsMacro(std::string_view name) const { return !OfKind(Lookup(name), {Kind::Macro}).empty(); }
+
+    /// Without an object before it.
+    ///
+    /// @param token  Where the word begins or, without one, the next one.
+    void OfferAll(Offer& offer, size_t token) const
+    {
+        if (offer.function && token > 0) {
+            VisitNames(*offer.function, token - 1, [&](size_t name) {
+                const std::string_view text = Text(name);
+                if (const std::optional<size_t> rank = Matches(text, offer.typed); rank && !offer.known.contains(text)) {
+                    if (std::optional<Local> local = DeclaredAt(name, offer.function)) {
+                        offer.known.try_emplace(text, offer.items.size());
+                        offer.items.push_back({text, nullptr, nullptr, std::move(local->type), kLocal, *rank, {}});
+                    }
+                }
+                return true;
+            });
+        }
+        int member = kOwnMember;
+        for (const Entry& type : ClassesAround(offer.scope)) {
+            OfferMembers(offer, type, true, member);
+            member = kBaseMember;
+        }
+        AddKeywords(offer);
+
+        // What is in a namespace needs a "using namespace" in one of the files that are included.
+        std::unordered_set<std::string_view> usings;
+        const auto use = [&usings](const FileSymbols& file) { usings.insert(file.usings.begin(), file.usings.end()); };
+        use(*file_);
+        if (const Snapshot::File* file = FileOf(file_.get())) {
+            for (const auto& [included, distance] : Reach(*file)) {
+                use(*included->symbols);
+            }
+        }
+        std::unordered_map<std::string_view, bool> visible;
+        ForEachMatch(offer.typed, [&](const Entry& entry) {
+            const Symbol& symbol = *entry.symbol;
+            if (entry.name.starts_with('_') && !offer.typed.starts_with('_')) {
+                return;
+            }
+            const auto [it, added] = visible.try_emplace(symbol.scope, true);
+            if (added && !symbol.scope.empty()) {
+                const std::string_view scope = symbol.scope;
+                const bool around = offer.scope == scope || offer.scope.starts_with(std::string(scope) + "::");
+                it->second = !IsMember(entry) && (around || std::ranges::any_of(usings, [scope](std::string_view name) {
+                    return ScopesFit(scope, name);
+                }));
+            }
+            if (it->second) {
+                if (const int distance = Distance(file_.get(), entry.file);
+                    distance < kSameProject || (distance == kSameProject && symbol.kind != Kind::Macro)) {
+                    Add(offer, entry, Likely(distance));
+                }
+            }
+        });
+    }
+
+    static void AddKeywords(Offer& offer)
+    {
+        constexpr std::array<std::string_view, 87> kWords{
+            "alignas",       "alignof",     "auto",         "bool",      "break",      "case",      "catch",        "char",
+            "char16_t",      "char32_t",    "class",        "const",     "const_cast", "constexpr", "continue",     "decltype",
+            "default",       "delete",      "do",           "double",    "dynamic_cast", "else",    "enum",         "explicit",
+            "extern",        "false",       "final",        "float",     "for",        "friend",    "goto",         "if",
+            "inline",        "int",         "long",         "mutable",   "namespace",  "new",       "noexcept",     "nullptr",
+            "operator",      "override",    "private",      "protected", "public",     "reinterpret_cast", "return", "short",
+            "signed",        "sizeof",      "static",       "static_assert", "static_cast", "struct", "switch",     "template",
+            "this",          "thread_local", "throw",       "true",      "try",        "typedef",   "typeid",       "typename",
+            "union",         "unsigned",    "using",        "virtual",   "void",       "volatile",  "wchar_t",      "while",
+            "__cdecl",       "__classid",   "__closure",    "__declspec", "__except",  "__fastcall", "__finally",   "__int64",
+            "__int32",       "__int16",     "__int8",       "__property", "__published", "__stdcall", "__try"};
+        for (const std::string_view word : kWords) {
+            const std::optional<size_t> rank = Matches(word, offer.typed);
+            if (rank && *rank < 2 && offer.known.try_emplace(word, offer.items.size()).second) {
+                offer.items.push_back({word, nullptr, nullptr, {}, kWord, *rank, {}});
+            }
+        }
+    }
+
+    static void Finish(Offer& offer, Completions& result)
+    {
+        std::vector<Offered>& items = offer.items;
+        const bool alphabet = offer.typed.empty() && result.member; // so one looks for a name
+        const auto key = [&](const Offered& item) {
+            return std::tuple(item.name != offer.typed, item.rank, alphabet ? 0 : item.distance);
+        };
+        const size_t count = std::min(items.size(), kMaxOffered);
+        std::ranges::partial_sort(items, items.begin() + static_cast<std::ptrdiff_t>(count), [&key](const Offered& a, const Offered& b) {
+            const auto left  = key(a);
+            const auto right = key(b);
+            return left != right ? left < right : IsBefore(a.name, b.name);
+        });
+        // Matches() finds more for two letters than for one, and Add() for some more.
+        result.complete = items.size() == count && (offer.typed.size() >= kPartLength || (result.member && offer.typed.size() != 1));
+        result.items.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const Offered& item = items[i];
+            Completion& completion = result.items.emplace_back();
+            completion.name     = item.name;
+            completion.distance = item.distance;
+            completion.rank     = item.rank;
+            if (item.symbol) {
+                std::unordered_set<std::string_view> overloads{item.symbol->parameters};
+                for (const Symbol* other : item.others) {
+                    completion.overloads += overloads.insert(other->parameters).second ? 1 : 0;
+                }
+                completion.type        = item.symbol->type;
+                completion.kind        = item.symbol->kind;
+                completion.declaration = Declaration(*item.symbol);
+                completion.path        = item.file->path;
+                completion.at          = item.symbol->at;
+            } else if (item.type) {
+                completion.type        = *item.type;
+                completion.kind        = Kind::Variable;
+                completion.declaration = (item.type->empty() ? "auto" : *item.type) + " " + completion.name;
+            }
+        }
+    }
+
+    void AddSignatures(size_t name, Call& call) const
+    {
+        const auto add = [&call](const Entry& entry) {
+            const Symbol& symbol = *entry.symbol;
+            const bool known = std::ranges::any_of(call.signatures, [&symbol](const Call::Signature& other) {
+                return other.declaration == Declaration(symbol);
+            });
+            if (symbol.kind == Kind::Function && !known && call.signatures.size() < kMaxTargets) {
+                call.signatures.push_back({std::string(symbol.name), Declaration(symbol), entry.file->path, symbol.at, symbol.least, symbol.most});
+            }
+        };
+        const auto construct = [&](const std::optional<Entry>& type) {
+            if (type && type->symbol->kind == Kind::Class) {
+                for (const Symbol& symbol : type->file->symbols) {
+                    if (symbol.kind == Kind::Function && symbol.name == type->symbol->name && symbol.scope == type->symbol->Full()) {
+                        add({symbol.name, &symbol, type->file});
+                    }
+                }
+            }
+        };
+        const Resolved resolved = Resolve(name);
+        if (resolved.guess) {
+            return;
+        }
+        if (resolved.local) { // String text("..."), or an object that is called
+            const Typed typed{resolved.local->type, ScopeAt(name)};
+            if (resolved.local->token == name) {
+                construct(IsPointer(typed) ? std::nullopt : ClassOf(typed, false));
+            } else if (const std::optional<Entry> type = ClassOf(typed, false)) {
+                std::ranges::for_each(Members(*type, "operator()"), add);
+            }
+            return;
+        }
+        for (const Entry& entry : resolved.entries) {
+            if (entry.symbol->kind == Kind::Class || entry.symbol->kind == Kind::Type) {
+                construct(ClassOf({std::string(entry.symbol->Full()), {}}, false));
+            } else {
+                add(entry);
+            }
+        }
+        // The headers of several C++ files can declare the same function, and one can be overloaded in other files.
+        const bool free = !resolved.entries.empty() && !resolved.object && !IsMember(resolved.entries.front());
+        if (free && resolved.entries.front().symbol->kind == Kind::Function) {
+            for (const Entry& entry : OfKind(Lookup(Text(name)), {Kind::Function})) {
+                if (entry.symbol->scope == resolved.entries.front().symbol->scope &&
+                    Distance(file_.get(), entry.file) < kSameProject) {
+                    add(entry);
+                }
+            }
+        }
+    }
+
     const Snapshot& snapshot_;
     std::string_view text_;
     std::string code_;
@@ -1853,6 +2485,22 @@ const Symbol* Nearest(const FileSymbols& present, const Target& target)
 }
 
 } // namespace
+
+Completions Complete(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text,
+                     size_t position, bool asked)
+{
+    return Finder(snapshot, unsaved, path, text).Complete(position, asked);
+}
+
+Call CallAt(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position)
+{
+    return Finder(snapshot, unsaved, path, text).CallAt(position);
+}
+
+Meaning MeaningAt(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position)
+{
+    return Finder(snapshot, unsaved, path, text).MeaningAt(position);
+}
 
 Found Find(const Snapshot& snapshot, const Unsaved& unsaved, const fs::path& path, std::string_view text, size_t position,
            bool exact)

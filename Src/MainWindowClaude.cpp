@@ -108,7 +108,7 @@ std::optional<std::vector<refactoring::FileChange>> MainWindow::AskForChanges(in
     std::unique_ptr<claude::Task> task;
     switch (command) {
     case IDM_REFACTOR_RENAME: {
-        symbols::Unsaved unsaved = UnsavedSymbols(true);
+        symbols::Unsaved unsaved = UnsavedSymbols();
         symbols::Subject subject = symbols::SubjectAt(*snapshot, unsaved, path, text, caret);
         if (subject.word.empty() || subject.word == "operator") {
             throw std::wstring(L"There is no name at the caret");
@@ -126,7 +126,7 @@ std::optional<std::vector<refactoring::FileChange>> MainWindow::AskForChanges(in
         return AskForName(hwnd_, std::move(rename));
     }
     case IDM_REFACTOR_SIGNATURE: {
-        symbols::Unsaved unsaved = UnsavedSymbols(true);
+        symbols::Unsaved unsaved = UnsavedSymbols();
         auto signature = std::make_unique<claude::SignatureTask>(*snapshot, unsaved, path, text, caret, read);
         checkOwner(signature->Subject());
         ask.title   = L"Change Signature";

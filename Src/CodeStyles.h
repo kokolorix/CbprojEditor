@@ -45,6 +45,9 @@ struct TextOptions {
     bool showIndentGuides = false;
 };
 
+/// For code that is only suggested, in annotations.
+constexpr int kContinuationStyle = STYLE_MAX;
+
 /// Marks the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
 /// Marks the matches of the search.

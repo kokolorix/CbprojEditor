@@ -268,6 +268,9 @@ void ResetStyles(const Sci& sci, int pointSize)
     sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(colors.braceBad));
     sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, static_cast<sptr_t>(colors.indentGuide));
     sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colors.lineNumber));
+    sci(SCI_STYLESETFORE, kContinuationStyle, static_cast<sptr_t>(colors.grayText));
+    sci(SCI_ANNOTATIONSETVISIBLE, ANNOTATION_STANDARD);
+    sci(SCI_EOLANNOTATIONSETVISIBLE, EOLANNOTATION_STANDARD);
 }
 
 constexpr int kFoldMarkers[]{SC_MARKNUM_FOLDEROPEN, SC_MARKNUM_FOLDER, SC_MARKNUM_FOLDERSUB, SC_MARKNUM_FOLDERTAIL,

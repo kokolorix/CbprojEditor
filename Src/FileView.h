@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -9,13 +10,16 @@
 #include <utility>
 #include <vector>
 
+#include "ClaudeClient.h"
 #include "CodeStyles.h"
+#include "CompletionList.h"
 #include "FindBar.h"
 #include "LineDiff.h"
 #include "MiniMap.h"
 #include "SymbolBar.h"
 #include "TextFile.h"
 #include "TextSearch.h"
+#include "TextTip.h"
 #include "VersionControl.h"
 
 /// Shows the content of a file with Scintilla and lets the user change it, or shows the reason why
@@ -24,7 +28,7 @@
 ///
 /// As in ClipWatch there is a search bar above the text, and a minimap on the right. Dragging the left
 /// edge of the minimap changes its width. A C++ file has a bar with its symbols at the top, if there are any.
-class FileView : private FindBar::Owner, private SymbolBar::Owner {
+class FileView : private FindBar::Owner, private SymbolBar::Owner, private CompletionList::Owner {
 public:
     /// The parent gets WM_COMMAND with this code when the search bar was opened or closed.
     static constexpr int kFindToggled = 1;
@@ -155,6 +159,34 @@ public:
     /// Tells which bytes of the text belong to the operator at a place; nothing if there is no function for it to go to.
     using FindOperator = std::function<std::optional<std::pair<size_t, size_t>>(size_t position)>;
     void SetFindOperator(FindOperator find) { findOperator_ = std::move(find); }
+
+    /// What the parent knows about a place in a C++ text, in bytes, see Completion.h.
+    struct Knowledge {
+        std::function<symbols::Completions(size_t position, bool asked)> complete;
+        std::function<symbols::Call(size_t position)> call;
+        std::function<symbols::Meaning(size_t position)> meaning;
+        /// Of a declaration in any file.
+        std::function<symbols::Description(const std::filesystem::path& path, size_t at, const std::string& name)> describe;
+        /// Whether files are still being read, so that something may be missing.
+        std::function<bool()> reading;
+        /// Name and text of the header for a source; both empty if there is none.
+        std::function<std::pair<std::string, std::string>()> header;
+    };
+    void SetKnowledge(Knowledge knowledge);
+    /// @param suggest    The list and the parameters open while the user types; otherwise only when asked for.
+    /// @param quickInfo  A name under the mouse shows its declaration.
+    void SetAssistance(bool suggest, bool quickInfo);
+    /// Opens the list of what can be typed at the caret.
+    void Suggest();
+    bool CanSuggest() const;
+    /// Shows the parameters of the function whose brackets the caret is in.
+    void ShowParameters();
+    bool HasParameters() const;
+    /// Asks Claude for the code that follows at the caret, and before that for the key if there is none.
+    void Continue();
+    /// Whether Claude is asked without that, when the user pauses.
+    void SetContinue(bool byItself);
+
     /// Below the caret, in screen coordinates, for a menu.
     POINT MenuPoint() const;
     /// Opens a menu above the point, in screen coordinates.
@@ -174,8 +206,12 @@ public:
     bool SymbolsVisible() const { return symbolsVisible_; }
     /// Opens the list in the bar.
     void ShowSymbols();
-    /// Closes it, such as after the window has moved.
-    void CloseSymbols() { symbolBar_.Close(); }
+    /// Closes it and everything else that is in front of the text, such as after the window has moved.
+    void CloseSymbols()
+    {
+        symbolBar_.Close();
+        CloseAssistance();
+    }
     const TextPosition& ChosenSymbol() const { return chosenSymbol_; }
     /// Selects the next or the previous match; opens the search bar if there is nothing to search for.
     void FindNext(bool forward);
@@ -222,6 +258,38 @@ private:
     void FollowLink();
     std::optional<LRESULT> OnLinkMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void Notify(int code) const;
+
+    // While typing, see FileViewCompletion.cpp
+    void OnCompletionChosen() override;
+    TextTip::Content OnDescribe(const symbols::Completion& item) override;
+    void OnCharacter(int character);
+    void OnCaretMoved(bool scrolled);
+    bool OnAssistKey(WPARAM key);
+    void OnAssistTimer();
+    void AssistSoon(bool& due);
+    void CloseAssistance();
+    void FindSuggestions(bool asked);
+    void ShowSuggestions(std::vector<symbols::Completion> items, bool asked);
+    void UpdateSuggestions();
+    bool Commit(bool always);
+    TextTip::Content Describe(const std::string& declaration, const std::filesystem::path& path, size_t at,
+                              const std::string& name) const;
+    void UpdateCall(bool asked);
+    void ShowCall();
+    void CloseCall();
+    void OnHover(sptr_t position);
+    RECT PlaceOf(sptr_t position) const;
+
+    // What Claude suggests, see FileViewContinuation.cpp
+    void ContinueSoon();
+    void AskToContinue(bool asked);
+    void OnContinued(WPARAM run);
+    void ShowContinuation();
+    void ClearContinuation();
+    void DropContinuation();
+    void UpdateContinuation();
+    void TakeContinuation();
+
     void UpdateMargins();
     void UpdateChanges();
     sptr_t CharactersBefore(sptr_t position) const;
@@ -238,6 +306,11 @@ private:
     bool OnMiniMapEdge(POINT point) const;
     void DragMiniMapEdge(int x);
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
+
+    static constexpr UINT_PTR kAssistTimer = 4; ///< The others are in FileView.cpp.
+    static constexpr UINT_PTR kContinueTimer = 5;
+    static constexpr UINT kContinueMessage = WM_APP + 1; ///< See claude::Client.
+    static constexpr int kDwellTime = 500;      ///< Of the mouse on a name, in ms.
 
     HWND hwnd_ = nullptr;
     HWND editor_ = nullptr;
@@ -284,6 +357,33 @@ private:
     bool symbolsVisible_ = false;
     bool symbolsStale_ = false; ///< The text has changed since they were read.
     TextPosition chosenSymbol_;
+
+    Knowledge knowledge_;
+    bool suggest_ = true;
+    bool suggestDue_ = false; ///< With the next kAssistTimer.
+    bool callDue_ = false;
+    CompletionList list_;
+    symbols::Completions suggestions_;
+    std::string found_;       ///< The letters of the word that these were found with.
+    std::string filter_;      ///< Those that it has now.
+    TextTip callTip_;
+    symbols::Call call_;
+    size_t signature_ = 0;    ///< The one that is shown.
+    bool signatureChosen_ = false; ///< By the user.
+    std::vector<std::optional<symbols::Description>> descriptions_; ///< Of the signatures, as far as they were shown.
+    TextTip hoverTip_;
+
+    claude::Client claude_;
+    struct Continuation {
+        sptr_t at = 0;
+        std::string code;
+    };
+    std::optional<Continuation> continuation_; ///< What Claude suggests to insert at the caret.
+    std::optional<sptr_t> continuationLine_;   ///< Where it is shown.
+    sptr_t continueAt_ = 0;         ///< The caret when Claude was asked.
+    bool continueAsked_ = false;    ///< By the user.
+    bool continueByItself_ = false;
+    bool continueFailed_ = false;   ///< The last time by itself.
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.

@@ -388,6 +388,8 @@
 #define IDM_VIEW_REFERENCES   41606
 #define IDM_REFERENCE_NEXT    41607
 #define IDM_REFERENCE_PREVIOUS 41608
+#define IDM_EDIT_SUGGEST      41610 // the keys of this and the next one are in FileViewCompletion.cpp
+#define IDM_EDIT_PARAMETERS   41611
 #define IDM_DOCUMENT_CLOSE    41301
 #define IDM_DOCUMENT_CLOSE_OTHERS 41302
 #define IDM_DOCUMENT_CLOSE_ALL 41303
@@ -478,6 +480,10 @@
 #define IDM_VIEW_DESIGNER     40018
 #define IDM_VIEW_FORM_GRID    40019
 #define IDM_VIEW_FORM_GUIDES  40020
+#define IDM_VIEW_SUGGESTIONS  41612
+#define IDM_VIEW_QUICK_INFO   41613
+#define IDM_CLAUDE_CONTINUE   41614 // its key is in FileViewCompletion.cpp
+#define IDM_CLAUDE_CONTINUE_AUTO 41615
 
 #define IDM_VIEW_BACK         40091
 #define IDM_VIEW_FORWARD      40092

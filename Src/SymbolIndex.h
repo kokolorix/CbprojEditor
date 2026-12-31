@@ -54,6 +54,8 @@ public:
     const File* FindFile(const std::filesystem::path& path) const;
     const std::unordered_map<std::wstring, File>& Files() const { return files_; }
     size_t Count() const { return entries_.size(); }
+    /// All of them, by name.
+    const std::vector<Entry>& Entries() const { return entries_; }
 
 private:
     friend class Index;
