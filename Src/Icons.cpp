@@ -581,6 +581,21 @@ void Draw(Graphics& g, Icon icon)
         g.FillPolygon(&fill, head, ARRAYSIZE(head));
         break;
     }
+    case Icon::Unversioned: // files with a question mark
+    case Icon::Ignored: {
+        Box(g, ink, paper, 2.5f, 1.5f, 8.0f, 12.5f);
+        if (icon == Icon::Unversioned) {
+            Pen pen(kBlue, 1.8f);
+            g.DrawArc(&pen, 7.0f, 4.5f, 5.5f, 5.5f, 180.0f, 225.0f);
+            Line(g, kBlue, 1.8f, 9.7f, 10.4f, 9.7f, 11.6f);
+            Line(g, kBlue, 1.8f, 9.7f, 13.2f, 9.7f, 15.0f);
+        } else { // or a sign for no entry
+            Pen pen(kRed, 1.6f);
+            g.DrawEllipse(&pen, 6.8f, 6.8f, 7.6f, 7.6f);
+            Line(g, kRed, 1.6f, 8.2f, 13.0f, 13.0f, 8.2f);
+        }
+        break;
+    }
     case Icon::Check:
         Line(g, ink, 2.0f, 3.0f, 8.0f, 6.7f, 11.7f);
         Line(g, ink, 2.0f, 6.0f, 11.7f, 13.0f, 4.5f);
@@ -593,7 +608,7 @@ void Draw(Graphics& g, Icon icon)
 /// On a grid of 10 x 16 units.
 void DrawDot(Graphics& g, vc::State state)
 {
-    if (state == vc::State::None) {
+    if (state == vc::State::None || state == vc::State::Ignored) {
         return;
     }
     const RectF area(2.0f, 5.0f, 6.0f, 6.0f);
@@ -647,6 +662,12 @@ void DrawSign(Graphics& g, vc::State state)
         const Color mark = state == vc::State::Missing ? Color(255, 60, 60, 60) : kWhite;
         Line(g, mark, 1.8f, 8.0f, 5.5f, 8.0f, 9.8f);
         Line(g, mark, 1.8f, 8.0f, 11.2f, 8.0f, 13.0f);
+        break;
+    }
+    case vc::State::Ignored: {
+        Pen pen(ink, 1.4f);
+        g.DrawEllipse(&pen, 3.0f, 3.0f, 10.0f, 10.0f);
+        Line(g, ink, 1.4f, 4.8f, 11.2f, 11.2f, 4.8f);
         break;
     }
     case vc::State::Unversioned: {
@@ -708,7 +729,7 @@ HIMAGELIST CreateStateIcons(int height, bool dark, bool dots)
     for (int i = -1; list && i < count; ++i) { // a tree never shows the first one
         AddIcon(list, width, height, [i, dots](Graphics& g) {
             const auto state = static_cast<vc::State>(std::max(i, 0));
-            if (state == vc::State::None) { // a picture without any alpha would be taken for a black one
+            if (state == vc::State::None || (dots && state == vc::State::Ignored)) { // a picture without any alpha would be taken for a black one
                 const SolidBrush faint(Color(1, 128, 128, 128));
                 g.FillRectangle(&faint, 0, 0, 1, 1);
                 return;

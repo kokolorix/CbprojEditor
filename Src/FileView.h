@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -10,10 +11,12 @@
 
 #include "CodeStyles.h"
 #include "FindBar.h"
+#include "LineDiff.h"
 #include "MiniMap.h"
 #include "SymbolBar.h"
 #include "TextFile.h"
 #include "TextSearch.h"
+#include "VersionControl.h"
 
 /// Shows the content of a file with Scintilla and lets the user change it, or shows the reason why
 /// there is none. It writes nothing: the parent takes the changed text, in the encoding of the file,
@@ -94,6 +97,11 @@ public:
     State GetState() const;
     /// The file may have changed in the meantime.
     void Restore(const State& state);
+    /// What the lines are compared with, until another file is shown; nullptr if there is nothing. Those that differ are
+    /// marked on the left and on the minimap.
+    void SetOriginal(std::shared_ptr<const vc::Original> original);
+    /// Goes to the next or the previous of them. Returns false if there is none.
+    bool GoToChange(bool forward);
     /// Hides the view.
     void Clear();
     bool Visible() const { return !path_.empty(); }
@@ -207,6 +215,7 @@ private:
     std::optional<LRESULT> OnLinkMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void Notify(int code) const;
     void UpdateMargins();
+    void UpdateChanges();
     sptr_t CharactersBefore(sptr_t position) const;
     void HighlightBraces();
     void HighlightSelectedWord();
@@ -244,6 +253,9 @@ private:
     bool hidden_   = false;
     bool exact_    = false;         ///< Encoding the text again gives the same bytes.
     Language language_ = Language::None;
+
+    std::shared_ptr<const vc::Original> original_;
+    std::vector<LineChange> changes_; ///< In the order of the text.
 
     FindOperator findOperator_;
     struct Asked {

@@ -52,6 +52,8 @@ public:
     ///
     /// @param open  Whether there is a project at all.
     void Set(const std::vector<vc::WorkingCopy>& copies, bool open);
+    /// Files that are not versioned, and those that are ignored. The others are always there.
+    void ShowOthers(bool unversioned, bool ignored);
     std::optional<Selection> Selected() const;
     void UpdateButtons();
 
@@ -81,6 +83,7 @@ private:
     void Layout();
     const Node* NodeOf(HTREEITEM item) const;
     std::wstring KeyOf(const Node& node) const;
+    std::wstring SelectedKey() const;
     std::filesystem::path PathOf(const Node& node) const;
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
 
@@ -91,6 +94,8 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     bool open_ = false;
+    bool unversioned_ = false; ///< See ShowOthers().
+    bool ignored_ = false;
     bool building_ = false;         ///< The tree changes without the user.
     std::vector<vc::WorkingCopy> copies_;
     std::vector<Node> nodes_;       ///< An item's lParam is the index.

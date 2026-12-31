@@ -13,7 +13,8 @@
 #include "CodeStyles.h"
 
 /// The text of a Scintilla control in tiny print, without the lines that are hidden there. Those on
-/// its screen are shaded, and the matches of the search are marked. The size of the print follows the
+/// its screen are shaded, and the matches of the search are marked. A strip on the right has the lines that differ from the
+/// repository, always of the whole text; a click there goes to its place. The size of the print follows the
 /// width.
 ///
 /// It works as in Visual Studio Code: dragging the shaded part goes through the whole text, however
@@ -77,7 +78,7 @@ private:
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
-    void OnButtonDown(int y);
+    void OnButtonDown(int x, int y);
     void OnDrag(int y);
     void OnPaint();
 
@@ -91,6 +92,9 @@ private:
     void DrawTile(const Tile& tile);
     void DrawTextLine(sptr_t line, int y);
     void DrawMarks(HDC dc, const View& view) const;
+    void DrawChanges(HDC dc, const View& view) const;
+    int StripWidth() const;
+    double StripScale(const View& view) const;
     void Shade(const Canvas& canvas, const View& view) const;
 
     HWND hwnd_ = nullptr;

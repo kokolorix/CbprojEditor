@@ -292,6 +292,13 @@ void ApplyEditorColors(const Sci& sci)
         sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldFore));
         sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(colors.foldBack));
     }
+    sci(SCI_SETMARGINBACKN, kChangeMargin, static_cast<sptr_t>(colors.marginBack));
+    for (const auto& [marker, color] : {std::pair{kAddedMarker, colors.lineAdded},
+                                        {kModifiedMarker, colors.lineModified},
+                                        {kRemovedMarker, colors.lineRemoved}}) {
+        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(marker), static_cast<sptr_t>(color));
+        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(marker), static_cast<sptr_t>(color));
+    }
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
     sci(SCI_INDICSETFORE, kLinkIndicator, static_cast<sptr_t>(colors.accent));
@@ -386,12 +393,18 @@ void ConfigureEditor(const Sci& sci, int pointSize)
         sci(SCI_ASSIGNCMDKEY, static_cast<uptr_t>(key), command);
     }
 
-    // Margin 0 has the line numbers, margin 1 the fold marks.
-    sci(SCI_SETMARGINS, 2);
-    sci(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
-    sci(SCI_SETMARGINTYPEN, 1, SC_MARGIN_SYMBOL);
-    sci(SCI_SETMARGINMASKN, 1, static_cast<sptr_t>(SC_MASK_FOLDERS));
-    sci(SCI_SETMARGINSENSITIVEN, 1, 1);
+    sci(SCI_SETMARGINS, 3);
+    sci(SCI_SETMARGINTYPEN, kChangeMargin, SC_MARGIN_COLOUR);
+    sci(SCI_SETMARGINMASKN, kChangeMargin, kChangeMarkers);
+    sci(SCI_SETMARGINWIDTHN, kChangeMargin, 0);
+    sci(SCI_SETMARGINTYPEN, kNumberMargin, SC_MARGIN_NUMBER);
+    sci(SCI_SETMARGINMASKN, kNumberMargin, 0);
+    sci(SCI_SETMARGINTYPEN, kFoldMargin, SC_MARGIN_SYMBOL);
+    sci(SCI_SETMARGINMASKN, kFoldMargin, static_cast<sptr_t>(SC_MASK_FOLDERS));
+    sci(SCI_SETMARGINSENSITIVEN, kFoldMargin, 1);
+    sci(SCI_MARKERDEFINE, kAddedMarker, SC_MARK_FULLRECT);
+    sci(SCI_MARKERDEFINE, kModifiedMarker, SC_MARK_FULLRECT);
+    sci(SCI_MARKERDEFINE, kRemovedMarker, SC_MARK_ARROW);
 
     for (const auto& [number, symbol] : std::initializer_list<std::pair<int, int>>{
              {SC_MARKNUM_FOLDEROPEN, SC_MARK_BOXMINUS},

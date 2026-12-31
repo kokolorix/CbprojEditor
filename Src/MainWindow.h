@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -109,6 +110,7 @@ private:
     static constexpr UINT kClosedMessage = WM_APP + 12; ///< See UpdateEditors().
     static constexpr UINT kStatusMessage   = WM_APP + 13; ///< See OnStatusRead().
     static constexpr UINT kTortoiseMessage = WM_APP + 14; ///< See OnTortoiseClosed().
+    static constexpr UINT kOriginalMessage = WM_APP + 15; ///< See OnOriginalsRead().
     static constexpr UINT_PTR kReferencesTimer = 9; ///< See CompleteReferences(). The others are there as well.
     static constexpr UINT kReferencesInterval  = 500; ///< ms
     // The controls of each Editor. The other ones are in MainWindow.cpp.
@@ -410,6 +412,12 @@ private:
     };
     void RefreshChanges(bool another = false);
     void OnStatusRead(WPARAM run);
+    void ShowOriginals(bool again);
+    void OnOriginalsRead(WPARAM run);
+    void GoToChange(bool forward);
+    std::filesystem::path MainFile() const;
+    void ChooseWorkingFolder();
+    void DeleteFiles(const std::vector<std::filesystem::path>& paths);
     std::filesystem::path MainWorkingCopy() const;
     SvnTarget FileTarget(const std::filesystem::path& path) const;
     SvnTarget SelectedTarget() const;
@@ -621,6 +629,10 @@ private:
     vc::Snapshot states_;         ///< Of the files, in version control.
     svn::StatusReader statusReader_;
     bool statusAgain_ = false;    ///< Something may have changed since it began.
+    std::filesystem::path workingFolder_; ///< In which the state matters; empty for all working copies.
+    svn::OriginalReader originalReader_;
+    svn::OriginalReader::Originals originals_; ///< For the files that are shown.
+    std::set<std::wstring> originalsRead_;     ///< Those that are up to date.
     int tortoises_ = 0;           ///< The dialogs of TortoiseSVN that are open.
     bool tortoiseClosed_ = false; ///< One was closed while a dialog of this window was open.
     std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> fileTimes_; ///< Before the first one.

@@ -22,6 +22,8 @@ constexpr float kFontPerWidth  = 2.0f / 45; // 2 points at a width of 60 pixels 
 constexpr sptr_t kTileLines    = 32;
 constexpr sptr_t kStyleAhead   = 1000; // lines; each call of the lexer makes the editor paint anew
 constexpr BYTE kMarkAlpha      = 200;
+constexpr int kStripWidth      = 5; // at 96 DPI
+constexpr int kMinStripMark    = 3; // likewise, the least height
 
 D2D1_COLOR_F ToColor(COLORREF color)
 {
@@ -138,7 +140,7 @@ LRESULT MiniMap::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return point.x < grip_ ? HTTRANSPARENT : HTCLIENT;
     }
     case WM_LBUTTONDOWN:
-        OnButtonDown(GET_Y_LPARAM(lParam));
+        OnButtonDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
         return 0;
     case WM_MOUSEMOVE:
         if (dragging_) {
@@ -187,14 +189,16 @@ void MiniMap::Update()
 
 // --- Mouse ---
 
-void MiniMap::OnButtonDown(int y)
+void MiniMap::OnButtonDown(int x, int y)
 {
     if (!PrepareFont()) {
         return;
     }
     View view = CurrentView();
-    if (y < view.sliderTop || y >= view.sliderTop + view.sliderHeight) {
-        const auto row = std::clamp(static_cast<sptr_t>((y + view.offset) / lineHeight_), sptr_t{0}, view.rows - 1);
+    const bool strip = x >= width_ - StripWidth() && sci_(SCI_MARKERNEXT, 0, kChangeMarkers) >= 0;
+    if (strip || y < view.sliderTop || y >= view.sliderTop + view.sliderHeight) {
+        const auto row = std::clamp(static_cast<sptr_t>(strip ? y / StripScale(view) : (y + view.offset) / lineHeight_),
+                                    sptr_t{0}, view.rows - 1);
         const sptr_t top =
             sci_(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(LineOfRow(row))) - sci_(SCI_LINESONSCREEN) / 2;
         sci_(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, top)));
@@ -359,6 +363,7 @@ void MiniMap::OnPaint()
         });
         Shade(canvas, view);
         DrawMarks(canvas.Dc(), view);
+        DrawChanges(canvas.Dc(), view);
         BitBlt(dc, 0, 0, width_, height_, canvas.Dc(), 0, 0, SRCCOPY);
     }
     EndPaint(hwnd_, &paint);
@@ -418,6 +423,41 @@ void MiniMap::DrawMarks(HDC dc, const View& view) const
             }
             position = next;
         }
+    }
+}
+
+int MiniMap::StripWidth() const
+{
+    return MulDiv(kStripWidth, static_cast<int>(GetDpiForWindow(hwnd_)), USER_DEFAULT_SCREEN_DPI);
+}
+
+/// The height of a row in the strip. While the map fits into the window, the marks are beside their lines.
+double MiniMap::StripScale(const View& view) const
+{
+    return std::min<double>(lineHeight_, static_cast<double>(height_) / static_cast<double>(view.rows));
+}
+
+void MiniMap::DrawChanges(HDC dc, const View& view) const
+{
+    const Palette& colors = Theme::Colors();
+    const double scale    = StripScale(view);
+    const int least       = MulDiv(kMinStripMark, static_cast<int>(GetDpiForWindow(hwnd_)), USER_DEFAULT_SCREEN_DPI);
+    const int left        = width_ - StripWidth();
+    const auto next       = [this](sptr_t line) { return sci_(SCI_MARKERNEXT, static_cast<uptr_t>(line), kChangeMarkers); };
+    for (sptr_t line = next(0); line >= 0;) {
+        const sptr_t marks = sci_(SCI_MARKERGET, static_cast<uptr_t>(line)) & kChangeMarkers;
+        sptr_t end = line + 1;
+        while ((sci_(SCI_MARKERGET, static_cast<uptr_t>(end)) & kChangeMarkers) == marks) {
+            ++end;
+        }
+        const int top    = static_cast<int>(static_cast<double>(RowOfLine(line)) * scale);
+        const int bottom = static_cast<int>(static_cast<double>(RowOfLine(end)) * scale);
+        const RECT area{left, std::min(top, height_ - least), width_, std::max(bottom, std::min(top, height_ - least) + least)};
+        FillRect(dc, &area,
+                 Theme::Brush(marks & 1 << kModifiedMarker  ? colors.lineModified
+                              : marks & 1 << kAddedMarker ? colors.lineAdded
+                                                          : colors.lineRemoved));
+        line = next(end);
     }
 }
 

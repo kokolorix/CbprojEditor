@@ -60,7 +60,7 @@ std::wstring TextOf(const Sci& sci)
 void ShowLineNumbers(const Sci& sci)
 {
     const std::string digits = "_" + std::to_string(std::max<sptr_t>(sci(SCI_GETLINECOUNT), 10));
-    sci(SCI_SETMARGINWIDTHN, 0, sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, digits.c_str()));
+    sci(SCI_SETMARGINWIDTHN, kNumberMargin, sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, digits.c_str()));
 }
 
 // --- Result ---

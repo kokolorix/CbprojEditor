@@ -24,6 +24,7 @@ constexpr wchar_t kWindow[] = L"Window";
 constexpr wchar_t kView[]   = L"View";
 constexpr wchar_t kRecent[] = L"Recent";
 constexpr wchar_t kFloatingFiles[] = L"FloatingFiles";
+constexpr wchar_t kWorkingFolders[] = L"WorkingFolders"; ///< Each entry is the folder, "|" and the group.
 constexpr wchar_t kExplorer[] = L"Explorer";
 constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
@@ -320,6 +321,8 @@ View LoadView()
     }
     view.projectsByName = ReadInt(kView, L"ProjectsByName", view.projectsByName, 0, 1) != 0;
     view.searchContents = ReadInt(kView, L"SearchContents", view.searchContents, 0, 1) != 0;
+    view.unversioned    = ReadInt(kView, L"UnversionedFiles", view.unversioned, 0, 1) != 0;
+    view.ignored        = ReadInt(kView, L"IgnoredFiles", view.ignored, 0, 1) != 0;
     view.searchRequires = ReadInt(kView, L"SearchRequires", view.searchRequires, 0, 1) != 0;
     view.unitsOfGroup    = ReadInt(kView, L"UnitsOfGroup", view.unitsOfGroup, 0, 1) != 0;
     view.symbols.projects = ReadInt(kView, L"SymbolsOfProjects", view.symbols.projects, 0, 1) != 0;
@@ -399,6 +402,8 @@ void SaveView(const View& view)
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);
+    WriteInt(kView, L"UnversionedFiles", view.unversioned);
+    WriteInt(kView, L"IgnoredFiles", view.ignored);
     WriteInt(kView, L"UnitsOfGroup", view.unitsOfGroup);
     WriteInt(kView, L"SymbolsOfProjects", view.symbols.projects);
     WriteInt(kView, L"SymbolsFuzzy", view.symbols.fuzzy);
@@ -528,6 +533,49 @@ void SaveFloatingFile(const FloatingFile& file)
     }
     lines += L'\0';
     WritePrivateProfileSectionW(kFloatingFiles, lines.c_str(), File().c_str());
+}
+
+/// The latest first, as the folder and the group.
+static std::vector<std::pair<std::filesystem::path, std::filesystem::path>> LoadWorkingFolders()
+{
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> folders;
+    for (size_t i = 1; i <= kMaxWorkingFolders; ++i) {
+        const std::wstring entry = Read(kWorkingFolders, (L"Folder" + std::to_wstring(i)).c_str());
+        const size_t bar         = entry.find(L'|'); // no path has one
+        if (bar == std::wstring::npos) {
+            break;
+        }
+        folders.emplace_back(entry.substr(0, bar), entry.substr(bar + 1));
+    }
+    return folders;
+}
+
+std::filesystem::path LoadWorkingFolder(const std::filesystem::path& group)
+{
+    for (const auto& [folder, present] : LoadWorkingFolders()) {
+        if (EqualNoCase(present.native(), group.native())) {
+            return folder;
+        }
+    }
+    return {};
+}
+
+void SaveWorkingFolder(const std::filesystem::path& group, const std::filesystem::path& folder)
+{
+    auto folders = LoadWorkingFolders();
+    std::erase_if(folders, [&group](const auto& entry) { return EqualNoCase(entry.second.native(), group.native()); });
+    if (!folder.empty()) {
+        folders.emplace(folders.begin(), folder, group);
+    }
+    folders.resize(std::min(folders.size(), kMaxWorkingFolders));
+    Prepare();
+    std::wstring lines;
+    for (size_t i = 0; i < folders.size(); ++i) {
+        lines += L"Folder" + std::to_wstring(i + 1) + L"=" + folders[i].first.native() + L"|" + folders[i].second.native();
+        lines += L'\0';
+    }
+    lines += L'\0';
+    WritePrivateProfileSectionW(kWorkingFolders, lines.c_str(), File().c_str());
 }
 
 std::filesystem::path SearchesFile()

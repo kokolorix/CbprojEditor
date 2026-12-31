@@ -242,9 +242,21 @@ yellow for a change, red for a conflict or a missing file, and a ring for a file
 a project show whether there is a change in them. The tooltip names the state.
 
 The page *Pending Changes* (Ctrl+Shift+G) lists by folder what is changed in the whole working copy, also files that are in no
-project, and the files of the projects that are not versioned yet, or the folder if all of it is not. A click shows the file, a double click or Enter its
-differences. The buttons above commit and update the working copy, show the differences and the log of the selection, revert
-it, and check for modifications on the server as well.
+project. A click shows the file, a double click or Enter its differences. The buttons above commit and update the working
+copy, show the differences and the log of the selection, revert it, and check for modifications on the server as well.
+
+Two more buttons there, also in the menu Subversion, show the files that are not versioned and those that are ignored; a
+folder that is so as a whole is one entry. The context menu of such a file or folder adds it, ignores it by its name or its
+extension, there or also in all folders below, or moves it to the recycle bin (Del), which asks before.
+
+Lines that differ from the repository are marked to the left of the line numbers: green if they are new, yellow if they are
+changed, and with a red arrow where some were removed. What is not saved yet counts as well. The strip on the right of the
+minimap has these marks for the whole file; a click there goes to the place. Alt+F3 goes to the next change and Shift+Alt+F3
+to the previous one.
+
+If the topmost level of the working copy does not matter, Subversion → Working Copy Root sets the folder that does, such as
+`Prod13` below that of the group. Then only the files in there have a state and are among the pending changes, and the
+commands for the working copy are for this folder. That is kept for each group.
 
 The menu Subversion has the commands for the working copy and for what is selected; the latter are also in the context menus
 of the tree, of the tabs and of the page. A unit stands for all its files, a project for all of its own. They open the dialogs

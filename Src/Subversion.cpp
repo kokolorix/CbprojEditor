@@ -1,7 +1,5 @@
 #include "Subversion.h"
 
-#include <shlwapi.h>
-
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -17,7 +15,6 @@
 #include "TextFile.h"
 
 #pragma comment(lib, "advapi32.lib")
-#pragma comment(lib, "shlwapi.lib")
 
 namespace svn {
 
@@ -271,6 +268,16 @@ int64_t MicrosecondsOf(const FILETIME& time)
     return ((static_cast<int64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 10 - kSince1601;
 }
 
+/// The copy of the content in the repository; empty if there is none.
+///
+/// @param checksum  See Node.
+std::filesystem::path PristineOf(const std::filesystem::path& root, std::string_view checksum)
+{
+    const std::string_view sha1 = checksum.substr(std::min<size_t>(checksum.size(), 6)); // after "$sha1$"
+    return sha1.size() < 3 ? std::filesystem::path()
+                           : root / L".svn" / L"pristine" / sha1.substr(0, 2) / (std::string(sha1) + ".svn-base");
+}
+
 /// Compares the content with that of the repository, of which the working copy has a copy. Without one, or if the file
 /// is very large, it counts as modified, as its size or its time has changed.
 bool IsContentModified(const std::filesystem::path& root, const std::filesystem::path& file, int64_t size, const Node& node)
@@ -278,11 +285,10 @@ bool IsContentModified(const std::filesystem::path& root, const std::filesystem:
     if (!PropertyIn(node.values, "svn:special").empty()) {
         return false; // a symbolic link, which Windows has as a text
     }
-    const std::string_view sha1 = std::string_view(node.checksum).substr(std::min<size_t>(node.checksum.size(), 6)); // "$sha1$"
-    if (sha1.size() < 3) {
+    const std::filesystem::path pristine = PristineOf(root, node.checksum);
+    if (pristine.empty()) {
         return true;
     }
-    const std::filesystem::path pristine = root / L".svn" / L"pristine" / sha1.substr(0, 2) / (std::string(sha1) + ".svn-base");
     const bool lineEnds = !PropertyIn(node.values, "svn:eol-style").empty();
     const std::vector<std::string> keywords = KeywordNames(PropertyIn(node.values, "svn:keywords"));
     if (!lineEnds && keywords.empty()) {
@@ -299,12 +305,20 @@ bool IsContentModified(const std::filesystem::path& root, const std::filesystem:
     return before != now && Plain(before, lineEnds, keywords) != Plain(now, lineEnds, keywords);
 }
 
+/// Something on the disk without a node.
+struct Extra {
+    std::wstring path; ///< From the root.
+    bool folder = false;
+};
+
 /// Looks at the versioned files of one folder.
 ///
 /// @param nodes  Of what is in the folder.
-void CheckFolder(const std::filesystem::path& root, const std::string& folder, const std::vector<Node*>& nodes,
-                 ContentCache& cache)
+/// @return What else is there.
+std::vector<Extra> CheckFolder(const std::filesystem::path& root, const std::string& folder, const std::vector<Node*>& nodes,
+                               ContentCache& cache)
 {
+    std::vector<Extra> extras;
     std::unordered_map<std::wstring, Node*> names;
     for (Node* node : nodes) {
         names.emplace(ToLower(FromUtf8(std::string_view(node->path).substr(folder.empty() ? 0 : folder.size() + 1))), node);
@@ -318,12 +332,17 @@ void CheckFolder(const std::filesystem::path& root, const std::string& folder, c
                                          nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (find != INVALID_HANDLE_VALUE) {
         do {
-            const auto found = names.find(ToLower(data.cFileName));
+            const std::wstring_view name = data.cFileName;
+            const auto found     = names.find(ToLower(data.cFileName));
+            const bool folderNow = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
             if (found == names.end()) {
+                if (name != L"." && name != L".." && _wcsicmp(data.cFileName, L".svn") != 0) {
+                    extras.push_back({(path / name).native().substr(root.native().size() + (root.native().ends_with(L'\\') ? 0 : 1)),
+                                      folderNow});
+                }
                 continue;
             }
-            Node& node        = *found->second;
-            const bool folderNow = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+            Node& node = *found->second;
             if (folderNow != node.folder) {
                 continue; // something else is in its place
             }
@@ -354,23 +373,30 @@ void CheckFolder(const std::filesystem::path& root, const std::string& folder, c
         node->state  = State::Missing;
         node->listed = find != INVALID_HANDLE_VALUE; // otherwise the folder itself is missing
     }
+    return extras;
 }
 
-void CheckFiles(const std::filesystem::path& root, std::vector<Node>& nodes, ContentCache& cache, const std::stop_token& stop)
+/// Returns what is in the versioned folders without a node, in no particular order.
+std::vector<Extra> CheckFiles(const std::filesystem::path& root, std::vector<Node>& nodes, ContentCache& cache,
+                              const std::stop_token& stop)
 {
     std::unordered_map<std::string, std::vector<Node*>> byFolder;
     for (Node& node : nodes) {
         if (!node.path.empty() && node.state != State::Deleted && node.state != State::Conflicted) {
             byFolder[ParentOf(node.path)].push_back(&node);
         }
+        if (node.folder && node.state != State::Deleted) {
+            byFolder.try_emplace(node.path); // also an empty one
+        }
     }
     std::vector<const std::pair<const std::string, std::vector<Node*>>*> folders;
     std::ranges::transform(byFolder, std::back_inserter(folders), [](const auto& entry) { return &entry; });
+    std::vector<std::vector<Extra>> extras(folders.size());
     std::atomic<size_t> next = 0;
     const auto work = [&] {
         for (size_t i = next++; i < folders.size() && !stop.stop_requested(); i = next++) {
             try {
-                CheckFolder(root, folders[i]->first, folders[i]->second, cache);
+                extras[i] = CheckFolder(root, folders[i]->first, folders[i]->second, cache);
             } catch (const std::exception&) { // such as no memory; its files count as unchanged
             }
         }
@@ -380,43 +406,151 @@ void CheckFiles(const std::filesystem::path& root, std::vector<Node>& nodes, Con
         threads.emplace_back(work);
     }
     work();
+    threads.clear(); // waits for them
+    std::vector<Extra> result;
+    for (std::vector<Extra>& some : extras) {
+        std::ranges::move(some, std::back_inserter(result));
+    }
+    return result;
 }
 
-/// Whether one of the patterns of a property fits the name; they are separated by line ends.
-bool Matches(const std::string& patterns, const std::wstring& name)
+/// The patterns that Subversion ignores by itself: those in the settings of the user, otherwise its own.
+std::vector<std::wstring> DefaultPatterns()
 {
-    return std::ranges::any_of(Split(patterns, "\r\n"), [&name](const std::string& pattern) {
-        return PathMatchSpecW(name.c_str(), FromUtf8(pattern).c_str()) != FALSE;
-    });
-}
-
-/// Whether a path without a node is ignored, by the properties of the folders above it.
-///
-/// @param folders  Those of the working copy, by path in lower case.
-/// @param path     Likewise, from the root.
-bool IsIgnored(const std::unordered_map<std::wstring, const Node*>& folders, std::wstring path)
-{
-    bool nearest = true;             // no folder above it was versioned so far
-    std::vector<std::wstring> names; // of the path and of the folders in it that are not versioned
-    for (;;) {
-        const size_t slash = path.rfind(L'\\');
-        if (nearest) {
-            names.push_back(path.substr(slash == std::wstring::npos ? 0 : slash + 1));
-        }
-        path.resize(slash == std::wstring::npos ? 0 : slash);
-        if (const auto folder = folders.find(path); folder != folders.end()) {
-            const std::string everywhere = PropertyIn(folder->second->values, "svn:global-ignores"); // also further below
-            if (std::ranges::any_of(names, [&everywhere](const std::wstring& name) { return Matches(everywhere, name); }) ||
-                (nearest && Matches(PropertyIn(folder->second->values, "svn:ignore"), names.back()))) {
-                return true;
+    std::string patterns = "*.o *.lo *.la *.al .libs *.so *.so.[0-9]* *.a *.pyc *.pyo __pycache__ *.rej *~ #*# .#* .*.swp "
+                           ".DS_Store [Tt]humbs.db";
+    std::wstring folder(MAX_PATH, L'\0');
+    folder.resize(std::min<size_t>(GetEnvironmentVariableW(L"APPDATA", folder.data(), MAX_PATH), MAX_PATH));
+    std::string bytes;
+    if (!folder.empty() && ReadFileBytes(std::filesystem::path(folder) / L"Subversion" / L"config", bytes).empty()) {
+        bool within = false; // the section
+        bool more   = false; // the next lines go on if they are indented
+        for (const std::string& line : Split(bytes, "\r\n")) {
+            if (line.front() == '#') {
+                more = false;
+            } else if (more && (line.front() == ' ' || line.front() == '\t')) {
+                patterns += line;
+            } else if (line.front() == '[') {
+                within = line.starts_with("[miscellany]");
+                more   = false;
+            } else {
+                const size_t equal = line.find_first_of("=:");
+                const std::string name = line.substr(0, std::min(equal, line.find_last_not_of(" \t", equal - 1) + 1));
+                more = within && equal != std::string::npos && _stricmp(name.c_str(), "global-ignores") == 0;
+                patterns = more ? line.substr(equal + 1) : patterns;
             }
-            nearest = false;
         }
-        if (path.empty()) {
+    }
+    std::vector<std::wstring> result;
+    std::ranges::transform(Split(patterns, " \t\r\n\f\v"), std::back_inserter(result),
+                           [](const std::string& pattern) { return FromUtf8(pattern); });
+    return result;
+}
+
+/// Whether the name fits the pattern with *, ?, [a-z] and [!a-z], as Subversion compares them.
+bool Matches(std::wstring_view pattern, std::wstring_view name)
+{
+    while (!pattern.empty()) {
+        const wchar_t c = pattern.front();
+        pattern.remove_prefix(1);
+        if (c == L'*') {
+            for (size_t i = 0; i <= name.size(); ++i) {
+                if (Matches(pattern, name.substr(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (name.empty()) {
+            return false;
+        }
+        const wchar_t present = name.front();
+        name.remove_prefix(1);
+        const size_t close = c == L'[' ? pattern.find(L']', pattern.starts_with(L'!') || pattern.starts_with(L'^') ? 2 : 1)
+                                       : std::wstring_view::npos;
+        if (close != std::wstring_view::npos) {
+            std::wstring_view set = pattern.substr(0, close);
+            pattern.remove_prefix(close + 1);
+            const bool others = set.front() == L'!' || set.front() == L'^';
+            set.remove_prefix(others ? 1 : 0);
+            bool found = false;
+            for (size_t i = 0; i < set.size(); ++i) {
+                const bool range = i + 2 < set.size() && set[i + 1] == L'-';
+                found = found || (present >= set[i] && present <= set[range ? i + 2 : i]);
+                i += range ? 2 : 0;
+            }
+            if (found == others) {
+                return false;
+            }
+            continue;
+        }
+        if (c == L'\\' && !pattern.empty()) { // the next character stands for itself
+            if (present != pattern.front()) {
+                return false;
+            }
+            pattern.remove_prefix(1);
+        } else if (c != L'?' && c != present) {
             return false;
         }
     }
+    return name.empty();
 }
+
+/// What the folders of a working copy tell to ignore.
+class Ignores {
+public:
+    using Folders = std::unordered_map<std::wstring, const Node*>; ///< By path from the root in lower case.
+
+    explicit Ignores(const Folders& folders) : folders_(folders), defaults_(DefaultPatterns()) {}
+
+    /// @param path  Of something that is not versioned, from the root.
+    bool Contains(const std::wstring& path)
+    {
+        const size_t slash = path.rfind(L'\\');
+        const std::wstring name   = path.substr(slash == std::wstring::npos ? 0 : slash + 1);
+        const std::wstring folder = ToLower(path.substr(0, slash == std::wstring::npos ? 0 : slash));
+        const auto fits = [&name](const std::wstring& pattern) { return Matches(pattern, name); };
+        if (std::ranges::any_of(defaults_, fits)) {
+            return true;
+        }
+        const Patterns& own = Of(folder);
+        if (std::ranges::any_of(own.here, fits)) {
+            return true;
+        }
+        for (std::wstring above = folder;; above.resize(above.rfind(L'\\') == std::wstring::npos ? 0 : above.rfind(L'\\'))) {
+            if (std::ranges::any_of(Of(above).below, fits)) {
+                return true;
+            }
+            if (above.empty()) {
+                return false;
+            }
+        }
+    }
+
+private:
+    struct Patterns {
+        std::vector<std::wstring> here;  ///< For what is in the folder.
+        std::vector<std::wstring> below; ///< Also for what is further below.
+    };
+
+    const Patterns& Of(const std::wstring& folder)
+    {
+        const auto [place, added] = patterns_.try_emplace(folder);
+        if (const auto node = folders_.find(folder); added && node != folders_.end()) {
+            const auto read = [&node](const char* name, std::vector<std::wstring>& patterns) {
+                std::ranges::transform(Split(PropertyIn(node->second->values, name), "\r\n"), std::back_inserter(patterns),
+                                       [](const std::string& pattern) { return FromUtf8(pattern); });
+            };
+            read("svn:ignore", place->second.here);
+            read("svn:global-ignores", place->second.below);
+        }
+        return place->second;
+    }
+
+    const Folders& folders_;
+    std::vector<std::wstring> defaults_;
+    std::unordered_map<std::wstring, Patterns> patterns_;
+};
 
 /// The folder with the working copy that contains a folder; empty if there is none.
 class Roots {
@@ -446,13 +580,14 @@ private:
 
 /// @param wanted  The files whose state is asked for, by their path from the root in lower case, with that as it is.
 /// @param keys    Gets their states, by KeyOf().
+/// @param ignored  Whether ignored files are among the changes.
 vc::WorkingCopy ReadCopy(const std::filesystem::path& root, const std::unordered_map<std::wstring, std::wstring>& wanted,
-                         std::unordered_map<std::wstring, State>& keys, std::vector<std::filesystem::path>& externals,
-                         ContentCache& cache, const std::stop_token& stop)
+                         bool ignored, std::unordered_map<std::wstring, State>& keys,
+                         std::vector<std::filesystem::path>& externals, ContentCache& cache, const std::stop_token& stop)
 {
     vc::WorkingCopy copy{.root = root};
     Database database = ReadDatabase(root, stop);
-    CheckFiles(root, database.nodes, cache, stop);
+    std::vector<Extra> extras = CheckFiles(root, database.nodes, cache, stop);
     if (stop.stop_requested()) {
         return copy;
     }
@@ -460,8 +595,9 @@ vc::WorkingCopy ReadCopy(const std::filesystem::path& root, const std::unordered
         externals.push_back(root / std::filesystem::path(FromUtf8(external)).make_preferred());
     }
     const auto keyOf = [&root](const std::wstring& path) { return vc::Snapshot::KeyOf(root / path); };
-    std::unordered_map<std::wstring, const Node*> folders;
+    Ignores::Folders folders;
     std::unordered_set<std::wstring> versioned;
+    std::unordered_set<std::wstring> hidden; // on the disk, but not checked, as they are deleted or in conflict
     for (Node& node : database.nodes) {
         const bool content = node.state == State::Modified;
         if (node.conflict) {
@@ -473,6 +609,9 @@ vc::WorkingCopy ReadCopy(const std::filesystem::path& root, const std::unordered
         }
         std::wstring path = std::filesystem::path(FromUtf8(node.path)).make_preferred().native();
         std::wstring key  = ToLower(path);
+        if (node.state == State::Deleted || node.state == State::Conflicted) {
+            hidden.insert(key);
+        }
         if (wanted.contains(key)) {
             keys[keyOf(path)] = node.state;
             versioned.insert(key);
@@ -484,23 +623,40 @@ vc::WorkingCopy ReadCopy(const std::filesystem::path& root, const std::unordered
             folders.emplace(std::move(key), &node);
         }
     }
-    std::unordered_set<std::wstring> unversioned; // the folders that are in the changes already
+    for (const std::string& external : database.externals) {
+        hidden.insert(ToLower(std::filesystem::path(FromUtf8(external)).make_preferred().native()));
+    }
+    Ignores ignores(folders);
+    std::unordered_map<std::wstring, State> others; // what is not versioned, a folder as a whole
+    for (Extra& extra : extras) {
+        std::wstring key = ToLower(extra.path);
+        if (hidden.contains(key) || (extra.folder && Roots::IsRoot(root / extra.path))) { // the latter is a copy of its own
+            continue;
+        }
+        const State state = ignores.Contains(extra.path) ? State::Ignored : State::Unversioned;
+        others.emplace(std::move(key), state);
+        if (state == State::Unversioned || ignored) {
+            copy.changes.push_back({std::move(extra.path), state, extra.folder});
+        }
+    }
     for (const auto& [key, path] : wanted) {
-        if (!versioned.contains(key) && GetFileAttributesW(Extended(root / path).c_str()) != INVALID_FILE_ATTRIBUTES &&
-            !IsIgnored(folders, key)) {
-            keys[keyOf(path)] = State::Unversioned;
-            // Of a folder that is not versioned itself only the topmost one, like svn status.
-            size_t end = path.find(L'\\');
-            while (end != std::wstring::npos && folders.contains(key.substr(0, end))) {
-                end = path.find(L'\\', end + 1);
+        if (versioned.contains(key)) {
+            continue;
+        }
+        State& state = keys[keyOf(path)];
+        state        = State::None;
+        for (size_t end = key.find(L'\\');; end = key.find(L'\\', end + 1)) { // the topmost one that is not versioned
+            const auto other = others.find(key.substr(0, end));
+            if (other == others.end() && end != std::wstring::npos) {
+                continue;
             }
-            if (end == std::wstring::npos) {
-                copy.changes.push_back({path, State::Unversioned});
-            } else if (unversioned.insert(key.substr(0, end)).second) {
-                copy.changes.push_back({path.substr(0, end), State::Unversioned, true});
+            const bool itself = end == std::wstring::npos;
+            if (other != others.end() && other->second == State::Unversioned &&
+                (itself || (GetFileAttributesW(Extended(root / path).c_str()) != INVALID_FILE_ATTRIBUTES &&
+                            !ignores.Contains(path)))) {
+                state = State::Unversioned;
             }
-        } else if (!versioned.contains(key)) {
-            keys[keyOf(path)] = State::None;
+            break;
         }
     }
     std::ranges::sort(copy.changes, [](const vc::Change& a, const vc::Change& b) {
@@ -525,7 +681,8 @@ void ContentCache::Add(Key key, bool modified)
     entries_.insert_or_assign(std::move(path), Entry{std::move(key), modified});
 }
 
-vc::Snapshot ReadStatus(const std::vector<std::wstring>& files, ContentCache& cache, const std::stop_token& stop)
+vc::Snapshot ReadStatus(const std::vector<std::wstring>& files, const StatusOptions& options, ContentCache& cache,
+                        const std::stop_token& stop)
 {
     struct Copy {
         std::filesystem::path root;
@@ -556,12 +713,26 @@ vc::Snapshot ReadStatus(const std::vector<std::wstring>& files, ContentCache& ca
             copies[copyAt(root)].wanted.emplace(ToLower(path), path);
         }
     }
+    if (!options.root.empty()) { // even without a file in it
+        if (const std::filesystem::path& root = roots.Of(options.root); !root.empty()) {
+            copyAt(root);
+        }
+        const std::wstring folder = vc::Snapshot::KeyOf(options.root) + L'\\';
+        std::erase_if(copies, [&folder](const Copy& copy) { // that Restrict() would drop
+            const std::wstring root = vc::Snapshot::KeyOf(copy.root) + L'\\';
+            return !root.starts_with(folder) && !folder.starts_with(root);
+        });
+        places.clear();
+        for (size_t i = 0; i < copies.size(); ++i) {
+            places.emplace(vc::Snapshot::KeyOf(copies[i].root), i);
+        }
+    }
     vc::Snapshot snapshot;
     for (size_t i = 0; i < copies.size() && !stop.stop_requested(); ++i) { // externals add more
         std::vector<std::filesystem::path> externals;
         const std::filesystem::path root = copies[i].root;
         try {
-            snapshot.copies.push_back(ReadCopy(root, copies[i].wanted, snapshot.files, externals, cache, stop));
+            snapshot.copies.push_back(ReadCopy(root, copies[i].wanted, options.ignored, snapshot.files, externals, cache, stop));
         } catch (const sqlite::Error& error) {
             snapshot.copies.push_back({root, error.Message(), {}});
         }
@@ -580,18 +751,78 @@ vc::Snapshot ReadStatus(const std::vector<std::wstring>& files, ContentCache& ca
             }
         }
     }
+    if (!options.root.empty()) {
+        snapshot.Restrict(options.root);
+    }
     return snapshot;
+}
+
+bool InWorkingCopy(const std::filesystem::path& folder)
+{
+    return !Roots().Of(folder.lexically_normal()).empty();
+}
+
+std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, const std::stop_token& stop)
+{
+    const std::filesystem::path path = file.lexically_normal();
+    Roots roots;
+    const std::filesystem::path root = path.is_absolute() ? roots.Of(path.parent_path()) : std::filesystem::path();
+    if (root.empty()) {
+        return std::nullopt;
+    }
+    std::string name = "'"; // as a string of SQL
+    for (const char c : ToUtf8(path.native().substr(root.native().size() + (root.native().ends_with(L'\\') ? 0 : 1)))) {
+        name += c == '\\' ? "/" : c == '\'' ? "''" : std::string(1, c);
+    }
+    name += "'";
+    sqlite::Database database(root / L".svn" / L"wc.db", stop);
+    std::string checksum;
+    std::string values;
+    for (const char* const compare : {" = ", " COLLATE NOCASE = "}) { // the latter has to look at all of them
+        const std::string where = std::string(" WHERE wc_id IN (SELECT id FROM wcroot) AND local_relpath") + compare + name;
+        sqlite::Statement node(database, ("SELECT presence, checksum, properties FROM nodes" + where +
+                                          " ORDER BY op_depth DESC LIMIT 1").c_str());
+        if (!node.Next()) {
+            continue;
+        }
+        if (node.Text(0) != "normal") {
+            return std::nullopt;
+        }
+        checksum = node.Text(1);
+        values   = node.Text(2);
+        sqlite::Statement actual(database, ("SELECT properties FROM actual_node" + where + " AND properties IS NOT NULL").c_str());
+        if (actual.Next()) {
+            values = actual.Text(0);
+        }
+        break;
+    }
+    const std::filesystem::path pristine = PristineOf(root, checksum);
+    std::string bytes;
+    if (pristine.empty() || !ReadFileBytes(Extended(pristine), bytes).empty()) {
+        return std::nullopt;
+    }
+    const TextFile text = DecodeTextFile(std::move(bytes));
+    if (!text.error.empty()) {
+        return std::nullopt;
+    }
+    vc::Original original;
+    original.normalize = [keywords = KeywordNames(PropertyIn(values, "svn:keywords"))](std::string_view present) {
+        return Plain(present, true, keywords);
+    };
+    original.text = original.normalize(text.text);
+    return original;
 }
 
 // --- On a thread ---
 
-void StatusReader::Start(std::vector<std::wstring> files, HWND window, UINT message)
+void StatusReader::Start(std::vector<std::wstring> files, StatusOptions options, HWND window, UINT message)
 {
     Cancel();
-    files_  = std::move(files);
+    files_   = std::move(files);
+    options_ = std::move(options);
     thread_ = std::jthread([this, window, message, run = run_](std::stop_token stop) {
         try {
-            snapshot_ = ReadStatus(files_, cache_, stop);
+            snapshot_ = ReadStatus(files_, options_, cache_, stop);
         } catch (const std::exception&) { // such as no memory
             snapshot_ = {};
         }
@@ -617,6 +848,45 @@ bool StatusReader::Take(WPARAM run, vc::Snapshot& snapshot)
     thread_.join();
     snapshot  = std::move(snapshot_);
     snapshot_ = {};
+    return true;
+}
+
+void OriginalReader::Start(std::vector<std::wstring> files, HWND window, UINT message)
+{
+    Cancel();
+    files_  = std::move(files);
+    thread_ = std::jthread([this, window, message, run = run_](std::stop_token stop) {
+        for (const std::wstring& file : files_) {
+            std::shared_ptr<const vc::Original>& original = originals_[file];
+            try {
+                if (std::optional<vc::Original> read = ReadOriginal(file, stop)) {
+                    original = std::make_shared<const vc::Original>(*std::move(read));
+                }
+            } catch (const sqlite::Error&) { // the page with the changes tells
+            } catch (const std::exception&) {
+            }
+        }
+        PostMessageW(window, message, run, 0);
+    });
+}
+
+void OriginalReader::Cancel()
+{
+    if (thread_.joinable()) {
+        thread_.request_stop();
+        thread_.join();
+    }
+    originals_.clear();
+    ++run_;
+}
+
+bool OriginalReader::Take(WPARAM run, Originals& originals)
+{
+    if (run != run_ || !thread_.joinable()) {
+        return false;
+    }
+    thread_.join();
+    originals = std::exchange(originals_, {});
     return true;
 }
 

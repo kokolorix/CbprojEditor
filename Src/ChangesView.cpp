@@ -20,6 +20,7 @@ struct Button {
     int id; ///< 0 for a separator.
     Icon icon;
     const wchar_t* text;
+    bool check = false; ///< It stays pressed.
 };
 
 constexpr Button kButtons[]{
@@ -33,6 +34,9 @@ constexpr Button kButtons[]{
     {IDM_SVN_ITEM_REVERT, Icon::Revert, L"Revert the selection"},
     {0, Icon::Count, nullptr},
     {IDM_SVN_CHECK, Icon::Find, L"Check for modifications, also on the server"},
+    {0, Icon::Count, nullptr},
+    {IDM_SVN_UNVERSIONED, Icon::Unversioned, L"Show the files that are not versioned", true},
+    {IDM_SVN_IGNORED, Icon::Ignored, L"Show the ignored files", true},
 };
 
 struct Less {
@@ -86,7 +90,7 @@ bool ChangesView::CreateControls()
         const bool separator = kButtons[i].id == 0;
         buttons[i].iBitmap   = separator ? 0 : static_cast<int>(kButtons[i].icon);
         buttons[i].idCommand = kButtons[i].id;
-        buttons[i].fsStyle   = separator ? BTNS_SEP : BTNS_AUTOSIZE;
+        buttons[i].fsStyle   = separator ? BTNS_SEP : static_cast<BYTE>(BTNS_AUTOSIZE | (kButtons[i].check ? BTNS_CHECK : 0));
         buttons[i].iString   = reinterpret_cast<INT_PTR>(kButtons[i].text);
     }
     return SendMessageW(toolbar_, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons)) != FALSE;
@@ -228,6 +232,11 @@ LRESULT ChangesView::OnNotify(NMHDR& header)
         owner_->OnChange(path);
         return 0;
     }
+    case TVN_KEYDOWN:
+        if (reinterpret_cast<const NMTVKEYDOWN&>(header).wVKey == VK_DELETE) {
+            owner_->OnChangesCommand(IDM_SVN_ITEM_DELETE);
+        }
+        return 0;
     case NM_RETURN:
         owner_->OnChangesCommand(IDM_SVN_ITEM_DIFF);
         return TRUE; // no sound
@@ -253,9 +262,7 @@ void ChangesView::OnContextMenu(POINT point)
         }
     }
     SetFocus(tree_);
-    if (Selected()) {
-        owner_->OnChangesMenu(point);
-    }
+    owner_->OnChangesMenu(point);
 }
 
 void ChangesView::Move(const RECT& area)
@@ -279,11 +286,22 @@ void ChangesView::Set(const std::vector<vc::WorkingCopy>& copies, bool open)
     if (copies == copies_ && open == open_ && TreeView_GetRoot(tree_)) {
         return;
     }
-    const Node* node = NodeOf(TreeView_GetSelection(tree_));
-    const std::wstring selected = node ? KeyOf(*node) : std::wstring(); // the nodes refer to the present copies
+    const std::wstring selected = SelectedKey(); // the nodes refer to the present copies
     copies_ = copies;
     open_   = open;
     Rebuild(selected);
+}
+
+void ChangesView::ShowOthers(bool unversioned, bool ignored)
+{
+    for (const auto& [id, shown] : {std::pair{IDM_SVN_UNVERSIONED, unversioned}, {IDM_SVN_IGNORED, ignored}}) {
+        SendMessageW(toolbar_, TB_CHECKBUTTON, static_cast<WPARAM>(id), MAKELPARAM(shown, 0));
+    }
+    if (unversioned != unversioned_ || ignored != ignored_) {
+        unversioned_ = unversioned;
+        ignored_     = ignored;
+        Rebuild(SelectedKey());
+    }
 }
 
 HTREEITEM ChangesView::Insert(HTREEITEM parent, const std::wstring& text, int icon, Node node)
@@ -325,11 +343,14 @@ void ChangesView::Rebuild(const std::wstring& selected)
                                       static_cast<int>(Icon::Folder), {i});
         std::map<std::wstring, std::vector<const vc::Change*>, Less> folders;
         for (const vc::Change& change : copy.changes) {
+            if ((change.state == vc::State::Unversioned && !unversioned_) || (change.state == vc::State::Ignored && !ignored_)) {
+                continue;
+            }
             folders[std::filesystem::path(change.path).parent_path().wstring()].push_back(&change);
         }
         if (!copy.error.empty()) {
             note(root, copy.error);
-        } else if (copy.changes.empty()) {
+        } else if (folders.empty()) {
             note(root, L"No changes");
         }
         for (const auto& [folder, changes] : folders) { // at first those in the root itself
@@ -376,6 +397,12 @@ const ChangesView::Node* ChangesView::NodeOf(HTREEITEM item) const
         return nullptr;
     }
     return &nodes_[static_cast<size_t>(data.lParam)];
+}
+
+std::wstring ChangesView::SelectedKey() const
+{
+    const Node* node = NodeOf(TreeView_GetSelection(tree_));
+    return node ? KeyOf(*node) : std::wstring();
 }
 
 /// A folder and a change of its properties have the same path, but different states.

@@ -430,6 +430,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         output_.SetFindVisible(view_.outputFind);
         ShowOutput(view_.output);
         filter_.SetOptions(view_.searchContents, view_.searchRequires);
+        changes_.ShowOthers(view_.unversioned, view_.ignored);
         focusPage_ = view_.pages.Active(false);
         UpdatePages();
         UpdateState();
@@ -465,6 +466,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case kStatusMessage:
         OnStatusRead(wParam);
+        return 0;
+    case kOriginalMessage:
+        OnOriginalsRead(wParam);
         return 0;
     case kTortoiseMessage:
         --tortoises_;
@@ -1143,7 +1147,8 @@ void MainWindow::UpdateIcons()
                                    {IDM_SVN_ITEM_DIFF, Icon::Differences},
                                    {IDM_SVN_ITEM_LOG, Icon::History},
                                    {IDM_SVN_ITEM_REVERT, Icon::Revert},
-                                   {IDM_SVN_REFRESH, Icon::Reload}}) {
+                                   {IDM_SVN_REFRESH, Icon::Reload},
+                                   {IDM_SVN_ROOT, Icon::Folder}}) {
         bitmaps.push_back(CreateIconBitmap(icons_, {icon}));
         SetMenuPicture(GetMenu(hwnd_), static_cast<UINT>(id), bitmaps.back());
     }
@@ -1626,7 +1631,7 @@ void MainWindow::OnCommand(int id)
         }
         return;
     }
-    if (id >= IDM_SVN_COMMIT && id <= IDM_SVN_ITEM_REVERT) {
+    if (id >= IDM_SVN_COMMIT && id <= IDM_SVN_IGNORE_TYPES) {
         RunSvn(id, SelectedTarget());
         return;
     }
@@ -1929,7 +1934,14 @@ void MainWindow::OnCommand(int id)
         FocusPage(Page::Changes);
         break;
     case IDM_SVN_REFRESH:
-        RefreshChanges();
+    case IDM_SVN_UNVERSIONED:
+    case IDM_SVN_IGNORED:
+    case IDM_SVN_ROOT:
+        OnChangesCommand(id);
+        break;
+    case IDM_CHANGE_NEXT:
+    case IDM_CHANGE_PREVIOUS:
+        GoToChange(id == IDM_CHANGE_NEXT);
         break;
     case IDM_VIEW_FILESYSTEM:
         FocusPage(Page::Filesystem);
@@ -3238,7 +3250,7 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
         }
         break;
     default:
-        if (command >= IDM_SVN_ITEM_COMMIT && command <= IDM_SVN_ITEM_REVERT) {
+        if (command >= IDM_SVN_ITEM_COMMIT && command <= IDM_SVN_IGNORE_TYPES) {
             RunSvn(command, target);
         }
         break;
@@ -3270,6 +3282,7 @@ void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, boo
     }
     editor.file.SetEditable(editable);
     editor.editable = editable;
+    ShowOriginals(false);
 }
 
 // --- The designer ---

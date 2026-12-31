@@ -239,6 +239,12 @@
 #define IDC_OPTIONS_SYSVARS        1484
 #define IDC_OPTIONS_SYSVARS_TEXT   1485
 
+#define IDD_WORKING_FOLDER         136
+#define IDC_WORKING_FOLDER         1701
+#define IDC_WORKING_BROWSE         1702
+#define IDC_WORKING_AUTOMATIC      1703
+#define IDC_WORKING_NOTE           1704
+
 #define IDD_OUTPUT_COLORS          131
 #define IDC_COLORS_LIST            1501
 #define IDC_COLORS_ADD             1502
@@ -391,6 +397,16 @@
 #define IDM_SVN_ITEM_ADD      41716
 #define IDM_SVN_ITEM_RESOLVE  41717
 #define IDM_SVN_ITEM_REVERT   41718
+#define IDM_SVN_ITEM_DELETE   41719
+#define IDM_SVN_IGNORE_NAME   41720 // the last two are for the folders below as well
+#define IDM_SVN_IGNORE_TYPE   41721
+#define IDM_SVN_IGNORE_NAMES  41722
+#define IDM_SVN_IGNORE_TYPES  41723
+#define IDM_SVN_UNVERSIONED   41731 // these are options
+#define IDM_SVN_IGNORED       41732
+#define IDM_SVN_ROOT          41733
+#define IDM_CHANGE_NEXT       41734
+#define IDM_CHANGE_PREVIOUS   41735
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072
 #define IDM_NEW_DATA_MODULE   40073

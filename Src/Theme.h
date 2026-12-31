@@ -41,6 +41,9 @@ struct Palette {
     COLORREF wordMatch;
     COLORREF findMatch;
     COLORREF viewBack; ///< On the minimap, the lines that the editor shows.
+    COLORREF lineAdded; ///< This and the next ones mark lines that differ from the repository.
+    COLORREF lineModified;
+    COLORREF lineRemoved;
     COLORREF symbol; ///< Visible spaces, tabs and line ends.
     COLORREF indentGuide;
 };

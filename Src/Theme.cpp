@@ -132,6 +132,9 @@ Palette LightPalette()
     p.wordMatch         = RGB(0, 160, 0);
     p.findMatch         = RGB(255, 150, 0);
     p.viewBack          = RGB(208, 224, 248);
+    p.lineAdded         = RGB(80, 170, 90);
+    p.lineModified      = RGB(245, 200, 0);
+    p.lineRemoved       = RGB(205, 50, 50);
     p.symbol            = RGB(43, 145, 175);
     p.indentGuide       = RGB(205, 205, 205);
     return p;
@@ -184,6 +187,9 @@ Palette DarkPalette()
     p.wordMatch         = RGB(80, 200, 80);
     p.findMatch         = RGB(255, 150, 0);
     p.viewBack          = RGB(55, 65, 85);
+    p.lineAdded         = RGB(80, 160, 85);
+    p.lineModified      = RGB(230, 185, 30);
+    p.lineRemoved       = RGB(225, 80, 75);
     p.symbol            = RGB(80, 140, 160);
     p.indentGuide       = RGB(70, 70, 70);
     return p;
