@@ -833,11 +833,12 @@ finds out whether it works, which costs nothing. Windows keeps the key encrypted
 CbprojEditor.
 
 Edit → Claude → Continue the Code (Ctrl+Enter) suggests the code that follows at the caret of a C++ file, in gray. Tab
-takes it, Escape dismisses it, and typing the same keeps the rest of it. For that, Claude Haiku 5.5, whatever the model below
-is, gets the code around the caret, up to 16 KB of it, and up to 16 KB of the header for the file. With *Continue While Typing* Claude is also asked
-whenever you pause at the end of a line, which is off at first.
+takes it, Escape dismisses it, and typing the same keeps the rest of it. Claude Haiku 5.5 does that, whatever the model
+below is. It gets up to 16 KB of the code around the caret and as much of the header. With *Continue While Typing*, which
+is off at first, Claude is also asked whenever you pause at the end of a line.
 
-Code goes to Anthropic only when such a command asks for it or while *Continue While Typing* is on. Edit → Claude → Model chooses who answers the other questions: Claude Opus 5.6 is
+Code goes to Anthropic only when such a command asks for it or while *Continue While Typing* is on. Edit → Claude → Model
+chooses who answers the other questions: Claude Opus 5.6 is
 the default and the most capable, Claude Sonnet 5.6 costs half of it, and Claude Haiku 5.5 is the fastest and cheapest.
 Anthropic keeps what is sent to Opus 5.6 for 30 days; an account without data retention cannot use that model. If a model
 declines a question for safety reasons, the API may let another one of Claude answer it.
