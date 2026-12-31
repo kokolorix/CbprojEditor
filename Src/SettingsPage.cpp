@@ -457,8 +457,10 @@ bool SettingsPage::OnFilterKey(WPARAM key)
         return true;
     case VK_RETURN:
     case VK_DOWN:
-        SetFocus(hwnd_);
-        FocusNext(0, 1);
+        if (!headings_.empty()) { // otherwise there is only the back button
+            SetFocus(hwnd_);
+            FocusNext(0, 1);
+        }
         return true;
     case VK_PRIOR:
     case VK_NEXT:
@@ -964,8 +966,8 @@ LRESULT SettingsPage::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_CTLCOLOREDIT:
         return Theme::ColorText(wParam);
-    case WM_CHAR: // typing on the page starts a search
-        if (wParam > VK_SPACE && wParam != 0x7F) { // Ctrl+Backspace
+    case WM_CHAR: // typing on the page starts a search or changes it
+        if ((wParam > VK_SPACE && wParam != 0x7F) || wParam == VK_BACK) { // 0x7F is Ctrl+Backspace
             SetFocus(filter_);
             const int end = GetWindowTextLengthW(filter_);
             Edit_SetSel(filter_, end, end);
@@ -1040,6 +1042,13 @@ bool SettingsPage::OnKey(WPARAM key)
     switch (key) {
     case VK_ESCAPE:
     case VK_BACK:
+        if (GetWindowTextLengthW(filter_) > 0) {
+            if (key == VK_ESCAPE) { // Backspace goes on as WM_CHAR and deletes in the field
+                SetWindowTextW(filter_, L"");
+            }
+            return true;
+        }
+        [[fallthrough]];
     case VK_BROWSER_BACK:
         DestroyWindow(hwnd_);
         return true;
