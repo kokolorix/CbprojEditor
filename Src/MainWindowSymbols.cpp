@@ -90,19 +90,49 @@ void MainWindow::UpdateSymbolSources()
     symbols_.Update(std::move(sources));
 }
 
-/// Of the changed files.
-///
-/// @param all  Otherwise without the one that is shown.
-symbols::Unsaved MainWindow::UnsavedSymbols(bool all) const
+/// Of the changed files. This is needed with every letter that is typed, so they are read only once.
+symbols::Unsaved MainWindow::UnsavedSymbols(const std::filesystem::path& except) const
 {
     symbols::Unsaved unsaved;
+    decltype(parsed_) parsed;
     for (const std::filesystem::path& path : edited_.Modified()) {
         if (const std::string* bytes = edited_.Text(path);
-            bytes && symbols::IsCppFile(path) && (all || !SamePath(path, editor_->file.Path()))) {
-            unsaved.push_back(symbols::Parse(path, DecodeTextFile(*bytes).text));
+            bytes && symbols::IsCppFile(path) && !SamePath(path, except)) {
+            const size_t hash = std::hash<std::string>()(*bytes);
+            const auto known  = parsed_.find(path.native());
+            const auto file   = known != parsed_.end() && known->second.first == hash
+                                    ? known->second.second
+                                    : symbols::Parse(path, DecodeTextFile(*bytes).text);
+            parsed.emplace(path.native(), std::pair(hash, file));
+            unsaved.push_back(file);
         }
     }
+    parsed_ = std::move(parsed);
     return unsaved;
+}
+
+/// For what helps with typing in this editor.
+FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
+{
+    const FileView& view = editor.file;
+    FileView::Knowledge knowledge;
+    knowledge.complete = [this, &view](size_t position, bool asked) {
+        return symbols::Complete(*symbols_.Get(), UnsavedSymbols(view.Path()), view.Path(), view.Text(), position, asked);
+    };
+    knowledge.call = [this, &view](size_t position) {
+        return symbols::CallAt(*symbols_.Get(), UnsavedSymbols(view.Path()), view.Path(), view.Text(), position);
+    };
+    knowledge.meaning = [this, &view](size_t position) {
+        return symbols::MeaningAt(*symbols_.Get(), UnsavedSymbols(view.Path()), view.Path(), view.Text(), position);
+    };
+    knowledge.describe = [this, &view](const std::filesystem::path& path, size_t at, const std::string& name) {
+        if (SamePath(path, view.Path())) {
+            return symbols::DescriptionAt(view.Text(), at, name);
+        }
+        std::string bytes;
+        return OnReadForm(path, bytes) ? symbols::DescriptionAt(DecodeTextFile(bytes).text, at, name) : symbols::Description();
+    };
+    return knowledge;
 }
 
 /// Asks for a symbol of the open projects and goes there.
@@ -118,13 +148,13 @@ void MainWindow::FindSymbol()
     const SymbolOptions before = view_.symbols;
     bool references = false;
     const std::optional<symbols::Target> target =
-        ShowFindSymbol(hwnd_, symbols_, UnsavedSymbols(true), text, view_.symbols, references);
+        ShowFindSymbol(hwnd_, symbols_, UnsavedSymbols(), text, view_.symbols, references);
     if (view_.symbols != before) {
         SaveView();
     }
     if (target && references) {
         if (std::string bytes; OnReadForm(target->path, bytes)) {
-            symbols::Unsaved unsaved = UnsavedSymbols(true);
+            symbols::Unsaved unsaved = UnsavedSymbols();
             symbols::Subject subject = symbols::SubjectOf(*symbols_.Get(), unsaved, *target, DecodeTextFile(bytes).text);
             SearchReferences(std::move(subject), std::move(unsaved));
         }
@@ -143,7 +173,7 @@ void MainWindow::FindReferences()
     }
     ShowUsualStatus();
     CommitText();
-    symbols::Unsaved unsaved = UnsavedSymbols(true);
+    symbols::Unsaved unsaved = UnsavedSymbols();
     symbols::Subject subject = symbols::SubjectAt(*symbols_.Get(), unsaved, editor_->file.Path(), editor_->file.Text(), editor_->file.CaretPosition());
     if (subject.word.empty()) {
         SetStatus(L"There is no name at the caret");
@@ -221,7 +251,7 @@ void MainWindow::SearchReferences(symbols::Subject subject, symbols::Unsaved uns
 void MainWindow::SearchReferencesAgain()
 {
     CommitText();
-    symbols::Unsaved unsaved = UnsavedSymbols(true);
+    symbols::Unsaved unsaved = UnsavedSymbols();
     symbols::Subject subject;
     if (std::string bytes; OnReadForm(referencesView_.Subject().from, bytes)) {
         subject = symbols::Again(*symbols_.Get(), unsaved, referencesView_.Subject(), DecodeTextFile(bytes).text);
@@ -273,7 +303,7 @@ std::optional<std::pair<size_t, size_t>> MainWindow::OperatorAt(size_t position)
         return std::nullopt;
     }
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), editor_->file.Path(), editor_->file.Text(), position, true);
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(editor_->file.Path()), editor_->file.Path(), editor_->file.Text(), position, true);
     const bool any = found.end > found.begin && !found.targets.empty();
     return any ? std::optional(std::pair(found.begin, found.end)) : std::nullopt;
 }
@@ -289,7 +319,7 @@ void MainWindow::GoToSymbol(bool exact)
     ShowUsualStatus(); // not what was said about another name
     CommitText();
     const symbols::Found found =
-        symbols::Find(*symbols_.Get(), UnsavedSymbols(false), editor_->file.Path(), editor_->file.Text(), editor_->file.CaretPosition(), exact);
+        symbols::Find(*symbols_.Get(), UnsavedSymbols(editor_->file.Path()), editor_->file.Path(), editor_->file.Text(), editor_->file.CaretPosition(), exact);
     if (!found.targets.empty()) {
         if (const std::optional<symbols::Target> target = ChooseTarget(found.targets)) {
             GoToTarget(*target);

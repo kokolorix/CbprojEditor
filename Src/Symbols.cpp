@@ -249,6 +249,11 @@ public:
     {
         cpp::ForEachPart(text_, [this](cpp::Part part, std::string_view piece) { Split(part, piece); });
         Scan();
+        for (const Scope& scope : state_.scopes) { // while something is typed, a brace may be missing
+            if (scope.symbol != kNone) {
+                file_.symbols[scope.symbol].end = text_.size() + 1;
+            }
+        }
         SetPositions();
     }
 
@@ -265,6 +270,7 @@ private:
         size_t symbol = kNone; ///< Whose end is that of the scope.
         size_t first = 0;    ///< The number of symbols when it began.
         bool type = false;   ///< Declared after "typedef".
+        Symbol::Access access = Symbol::Access::Public; ///< Of what is declared next.
     };
     struct State {
         std::vector<Scope> scopes;
@@ -438,6 +444,12 @@ private:
             Clear();
             Close(token);
         } else if (text == ":" && statement.size() <= 2 && !statement.empty() && IsAccess(statement.front().text)) {
+            if (!state_.scopes.empty()) {
+                const std::string_view access = statement.front().text;
+                state_.scopes.back().access = access == "private"     ? Symbol::Access::Private
+                                              : access == "protected" ? Symbol::Access::Protected
+                                                                      : Symbol::Access::Public;
+            }
             Clear();
         } else {
             Push(token);
@@ -511,6 +523,7 @@ private:
         symbol.at         = name.at;
         symbol.kind       = kind;
         symbol.definition = definition;
+        symbol.access     = state_.scopes.empty() ? Symbol::Access::Public : state_.scopes.back().access;
         return file_.symbols.emplace_back(symbol);
     }
 
@@ -657,6 +670,7 @@ private:
             }
         }
         Scope scope{Scope::Kind::Enum, Inside({}), {}};
+        scope.access = state_.scopes.empty() ? Symbol::Access::Public : state_.scopes.back().access;
         scope.type = IsType(s);
         if (name) {
             scope.own    = s[*name].text;
@@ -715,6 +729,7 @@ private:
             return false;
         }
         Scope scope{Scope::Kind::Class, Inside({}), {}};
+        scope.access = word == "class" ? Symbol::Access::Private : Symbol::Access::Public;
         scope.type = IsType(s);
         if (name != kNone && name < s.size()) {
             const std::optional<Name> full = NameBefore(s, first + 1, name + 1);
@@ -817,6 +832,14 @@ private:
         if (first == "using") { // using Name = Type;
             if (at + 2 < s.size() && s[at + 2].text == "=" && IsName(s[at + 1].text)) {
                 Add(Kind::Type, s[at + 1], s[at + 1].text, Inside({}), true).type = file_.Keep(TypeText(s, at + 3, s.size()));
+            } else if (at + 2 < s.size() && s[at + 1].text == "namespace") {
+                std::string name;
+                for (size_t i = at + 2; i < s.size(); ++i) {
+                    name += s[i].text;
+                }
+                if (Inside({}).empty()) {
+                    file_.usings.push_back(file_.Keep(name));
+                }
             }
             return;
         }
@@ -926,7 +949,9 @@ private:
             end = (angles == s.size() ? end : angles) + 1;
         }
         if (const std::optional<Name> name = NameBefore(s, at, std::min(end, s.size()))) {
-            Add(Kind::Variable, s[name->token], name->name, Inside({}), true).type = file_.Keep(TypeText(s, at, name->token));
+            Symbol& symbol = Add(Kind::Variable, s[name->token], name->name, Inside({}), true);
+            symbol.type = file_.Keep(TypeText(s, at, name->token));
+            symbol.most = end < s.size() && s[end].text == "[" ? 1 : 0;
         }
     }
 
@@ -1146,6 +1171,11 @@ std::string CodeOnly(std::string_view text)
 bool IsName(std::string_view token)
 {
     return IsWordToken(token) && !In(token, kKeywords) && !In(token, kTypeWords);
+}
+
+bool IsTypeWord(std::string_view token)
+{
+    return In(token, kTypeWords);
 }
 
 size_t MatchForward(const Tokens& tokens, size_t open)

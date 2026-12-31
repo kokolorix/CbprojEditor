@@ -22,7 +22,11 @@ struct Listed {
 std::vector<Listed> List(const std::vector<std::shared_ptr<const FileSymbols>>& files);
 
 /// How a symbol looks in a list.
-Icon IconOf(const Symbol& symbol);
+Icon IconOf(Symbol::Kind kind);
+inline Icon IconOf(const Symbol& symbol)
+{
+    return IconOf(symbol.kind);
+}
 /// Such as "class" or "function".
 const wchar_t* KindText(const Symbol& symbol);
 /// About as it is written in the file: "void TForm1::Button1Click(TObject*)", "class TForm1 : TForm".

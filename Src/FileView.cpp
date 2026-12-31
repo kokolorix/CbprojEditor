@@ -79,7 +79,8 @@ bool FileView::Register(HINSTANCE instance)
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kClassName;
     return Scintilla_RegisterClasses(instance) != 0 && RegisterClassExW(&wc) != 0 &&
-           SymbolBar::Register(instance) && FindBar::Register(instance) && MiniMap::Register(instance);
+           SymbolBar::Register(instance) && FindBar::Register(instance) && MiniMap::Register(instance) &&
+           CompletionList::Register(instance);
 }
 
 void FileView::Unregister()
@@ -104,7 +105,8 @@ bool FileView::CreateControls()
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEditorId)), instance, nullptr);
     message_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_CENTER | SS_NOPREFIX, 0, 0, 0, 0, hwnd_, nullptr,
                                instance, nullptr);
-    if (!editor_ || !message_ || !miniMap_.Create(hwnd_, kMiniMapId, editor_)) {
+    if (!editor_ || !message_ || !miniMap_.Create(hwnd_, kMiniMapId, editor_) || !list_.Create(hwnd_, *this) ||
+        !callTip_.Create(hwnd_) || !hoverTip_.Create(hwnd_)) {
         return false;
     }
     SetWindowSubclass(editor_, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
@@ -133,6 +135,11 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     switch (msg) {
     case WM_CREATE:
         return CreateControls() ? 0 : -1;
+    case WM_DESTROY:
+        list_.Destroy();
+        callTip_.Destroy();
+        hoverTip_.Destroy();
+        return 0;
     case WM_SIZE:
         Layout();
         return 0;
@@ -157,6 +164,8 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             UpdateSymbols();
         } else if (wParam == kChangeTimer) {
             UpdateChanges();
+        } else if (wParam == kAssistTimer) {
+            OnAssistTimer();
         }
         return 0;
     case WM_CTLCOLORSTATIC: // the message
@@ -232,10 +241,11 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
         self.SetChord(false);
+        self.CloseAssistance();
         break;
     // Scintilla would copy the hidden lines as well.
     case WM_KEYDOWN:
-        if (self.OnCommentKey(wParam, lParam)) {
+        if (self.OnAssistKey(wParam) || self.OnCommentKey(wParam, lParam)) {
             // The character of the key is in the queue already and does not belong to the text.
             MSG character{};
             PeekMessageW(&character, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
@@ -247,6 +257,12 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         if (self.linesFiltered_ && (wParam == 'C' || wParam == VK_INSERT) && GetKeyState(VK_CONTROL) < 0 &&
             GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
             CopyVisibleLines(self.sci_, self.hwnd_);
+            return 0;
+        }
+        break;
+    case WM_MOUSEWHEEL:
+        if (self.list_.Open()) {
+            self.list_.OnWheel(wParam, lParam);
             return 0;
         }
         break;
@@ -343,6 +359,7 @@ void FileView::SetFile(const std::wstring& path, TextFile file, std::string byte
 void FileView::SetHidden(bool hidden)
 {
     hidden_ = hidden;
+    CloseAssistance();
     ShowWindow(hwnd_, hidden || !Visible() ? SW_HIDE : SW_SHOWNA);
 }
 
@@ -355,6 +372,7 @@ void FileView::SetText()
     link_.reset();
     asked_.reset();
     pressed_.reset();
+    CloseAssistance();
     changed_       = false;
     step_.reset();
     KillTimer(hwnd_, kSearchTimer);
@@ -409,6 +427,7 @@ bool FileView::ReplaceText(const TextFile& file)
         return true;
     }
     const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
+    CloseAssistance();
     setting_ = true;
     sci_(SCI_SETREADONLY, 0);
     sci_(SCI_SETTARGETRANGE, difference.begin, static_cast<sptr_t>(difference.begin + difference.before));
@@ -675,6 +694,9 @@ void FileView::ShowEditMenu(POINT point)
     add(SCI_SELECTALL, L"Select &All\tCtrl+A", true);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (language_ == Language::Cpp) {
+        add(IDM_EDIT_SUGGEST, L"Suggestions\tCtrl+Space", CanSuggest());
+        add(IDM_EDIT_PARAMETERS, L"Parameters\tCtrl+Shift+Space", HasParameters());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tAlt+G", true);
         add(IDM_FIND_REFERENCES, L"Find &References\tShift+Alt+F", true);
         add(IDM_GO_TO_OTHER_FILE, L"Switch between Header and S&ource\tAlt+O", true);
@@ -689,6 +711,10 @@ void FileView::ShowEditMenu(POINT point)
         command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
         command == IDM_GO_TO_FORM) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
+    } else if (command == IDM_EDIT_SUGGEST) {
+        Suggest();
+    } else if (command == IDM_EDIT_PARAMETERS) {
+        ShowParameters();
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines
     } else if (command != 0) {
@@ -1110,6 +1136,10 @@ void FileView::SetFont(HFONT font, UINT dpi)
     ApplyStyles(sci_, language_, pointSize_);
     miniMap_.Reset();
     symbolBar_.SetFont(font, dpi);
+    CloseAssistance();
+    list_.SetFont(font, dpi);
+    callTip_.SetFont(font, dpi);
+    hoverTip_.SetFont(font, dpi);
     find_.SetFont(font, dpi);
     UpdateMargins();
     Layout();
@@ -1127,6 +1157,9 @@ void FileView::ApplyTheme()
     miniMap_.Reset();
     Theme::ApplyToControl(editor_); // the scroll bars
     symbolBar_.ApplyTheme();
+    list_.ApplyTheme();
+    callTip_.ApplyTheme();
+    hoverTip_.ApplyTheme();
     find_.ApplyTheme();
     InvalidateRect(message_, nullptr, TRUE);
 }
@@ -1145,6 +1178,7 @@ void FileView::Layout()
     const int bar    = symbolsVisible_ ? symbolBar_.Height() : 0;
     const int top    = bar + (findVisible_ ? find_.Height() : 0);
     const int height = std::max(0L, client.bottom - top);
+    CloseAssistance();
     if (symbolsVisible_) {
         MoveWindow(symbolBar_.Handle(), 0, 0, width, bar, TRUE);
     }
@@ -1180,6 +1214,7 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.updated & SC_UPDATE_CONTENT) {
             UpdateMargins();
         }
+        OnCaretMoved((notification.updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL)) != 0);
         break;
     case SCN_PAINTED: // after everything that changes the visible lines
         miniMap_.Update();
@@ -1204,11 +1239,19 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.ch == (sci_(SCI_GETEOLMODE) == SC_EOL_CR ? '\r' : '\n')) {
             OnNewLine();
         }
+        OnCharacter(notification.ch);
+        break;
+    case SCN_DWELLSTART:
+        OnHover(notification.position);
+        break;
+    case SCN_DWELLEND:
+        hoverTip_.Close();
         break;
     case SCN_MODIFYATTEMPTRO:
         Notify(kReadOnly);
         break;
     case SCN_FOCUSOUT:
+        CloseAssistance();
         Notify(kLeft);
         break;
     case SCN_DOUBLECLICK:

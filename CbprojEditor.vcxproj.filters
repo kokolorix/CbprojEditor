@@ -102,6 +102,9 @@
     <ClCompile Include="Src\FileView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FileViewCompletion.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FilterBar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -213,6 +216,9 @@
     <ClCompile Include="Src\TextSearch.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\TextTip.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\OutputColors.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -286,6 +292,12 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\CommentCode.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Completion.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CompletionList.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\CppText.cpp">
@@ -619,6 +631,9 @@
     <ClInclude Include="Src\TextSearch.h">
       <Filter>Src</Filter>
     </ClInclude>
+    <ClInclude Include="Src\TextTip.h">
+      <Filter>Src</Filter>
+    </ClInclude>
     <ClInclude Include="Src\OutputColors.h">
       <Filter>Src</Filter>
     </ClInclude>
@@ -710,6 +725,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CommentCode.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Completion.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\CompletionList.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CppText.h">

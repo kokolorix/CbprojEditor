@@ -35,6 +35,8 @@ BEGIN
             MENUITEM "&Block Comment\tCtrl+K, C",             IDM_EDIT_COMMENT_BLOCK
             MENUITEM "&Remove Block Comment\tCtrl+K, U",      IDM_EDIT_UNCOMMENT_BLOCK
         END
+        MENUITEM "Su&ggestions\tCtrl+Space",       IDM_EDIT_SUGGEST
+        MENUITEM "Para&meters\tCtrl+Shift+Space",  IDM_EDIT_PARAMETERS
         MENUITEM SEPARATOR
         MENUITEM "Copy &Value",                     IDM_EDIT_COPY_VALUE
         MENUITEM "Copy All as &JSON\tCtrl+Shift+C", IDM_EDIT_COPY_JSON
@@ -199,6 +201,8 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Word Wrap\tAlt+Z", IDM_VIEW_WORD_WRAP
         MENUITEM "&Minimap",         IDM_VIEW_MINIMAP
+        MENUITEM "Suggestions While Typing", IDM_VIEW_SUGGESTIONS
+        MENUITEM "&Quick Info under the Mouse", IDM_VIEW_QUICK_INFO
         POPUP "Tab Si&ze"
         BEGIN
             MENUITEM "&1", IDM_TAB_SIZE_1
