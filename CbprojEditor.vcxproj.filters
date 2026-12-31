@@ -384,6 +384,15 @@
     <ClCompile Include="Src\ChangesView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ChatText.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ChatView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindowChat.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Subversion.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -776,6 +785,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ChangesView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ChatText.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ChatView.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Subversion.h">

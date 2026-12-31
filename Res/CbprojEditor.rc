@@ -36,6 +36,13 @@ BEGIN
             MENUITEM "&Remove Block Comment\tCtrl+K, U",      IDM_EDIT_UNCOMMENT_BLOCK
         END
         MENUITEM SEPARATOR
+        POPUP "Send to Claude"
+        BEGIN
+            MENUITEM "&Selection",       IDM_CHAT_SELECTION
+            MENUITEM "&Function",        IDM_CHAT_FUNCTION
+            MENUITEM "F&ile",            IDM_CHAT_FILE
+        END
+        MENUITEM SEPARATOR
         MENUITEM "Copy &Value",                     IDM_EDIT_COPY_VALUE
         MENUITEM "Copy All as &JSON\tCtrl+Shift+C", IDM_EDIT_COPY_JSON
         MENUITEM SEPARATOR
@@ -154,6 +161,7 @@ BEGIN
         MENUITEM "Pending Changes\tCtrl+Shift+G", IDM_VIEW_CHANGES
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
         MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
+        MENUITEM "Claude\tCtrl+Shift+A",     IDM_VIEW_CHAT
         MENUITEM "Left Side\tCtrl+B",         IDM_VIEW_LEFT
         MENUITEM "Bottom\tCtrl+J",            IDM_VIEW_BOTTOM
         MENUITEM "Right Side\tCtrl+Alt+B",    IDM_VIEW_RIGHT
@@ -177,6 +185,7 @@ BEGIN
             MENUITEM "&Filesystem",     IDM_RIGHT_FILESYSTEM
             MENUITEM "&Saved Searches", IDM_RIGHT_SEARCHES
             MENUITEM "&Properties",     IDM_RIGHT_PROPERTIES
+            MENUITEM "C&laude",         IDM_RIGHT_CHAT
         END
         POPUP "S&ort Projects"
         BEGIN
@@ -313,6 +322,7 @@ BEGIN
     "S",   IDM_VIEW_SEARCHES,  VIRTKEY, CONTROL, SHIFT
     "W",   IDM_VIEW_WORKING_FILES, VIRTKEY, CONTROL, SHIFT
     "G",   IDM_VIEW_CHANGES,   VIRTKEY, CONTROL, SHIFT
+    "A",   IDM_VIEW_CHAT,      VIRTKEY, CONTROL, SHIFT
     "B",   IDM_VIEW_LEFT,      VIRTKEY, CONTROL
     "J",   IDM_VIEW_BOTTOM,    VIRTKEY, CONTROL
     "B",   IDM_VIEW_RIGHT,     VIRTKEY, CONTROL, ALT

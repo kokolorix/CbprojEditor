@@ -68,11 +68,12 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <!-- $(ProjectDir) for Version.h, generated into the project folder. -->
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;$(ProjectDir)ThirdParty\scintilla\include;$(ProjectDir)ThirdParty\lexilla\include;$(ProjectDir)ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Src;$(ProjectDir)Hlp;$(ProjectDir)Res;$(ProjectDir)ThirdParty\scintilla\include;$(ProjectDir)ThirdParty\lexilla\include;$(ProjectDir)ThirdParty\lexilla\lexlib;$(ProjectDir)ThirdParty\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
+      <AdditionalDependencies>$(ProjectDir)ThirdParty\webview2\$(Platform)\WebView2LoaderStatic.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableDpiAwareness>PerMonitorHighDPIAware</EnableDpiAwareness>
@@ -168,6 +169,9 @@
     <ClCompile Include="Src\MainWindowPanels.cpp" />
     <ClCompile Include="Src\MainWindowSubversion.cpp" />
     <ClCompile Include="Src\ChangesView.cpp" />
+    <ClCompile Include="Src\ChatText.cpp" />
+    <ClCompile Include="Src\ChatView.cpp" />
+    <ClCompile Include="Src\MainWindowChat.cpp" />
     <ClCompile Include="Src\Subversion.cpp" />
     <ClCompile Include="Src\VersionControl.cpp" />
     <ClCompile Include="Src\WorkingFolderDialog.cpp" />
@@ -366,6 +370,8 @@
     <ClInclude Include="Src\DocumentTabs.h" />
     <ClInclude Include="Src\WorkingFilesView.h" />
     <ClInclude Include="Src\ChangesView.h" />
+    <ClInclude Include="Src\ChatText.h" />
+    <ClInclude Include="Src\ChatView.h" />
     <ClInclude Include="Src\Subversion.h" />
     <ClInclude Include="Src\VersionControl.h" />
     <ClInclude Include="Src\WorkingFolderDialog.h" />

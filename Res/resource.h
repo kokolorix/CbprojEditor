@@ -387,6 +387,11 @@
 #define IDM_VIEW_BOTTOM       41318
 #define IDM_VIEW_CHANGES      41319
 #define IDM_RIGHT_CHANGES     41320
+#define IDM_VIEW_CHAT         41321
+#define IDM_RIGHT_CHAT        41322
+#define IDM_CHAT_SELECTION    41323 // this and the next two put code into the message for Claude
+#define IDM_CHAT_FUNCTION     41324
+#define IDM_CHAT_FILE         41325
 #define IDM_SVN_REFRESH       41701 // this and the next ones up to IDM_SVN_CLEANUP are for the working copy
 #define IDM_SVN_COMMIT        41702
 #define IDM_SVN_UPDATE        41703

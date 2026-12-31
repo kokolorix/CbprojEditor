@@ -122,6 +122,17 @@ std::filesystem::path File()
     return file;
 }
 
+std::wstring ChatUrl()
+{
+    const std::wstring url = Read(L"Chat", L"Url");
+    return url.empty() ? L"https://claude.ai/new" : url;
+}
+
+std::filesystem::path ChatFolder()
+{
+    return File().parent_path() / L"WebView2";
+}
+
 Window LoadWindow()
 {
     constexpr int kLimit = 100000;
@@ -192,7 +203,8 @@ void SaveWindow(HWND hwnd)
 static const wchar_t* PanelName(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects", L"WorkingFiles", L"Changes", L"Filesystem",
-                                             L"Searches", L"Properties",   L"Output",  L"References"};
+                                             L"Searches", L"Properties",   L"Chat",    L"Output",
+                                             L"References"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -241,6 +253,10 @@ static SidePages LoadPages(bool filesystem)
         }
         pages.Move(Page::Properties, !properties || listed(right, Page::Properties));
         pages.Move(Page::Changes, !listed(Read(kView, L"PagesOnLeft"), Page::Changes)); // also from a version without it
+        if (const std::wstring others = Read(kView, L"PagesOnLeft"); !listed(right, Page::Chat)) {
+            // From a version without it: a right side that has no other page does not appear because of it.
+            pages.Move(Page::Chat, !listed(others, Page::Chat) && right != L"None");
+        }
     }
     const std::wstring left  = Read(kView, L"LeftPage");
     const std::wstring above = Read(kView, L"RightPage");
