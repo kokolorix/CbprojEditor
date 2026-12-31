@@ -333,12 +333,6 @@ View LoadView()
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
-    std::wistringstream buttons(Read(kView, L"HiddenButtons"));
-    for (std::wstring button; std::getline(buttons, button, L',');) {
-        if (!button.empty()) {
-            view.hiddenButtons.push_back(button);
-        }
-    }
     return view;
 }
 
@@ -412,11 +406,64 @@ void SaveView(const View& view)
     WriteInt(kView, L"ReferencesTexts", view.references.texts);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
     WriteInt(kView, L"HistoryLength", view.historyLength);
-    std::wstring buttons;
-    for (const std::wstring& button : view.hiddenButtons) {
-        buttons += (buttons.empty() ? L"" : L",") + button;
+}
+
+static std::vector<std::wstring> Split(const std::wstring& text, wchar_t separator)
+{
+    std::vector<std::wstring> parts;
+    std::wistringstream rest(text);
+    for (std::wstring part; std::getline(rest, part, separator);) {
+        if (!part.empty()) {
+            parts.push_back(part);
+        }
     }
-    Write(kView, L"HiddenButtons", buttons);
+    return parts;
+}
+
+static std::wstring Join(const std::vector<std::wstring>& parts, const wchar_t* separator)
+{
+    std::wstring text;
+    for (const std::wstring& part : parts) {
+        text += (text.empty() ? L"" : separator) + part;
+    }
+    return text;
+}
+
+static void WriteToolbars(const std::wstring& section, const Toolbars& toolbars)
+{
+    std::vector<std::wstring> rows;
+    for (const std::vector<std::wstring>& row : toolbars.rows) {
+        rows.push_back(Join(row, L","));
+    }
+    Write(section.c_str(), L"Toolbars", Join(rows, L";"));
+    Write(section.c_str(), L"HiddenToolbars", Join(toolbars.hidden, L","));
+    Write(section.c_str(), L"HiddenButtons", Join(toolbars.hiddenButtons, L","));
+}
+
+static std::wstring ToolbarSection(const std::wstring& screen)
+{
+    return L"Toolbars " + screen;
+}
+
+Toolbars LoadToolbars(const std::wstring& screen)
+{
+    const std::wstring own = ToolbarSection(screen);
+    const bool known = !Read(own.c_str(), L"Toolbars").empty();
+    const wchar_t* section = known ? own.c_str() : kView;
+    Toolbars toolbars;
+    for (const std::wstring& row : Split(Read(section, L"Toolbars"), L';')) {
+        toolbars.rows.push_back(Split(row, L','));
+    }
+    toolbars.hidden        = Split(Read(section, L"HiddenToolbars"), L',');
+    toolbars.hiddenButtons = Split(Read(section, L"HiddenButtons"), L',');
+    return toolbars;
+}
+
+void SaveToolbars(const std::wstring& screen, const Toolbars& toolbars)
+{
+    Prepare();
+    WriteToolbars(ToolbarSection(screen), toolbars);
+    WriteToolbars(kView, toolbars);
 }
 
 Explorer LoadExplorer()

@@ -81,6 +81,12 @@ struct ReferenceOptions {
 ///     ReferencesTexts=0
 ///     CheckForUpdates=1
 ///     HistoryLength=200
+///     Toolbars=File,Navigation,Run;Build,Search,View
+///     HiddenToolbars=Navigation
+///     HiddenButtons=Save,CleanAll
+///     [Toolbars 1920x1080 MY-PC]
+///     Toolbars=File,Navigation,Run;Build,Search,View
+///     HiddenToolbars=Navigation
 ///     HiddenButtons=Save,CleanAll
 ///     [Explorer]
 ///     Root1=C:\Projects
@@ -101,7 +107,10 @@ struct ReferenceOptions {
 /// font size of the file view. Zoom is from versions with a smaller font. Designer is 1 if form files are shown in the designer and not as text;
 /// StructureHeight is in percent, like MonitorShare, the part of the output that the build monitor takes. FormGrid is for the dots, FormGuidelines for the lines where controls line up.
 /// HistoryLength is the number of places that NavigationHistory keeps, in files of its own in the same folder.
-/// HiddenButtons are those that the user has removed from the toolbar, see MainWindowToolbar.cpp for the names.
+/// Toolbars has the rows with the toolbars, also the hidden ones, and HiddenButtons are those that the user has removed from
+/// them, see MainWindowToolbar.cpp for the names. Each computer has a section of its own for each resolution of a monitor
+/// that the window was on. Those in the section View are the last ones that were used, with which another resolution
+/// starts.
 /// LockControls is 1 if the designer neither moves nor resizes them. LeftPage and RightPage are those on top,
 /// LeftSide and RightSide are 1 if the side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
 /// a page that was moved there from one that the version before did not have: until then the properties had a pane of
@@ -161,7 +170,13 @@ struct View {
     int historyLength = NavigationHistory::kDefaultLength;
     bool unversioned = false;    ///< The page with the pending changes shows files that are not versioned.
     bool ignored = false;        ///< Likewise those that are ignored.
-    std::vector<std::wstring> hiddenButtons; ///< Of the toolbar.
+};
+
+/// The names are in MainWindowToolbar.cpp.
+struct Toolbars {
+    std::vector<std::vector<std::wstring>> rows; ///< From the top, each from left to right; also those that are hidden.
+    std::vector<std::wstring> hidden;
+    std::vector<std::wstring> hiddenButtons;
 };
 
 /// The tab with the folders, see ExplorerView.
@@ -189,6 +204,10 @@ RECT OntoMonitor(const RECT& bounds);
 
 View LoadView();
 void SaveView(const View& view);
+
+/// @param screen  The resolution and the computer. A new one gets the last toolbars that were used.
+Toolbars LoadToolbars(const std::wstring& screen);
+void SaveToolbars(const std::wstring& screen, const Toolbars& toolbars);
 
 Explorer LoadExplorer();
 void SaveExplorer(const Explorer& explorer);

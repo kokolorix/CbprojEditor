@@ -157,6 +157,19 @@ BEGIN
         MENUITEM "Left Side\tCtrl+B",         IDM_VIEW_LEFT
         MENUITEM "Bottom\tCtrl+J",            IDM_VIEW_BOTTOM
         MENUITEM "Right Side\tCtrl+Alt+B",    IDM_VIEW_RIGHT
+        POPUP "Toolbars"
+        BEGIN
+            MENUITEM "&File",             IDM_TOOLBAR_FIRST
+            MENUITEM "&Navigation",       IDM_TOOLBAR_FIRST + 1
+            MENUITEM "Project and &Run",  IDM_TOOLBAR_FIRST + 2
+            MENUITEM "&Build",            IDM_TOOLBAR_FIRST + 3
+            MENUITEM "&Search",           IDM_TOOLBAR_FIRST + 4
+            MENUITEM "&View",             IDM_TOOLBAR_LAST
+            MENUITEM SEPARATOR
+            MENUITEM "Buttons...",        IDM_TOOLBAR_BUTTONS
+            MENUITEM "Show &All",         IDM_TOOLBAR_ALL
+            MENUITEM "Reset Arran&gement", IDM_TOOLBAR_RESET
+        END
         POPUP "P&ages on the Right"
         BEGIN
             MENUITEM "&Working Files",  IDM_RIGHT_WORKING_FILES

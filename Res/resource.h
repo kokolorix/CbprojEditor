@@ -354,6 +354,10 @@
 #define IDM_LIST_START        41217
 #define IDM_TOOLBAR_BUTTONS   41218 // in the toolbar only
 #define IDM_PROGRAMS_END      41219
+#define IDM_TOOLBAR_FIRST     41221 // shows or hides a toolbar, in the order of MainWindowToolbar.cpp
+#define IDM_TOOLBAR_LAST      41226
+#define IDM_TOOLBAR_ALL       41227
+#define IDM_TOOLBAR_RESET     41228
 #define IDM_GO_TO_SYMBOL      41601
 #define IDM_GO_TO_OTHER_FILE  41602
 #define IDM_GO_TO_FORM        41620

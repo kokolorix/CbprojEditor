@@ -86,11 +86,11 @@ void MainWindow::UpdateLists()
             info.cbSize  = sizeof(info);
             info.dwMask  = TBIF_TEXT;
             info.pszText = text.data();
-            SendMessageW(toolbar_, TB_SETBUTTONINFOW, static_cast<WPARAM>(id), reinterpret_cast<LPARAM>(&info));
+            SendMessageW(ToolbarWith(id), TB_SETBUTTONINFOW, static_cast<WPARAM>(id), reinterpret_cast<LPARAM>(&info));
             shown   = std::move(text);
             changed = true;
         }
-        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
+        EnableButton(id, enabled);
     };
     show(IDM_LIST_PROJECT, project ? project->name : L"No active project", !tree_.Content().projects.empty());
     show(IDM_LIST_CONFIGURATION, readable ? project->activeConfiguration : std::wstring(),
@@ -102,7 +102,7 @@ void MainWindow::UpdateLists()
     show(IDM_LIST_START, !parameters.empty() ? Shortened(parameters, 500) : readable ? L"No parameters" : L"",
          readable && project->start != StartOptions{});
     if (changed) { // a new text gives a button the width of the text, even if the same message has another one
-        LayoutToolbar();
+        UpdateToolbars();
     }
     const bool changeable = readable && !PresentValues(*project).variables.empty();
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_START, MF_BYCOMMAND | (changeable ? MF_ENABLED : MF_GRAYED));
@@ -159,11 +159,9 @@ void MainWindow::ShowList(int id)
         }
     };
     const auto choose = [&] {
-        RECT button{};
-        SendMessageW(toolbar_, TB_GETRECT, static_cast<WPARAM>(id), reinterpret_cast<LPARAM>(&button));
-        MapWindowPoints(toolbar_, nullptr, reinterpret_cast<POINT*>(&button), 2);
+        const RECT button = ButtonRect(id);
         TPMPARAMS around{sizeof(around), button};
-        const auto tips = reinterpret_cast<HWND>(SendMessageW(toolbar_, TB_GETTOOLTIPS, 0, 0));
+        const auto tips = reinterpret_cast<HWND>(SendMessageW(ToolbarWith(id), TB_GETTOOLTIPS, 0, 0));
         SendMessageW(tips, TTM_ACTIVATE, FALSE, 0); // it would lie on the menu
         const auto chosen = static_cast<int>(TrackPopupMenuEx(menu, TPM_LEFTBUTTON | TPM_VERTICAL | TPM_RETURNCMD | TPM_NONOTIFY,
                                                               button.left, button.bottom, hwnd_, &around));

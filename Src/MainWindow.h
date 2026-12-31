@@ -46,6 +46,7 @@
 #include "SymbolSearch.h"
 #include "TabStrip.h"
 #include "ToolCommand.h"
+#include "ToolbarArea.h"
 #include "Unit.h"
 #include "VersionControl.h"
 #include "VisualStudio.h"
@@ -374,11 +375,23 @@ private:
     void CheckPrograms();
     void UpdateEndCommand();
 
-    // The buttons of the toolbar, see MainWindowToolbar.cpp
-    bool AddButtons();
-    void ShowButton(size_t index, bool show);
+    // The toolbars and their buttons, see MainWindowToolbar.cpp
+    bool CreateToolbars(int id);
+    HWND ToolbarWith(int id) const;
+    void EnableButton(int id, bool enable) const;
+    void CheckButton(int id, bool check) const;
+    RECT ButtonRect(int id) const;
+    void ShowButton(size_t bar, size_t index, bool show);
     void MeasureButtons();
-    void LayoutToolbar();
+    std::vector<bool> WantedButtons(size_t bar) const;
+    void FitButtons(size_t bar, int width);
+    void PlaceToolbars();
+    void UpdateToolbars();
+    void LoadToolbars();
+    void ShowToolbarState();
+    void FollowScreen();
+    void MoveToolbar(const BarDrop& drop);
+    void ChangeToolbars(int id);
     std::wstring ButtonTip(int id) const;
     void ShowButtonMenu();
 
@@ -526,8 +539,12 @@ private:
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
-    HWND toolbar_ = nullptr;
-    std::vector<int> buttonWidths_; ///< Of all buttons in pixels, also of the hidden ones.
+    ToolbarArea toolbars_;
+    Settings::Toolbars toolbarView_;  ///< Has every toolbar in one of its rows.
+    std::wstring toolbarScreen_;      ///< For which these settings are.
+    std::vector<std::vector<int>> buttonWidths_; ///< Of all buttons of each toolbar in pixels, also of the hidden ones.
+    int buttonHeight_ = 0;            ///< Of all toolbars, in pixels.
+    LONG top_ = 0;                    ///< The height of the toolbars that the panels were placed for.
     std::array<std::wstring, 4> listTexts_; ///< What the lists in the toolbar show.
     FilterBar filter_;      ///< Above the project tree.
     ProjectTree tree_;
@@ -645,6 +662,7 @@ private:
     HMENU toolsMenu_ = nullptr;
     HMENU configurationMenu_ = nullptr; ///< Project > Active Configuration.
     HMENU platformMenu_ = nullptr;      ///< Project > Active Platform.
+    HMENU toolbarMenu_ = nullptr;       ///< View > Toolbars, also the context menu of the toolbars.
     std::vector<std::wstring> configurations_; ///< Their entries.
     std::vector<std::wstring> platforms_;
     std::wstring endText_;       ///< Of the command that ends them.

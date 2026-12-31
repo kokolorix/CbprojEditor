@@ -50,7 +50,7 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"CbprojEditorMainWindow";
 constexpr wchar_t kTitle[]     = L"CbprojEditor";
-constexpr int kToolbarId       = 100;
+constexpr int kToolbarsId      = 100;
 constexpr int kTreeId          = 101;
 constexpr int kPropertiesId    = 102;
 constexpr int kValueId         = 103;
@@ -209,6 +209,7 @@ const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, cons
 enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 3;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
+constexpr int kViewMenu        = 3;
 constexpr int kToolsMenu       = 4;
 constexpr int kNewPosition     = 1;   // of the submenus in the Project menu
 constexpr int kMovePosition    = 4;
@@ -415,6 +416,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         toolsMenu_ = GetSubMenu(GetMenu(hwnd_), kToolsMenu);
         configurationMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_CONFIGURATION_FIRST);
         platformMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kProjectMenu), IDM_PLATFORM_FIRST);
+        toolbarMenu_ = SubMenuWith(GetSubMenu(GetMenu(hwnd_), kViewMenu), IDM_TOOLBAR_FIRST);
+        LoadToolbars();
         ApplyDpi();
         ApplyTheme();
         mainEditor_.file.SetZoom(view_.zoom);
@@ -454,7 +457,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             settingsPage_.Place();
         }
         return 0;
+    case WM_DISPLAYCHANGE:
+        FollowScreen();
+        break;
     case WM_MOVE:
+        FollowScreen();
         settingsPage_.Place();
         mainEditor_.file.CloseSymbols();
         return 0;
@@ -620,7 +627,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         editor_->file.CancelChord();
         break;
     case WM_COMMAND:
-        if (lParam == 0 || reinterpret_cast<HWND>(lParam) == toolbar_) {
+        if (lParam == 0 || toolbars_.Has(reinterpret_cast<HWND>(lParam))) {
             editor_->file.CancelChord();
         }
         if (LOWORD(wParam) == kPropertiesId && HIWORD(wParam) == PropertyPanel::kEdited) {
@@ -629,6 +636,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (LOWORD(wParam) == kTabsId || LOWORD(wParam) == kRightTabsId) {
             OnPageTabs(LOWORD(wParam) == kRightTabsId, HIWORD(wParam));
+            return 0;
+        }
+        if (LOWORD(wParam) == kToolbarsId && HIWORD(wParam) == ToolbarArea::kDropped) {
+            MoveToolbar(toolbars_.Dropped());
             return 0;
         }
         if (LOWORD(wParam) == kValueId) { // a notification of the edit control, not a command
@@ -709,7 +720,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // The button is for the file.
         if ((LOWORD(wParam) == IDM_EDIT_FIND || LOWORD(wParam) == IDM_EDIT_FIND_NEXT ||
              LOWORD(wParam) == IDM_EDIT_FIND_PREVIOUS) &&
-            reinterpret_cast<HWND>(lParam) != toolbar_ && OutputVisible() && (output_.HasFocus() || !editor_->file.HasText())) {
+            !toolbars_.Has(reinterpret_cast<HWND>(lParam)) && OutputVisible() && (output_.HasFocus() || !editor_->file.HasText())) {
             if (LOWORD(wParam) == IDM_EDIT_FIND) {
                 output_.ShowFind();
             } else {
@@ -733,7 +744,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
         }
         // The button closes the search bar as well; Ctrl+F and the menu only open it.
-        if (LOWORD(wParam) == IDM_EDIT_FIND && reinterpret_cast<HWND>(lParam) == toolbar_ && editor_->file.FindVisible() &&
+        if (LOWORD(wParam) == IDM_EDIT_FIND && toolbars_.Has(reinterpret_cast<HWND>(lParam)) && editor_->file.FindVisible() &&
             !Designing()) {
             editor_->file.HideFind();
             return 0;
@@ -828,7 +839,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             OnStatusClick(*reinterpret_cast<const NMMOUSE*>(lParam));
             return TRUE;
         }
-        if (header->hwndFrom == toolbar_ && header->code == TBN_DROPDOWN) {
+        if (toolbars_.Has(header->hwndFrom) && header->code == TBN_DROPDOWN) {
             if (const int id = reinterpret_cast<const NMTOOLBARW*>(lParam)->iItem; id == IDM_FILE_OPEN) {
                 ShowRecentMenu();
             } else {
@@ -836,14 +847,14 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return TBDDRET_DEFAULT;
         }
-        if (header->hwndFrom == toolbar_ && header->code == TBN_GETINFOTIPW) {
+        if (toolbars_.Has(header->hwndFrom) && header->code == TBN_GETINFOTIPW) {
             const auto& tip = *reinterpret_cast<const NMTBGETINFOTIPW*>(lParam);
             if (const std::wstring text = ButtonTip(tip.iItem); !text.empty() && tip.cchTextMax > 0) {
                 lstrcpynW(tip.pszText, text.c_str(), tip.cchTextMax);
             }
             return 0;
         }
-        if (header->hwndFrom == toolbar_ && header->code == NM_CUSTOMDRAW) {
+        if (toolbars_.Has(header->hwndFrom) && header->code == NM_CUSTOMDRAW) {
             if (LRESULT result = 0; Theme::DrawToolbar(lParam, result)) {
                 return result;
             }
@@ -909,6 +920,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (reinterpret_cast<HWND>(wParam) == properties_.ListHandle()) {
             ShowPropertyMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        }
+        if (toolbars_.Has(reinterpret_cast<HWND>(wParam))) {
+            TrackPopupMenuEx(toolbarMenu_, TPM_RIGHTBUTTON, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), hwnd_, nullptr);
             return 0;
         }
         break;
@@ -1022,11 +1037,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
 bool MainWindow::CreateControls()
 {
-    toolbar_ = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
-                               WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS | CCS_NODIVIDER,
-                               0, 0, 0, 0,
-                               hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbarId)), instance_, nullptr);
-    if (!toolbar_ || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
+    if (!CreateToolbars(kToolbarsId) || !filter_.Create(hwnd_, kFilterId, *this) || !tree_.Create(hwnd_, kTreeId) ||
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
         !working_.Create(hwnd_, kWorkingId, *this) || !changes_.Create(hwnd_, kChangesId, *this) ||
@@ -1053,15 +1064,7 @@ bool MainWindow::CreateControls()
     }
     progress_ = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD, 0, 0, 0, 0, status_, nullptr, instance_,
                                 nullptr);
-    if (!progress_) {
-        return false;
-    }
-
-    SendMessageW(toolbar_, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
-    // Buttons without BTNS_SHOWTEXT show their text as a tooltip instead.
-    SendMessageW(toolbar_, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS);
-
-    return AddButtons();
+    return progress_ != nullptr;
 }
 
 /// Font and sizes for the current DPI. The controls get the new font before the old one goes.
@@ -1072,9 +1075,11 @@ void MainWindow::ApplyDpi()
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi_);
     HFONT font = CreateFontIndirectW(&metrics.lfMessageFont);
 
-    SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
-    SendMessageW(toolbar_, TB_SETPADDING, 0, MAKELPARAM(Scale(8), Scale(8)));
-    SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0);
+    toolbars_.SetDpi(dpi_);
+    for (const HWND bar : toolbars_.Bars()) {
+        SendMessageW(bar, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+        SendMessageW(bar, TB_SETPADDING, 0, MAKELPARAM(Scale(8), Scale(8)));
+    }
 
     for (size_t i = 0; i < kPanels; ++i) {
         if (const Panel panel = static_cast<Panel>(i); !floats_[i].Handle()) { // otherwise it has the font of its window
@@ -1101,9 +1106,12 @@ void MainWindow::ApplyDpi()
 void MainWindow::UpdateIcons()
 {
     HIMAGELIST icons = CreateIcons(Scale(16), Theme::IsDark());
-    SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
-    // Only a font makes the toolbar measure its buttons again; larger icons alone would cut off the texts.
-    SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+    for (const HWND bar : toolbars_.Bars()) {
+        SendMessageW(bar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
+        SendMessageW(bar, TB_SETBUTTONSIZE, 0, 0); // the present height could stay with a lower DPI
+        // Only a font makes a toolbar measure its buttons again; larger icons alone would cut off the texts.
+        SendMessageW(bar, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+    }
     MeasureButtons();
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
@@ -1165,7 +1173,8 @@ void MainWindow::UpdateIcons()
 void MainWindow::ApplyTheme()
 {
     Theme::ApplyToWindow(hwnd_);
-    for (const HWND control : {toolbar_, tree_.Handle(), status_, progress_}) {
+    toolbars_.ApplyTheme();
+    for (const HWND control : {tree_.Handle(), status_, progress_}) {
         Theme::ApplyToControl(control);
     }
     filter_.ApplyTheme();
@@ -1282,9 +1291,7 @@ void MainWindow::FillRecentMenu()
 /// Below the arrow of the button Open.
 void MainWindow::ShowRecentMenu()
 {
-    RECT button{};
-    SendMessageW(toolbar_, TB_GETRECT, IDM_FILE_OPEN, reinterpret_cast<LPARAM>(&button));
-    MapWindowPoints(toolbar_, nullptr, reinterpret_cast<POINT*>(&button), 2);
+    const RECT button = ButtonRect(IDM_FILE_OPEN);
     TPMPARAMS around{sizeof(around), button}; // if there is no room below, the menu opens above it
     TrackPopupMenuEx(recentMenu_, TPM_LEFTBUTTON | TPM_VERTICAL, button.left, button.bottom, hwnd_, &around);
 }
@@ -1300,7 +1307,7 @@ void MainWindow::ShowUpdateState()
     item.dwTypeData = text.data();
     SetMenuItemInfoW(menu, IDM_HELP_UPDATES, FALSE, &item);
     CheckMenuItem(menu, IDM_HELP_UPDATES_AUTO, MF_BYCOMMAND | (view_.checkForUpdates ? MF_CHECKED : MF_UNCHECKED));
-    LayoutToolbar();
+    UpdateToolbars();
 }
 
 /// The update dialog, with the About dialog before it if that is asked for.
@@ -1329,12 +1336,10 @@ RECT MainWindow::TreeSplitterRect() const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    RECT toolbar{};
-    GetWindowRect(toolbar_, &toolbar);
     RECT status{};
     GetWindowRect(status_, &status);
     const int left = view_.pages.LeftVisible() ? Scale(view_.treeWidth) : -Scale(kSplitterWidth);
-    return {left, toolbar.bottom - toolbar.top, left + Scale(kSplitterWidth),
+    return {left, toolbars_.Height(), left + Scale(kSplitterWidth),
             client.bottom - (status.bottom - status.top)};
 }
 
@@ -1489,9 +1494,8 @@ void MainWindow::Layout()
     if (maximized_ && !ZoneVisible(*maximized_)) { // it was closed or has got a window of its own
         maximized_.reset();
     }
-    LayoutToolbar();
-    SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0); // also moves it to the top at full width
-    SendMessageW(status_, WM_SIZE, 0, 0);      // likewise to the bottom
+    PlaceToolbars();
+    SendMessageW(status_, WM_SIZE, 0, 0); // also moves it to the bottom at full width
     const auto place = [](HWND window, const RECT& area) {
         MoveWindow(window, area.left, area.top, std::max(0L, area.right - area.left), std::max(0L, area.bottom - area.top), TRUE);
     };
@@ -1544,7 +1548,8 @@ void MainWindow::Layout()
     }
     LayoutEditor(mainEditor_, middle);
     // These have moved over each other, which leaves remains of one on the other.
-    if (maximized_ != covering_ || view_.pages.LeftVisible() != leftShown_) {
+    const bool shifted = std::exchange(top_, splitter.top) != splitter.top; // by another line of toolbars
+    if (maximized_ != covering_ || view_.pages.LeftVisible() != leftShown_ || shifted) {
         if (maximized_ || covering_) {
             EnableCovered();
         }
@@ -1602,6 +1607,10 @@ void MainWindow::OnCommand(int id)
         MoveToFolder(std::wstring(moveTargets_[static_cast<size_t>(id - IDM_MOVE_FIRST)]));
         return;
     }
+    if (id >= IDM_TOOLBAR_FIRST && id <= IDM_TOOLBAR_LAST) {
+        ChangeToolbars(id);
+        return;
+    }
     if (id >= IDM_CONFIGURATION_FIRST && id <= IDM_PLATFORM_LAST) {
         const Project* project = ToolProject();
         const auto configuration = static_cast<size_t>(id - IDM_CONFIGURATION_FIRST);
@@ -1648,6 +1657,10 @@ void MainWindow::OnCommand(int id)
     switch (id) {
     case IDM_TOOLBAR_BUTTONS:
         ShowButtonMenu();
+        break;
+    case IDM_TOOLBAR_ALL:
+    case IDM_TOOLBAR_RESET:
+        ChangeToolbars(id);
         break;
     case IDM_FILE_SETTINGS:
         FillRecentMenu();
@@ -2770,7 +2783,7 @@ void MainWindow::UpdateTitle()
                                       {IDM_VIEW_EXPAND_ALL, view_.pages.Visible(Page::Searches) || (open && !view_.filesystem)},
                                       {IDM_VIEW_COLLAPSE_ALL, any || view_.pages.Visible(Page::Searches)}}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
-        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
+        EnableButton(id, enabled);
     }
     ShowDocuments();
 }
@@ -3533,7 +3546,7 @@ void MainWindow::UpdateHistoryCommands()
     for (const auto& [id, enabled] : {std::pair{IDM_VIEW_BACK, history_.Next(true) != nullptr},
                                       {IDM_VIEW_FORWARD, history_.Next(false) != nullptr}}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
-        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(enabled, 0));
+        EnableButton(id, enabled);
     }
 }
 
@@ -3805,7 +3818,7 @@ void MainWindow::UpdatePages()
     for (const auto& [id, on] : {std::pair{IDM_VIEW_PROPERTIES, view_.pages.Visible(Page::Properties)},
                                  {IDM_VIEW_LEFT, view_.pages.LeftVisible()},
                                  {IDM_VIEW_RIGHT, view_.pages.RightVisible()}}) {
-        SendMessageW(toolbar_, TB_CHECKBUTTON, static_cast<WPARAM>(id), MAKELPARAM(on, 0));
+        CheckButton(id, on);
     }
     Layout();
     ShowFloats();
@@ -4096,8 +4109,8 @@ void MainWindow::UpdateFindCommands()
     for (const int id : {IDM_EDIT_FIND, IDM_EDIT_FIND_NEXT, IDM_EDIT_FIND_PREVIOUS}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (text || OutputVisible() ? MF_ENABLED : MF_GRAYED));
     }
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_EDIT_FIND, MAKELPARAM(text, 0));
-    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_EDIT_FIND, MAKELPARAM(text && !Designing() && editor_->file.FindVisible(), 0));
+    EnableButton(IDM_EDIT_FIND, text);
+    CheckButton(IDM_EDIT_FIND, text && !Designing() && editor_->file.FindVisible());
 }
 
 void MainWindow::ShowMiniMap(bool show)
@@ -5178,7 +5191,7 @@ void MainWindow::ShowBottom()
                                     {IDM_VIEW_BOTTOM, !panels.empty()}}) {
         CheckMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
     }
-    SendMessageW(toolbar_, TB_CHECKBUTTON, IDM_VIEW_BOTTOM, MAKELPARAM(!panels.empty(), 0));
+    CheckButton(IDM_VIEW_BOTTOM, !panels.empty());
     for (const int id : {IDM_REFERENCE_NEXT, IDM_REFERENCE_PREVIOUS}) {
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (references_ ? MF_ENABLED : MF_GRAYED));
     }
@@ -5927,7 +5940,7 @@ void MainWindow::UpdateEndCommand()
     endText_ = text;
     SetMenuText(GetMenu(hwnd_), IDM_PROGRAMS_END, text.c_str());
     EnableMenuItem(GetMenu(hwnd_), IDM_PROGRAMS_END, MF_BYCOMMAND | (running.empty() ? MF_GRAYED : MF_ENABLED));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROGRAMS_END, MAKELPARAM(!running.empty(), 0));
+    EnableButton(IDM_PROGRAMS_END, !running.empty());
 }
 
 /// Run and the commands for building. Their texts name the file, as that can be one of the active project instead of the
@@ -5939,7 +5952,7 @@ void MainWindow::UpdateRunCommands()
     const std::wstring name = possible ? L" \"" + MenuText(started->program.filename().wstring()) + L"\"" : std::wstring();
     SetMenuText(GetMenu(hwnd_), IDM_PROJECT_RUN, (L"R&un" + name + L"\tF9").c_str());
     EnableMenuItem(GetMenu(hwnd_), IDM_PROJECT_RUN, MF_BYCOMMAND | (possible ? MF_ENABLED : MF_GRAYED));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, IDM_PROJECT_RUN, MAKELPARAM(possible, 0));
+    EnableButton(IDM_PROJECT_RUN, possible);
     UpdateEndCommand();
     UpdateLists();
 
@@ -5956,7 +5969,7 @@ void MainWindow::UpdateRunCommands()
         }
         SetMenuText(GetMenu(hwnd_), static_cast<UINT>(id), (text + keys).c_str());
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (target && !busy ? MF_ENABLED : MF_GRAYED));
-        SendMessageW(toolbar_, TB_ENABLEBUTTON, static_cast<WPARAM>(id), MAKELPARAM(target && !busy, 0));
+        EnableButton(id, target && !busy);
     };
     update(IDM_BUILD_GROUP, L"Build", true, L"\tCtrl+Shift+F9");
     update(IDM_REBUILD_GROUP, L"Rebuild", true, L"");
