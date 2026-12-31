@@ -417,6 +417,7 @@ private:
     void GoToChange(bool forward);
     std::filesystem::path MainFile() const;
     void ChooseWorkingFolder(const std::filesystem::path& chosen = {});
+    void RevertProperties(const std::filesystem::path& path);
     void DeleteFiles(const std::vector<std::filesystem::path>& paths);
     std::filesystem::path MainWorkingCopy() const;
     SvnTarget FileTarget(const std::filesystem::path& path) const;

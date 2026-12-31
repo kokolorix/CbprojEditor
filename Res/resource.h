@@ -406,6 +406,15 @@
 #define IDM_SVN_IGNORED       41732
 #define IDM_SVN_ROOT          41733
 #define IDM_CHANGE_NEXT       41734
+#define IDM_SVN_ITEM_EXPLORE  41741 // these are for what is selected, too, mostly for folders
+#define IDM_SVN_ITEM_BROWSE   41742
+#define IDM_SVN_CONFIGURATOR  41743
+#define IDM_SVN_ITEM_BRANCH   41744
+#define IDM_SVN_ITEM_SWITCH   41745
+#define IDM_SVN_ITEM_MERGE    41746
+#define IDM_SVN_REVERT_PROPS  41747
+#define IDM_SVN_ITEM_REVISION 41748
+#define IDM_SVN_ITEM_PROPS    41749
 #define IDM_CHANGE_PREVIOUS   41735
 #define IDM_NEW_FORM          40071
 #define IDM_NEW_FRAME         40072

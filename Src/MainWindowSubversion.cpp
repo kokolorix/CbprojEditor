@@ -26,16 +26,32 @@ using File = std::pair<std::filesystem::path, vc::State>;
 
 struct ItemCommand {
     int id;
-    const wchar_t* name; ///< Of TortoiseProc.exe.
-    const wchar_t* text; ///< In the menu, before the name of the target.
+    const wchar_t* name;   ///< Of TortoiseProc.exe; nullptr if it does something else.
+    const wchar_t* text;   ///< In the menu, before the name of the target.
+    const wchar_t* folder; ///< Likewise for a folder; nullptr if it is the same.
+    bool group = false;    ///< It begins a group in the menu.
 };
 
 constexpr ItemCommand kItemCommands[]{
-    {IDM_SVN_ITEM_COMMIT, L"commit", L"&Commit"},          {IDM_SVN_ITEM_UPDATE, L"update", L"U&pdate"},
-    {IDM_SVN_ITEM_DIFF, L"diff", L"Show &Differences"},    {IDM_SVN_ITEM_LOG, L"log", L"Show &Log"},
-    {IDM_SVN_ITEM_BLAME, L"blame", L"&Blame"},             {IDM_SVN_ITEM_ADD, L"add", L"&Add"},
-    {IDM_SVN_ITEM_RESOLVE, L"resolve", L"Re&solve"},       {IDM_SVN_ITEM_REVERT, L"revert", L"&Revert"},
+    {IDM_SVN_ITEM_COMMIT, L"commit", L"&Commit", nullptr},
+    {IDM_SVN_ITEM_UPDATE, L"update", L"U&pdate", nullptr},
+    {IDM_SVN_ITEM_DIFF, L"diff", L"Show &Differences", L"Show &Changes", true},
+    {IDM_SVN_ITEM_LOG, L"log", L"Show &Log", nullptr},
+    {IDM_SVN_ITEM_BLAME, L"blame", L"&Blame", nullptr},
+    {IDM_SVN_ITEM_EXPLORE, nullptr, L"Dis&k-Browser", nullptr, true},
+    {IDM_SVN_ITEM_BROWSE, L"repobrowser", L"Repo-Browser", nullptr},
+    {IDM_SVN_CONFIGURATOR, nullptr, L"Repository Confi&gurator", nullptr},
+    {IDM_SVN_ITEM_BRANCH, L"copy", L"Branc&h", nullptr, true},
+    {IDM_SVN_ITEM_SWITCH, L"switch", L"S&witch", nullptr},
+    {IDM_SVN_ITEM_MERGE, L"merge", L"&Merge", nullptr},
+    {IDM_SVN_ITEM_ADD, L"add", L"&Add", nullptr, true},
+    {IDM_SVN_ITEM_RESOLVE, L"resolve", L"Re&solve", nullptr},
+    {IDM_SVN_ITEM_REVERT, L"revert", L"&Revert", L"&Revert Recursively"},
+    {IDM_SVN_REVERT_PROPS, nullptr, L"Revert Properties Only", nullptr},
+    {IDM_SVN_ITEM_REVISION, L"update /rev", L"Update To Revision", nullptr},
 };
+
+constexpr ItemCommand kPropertiesCommand{IDM_SVN_ITEM_PROPS, L"properties", L"Subversion Properties", nullptr, true};
 
 /// They add what is not versioned to the property svn:ignore of its folder, or to svn:global-ignores.
 struct IgnoreCommand {
@@ -67,6 +83,9 @@ const wchar_t* CommandName(int id)
 {
     if (const auto found = std::ranges::find(kItemCommands, id, &ItemCommand::id); found != std::end(kItemCommands)) {
         return found->name;
+    }
+    if (id == kPropertiesCommand.id) {
+        return kPropertiesCommand.name;
     }
     if (const auto found = std::ranges::find(kIgnoreCommands, id, &IgnoreCommand::id); found != std::end(kIgnoreCommands)) {
         return found->name;
@@ -134,6 +153,22 @@ vc::State FolderState(const vc::Snapshot& states, const std::filesystem::path& f
 bool WholeFolder(const auto& target)
 {
     return !target.single && target.files.size() == 1 && target.files.front().first == target.folder;
+}
+
+const wchar_t* TextOf(const ItemCommand& command, const auto& target)
+{
+    return command.folder && WholeFolder(target) ? command.folder : command.text;
+}
+
+/// Whether only its properties are changed; those of a folder are all that can be.
+bool PropertiesChanged(const vc::Snapshot& states, const std::filesystem::path& path)
+{
+    const vc::WorkingCopy* copy = states.CopyOf(path);
+    const std::wstring key      = vc::Snapshot::KeyOf(path);
+    return copy && std::ranges::any_of(copy->changes, [&](const vc::Change& change) {
+        return change.state == vc::State::Modified && (change.folder || change.properties) &&
+               vc::Snapshot::KeyOf(change.path.empty() ? copy->root : copy->root / change.path) == key;
+    });
 }
 
 bool IsRoot(const vc::Snapshot& states, const std::filesystem::path& path)
@@ -428,6 +463,43 @@ std::vector<std::filesystem::path> MainWindow::SvnPaths(int id, const SvnTarget&
     case IDM_SVN_ITEM_DIFF:
         if (target.single) {
             collect(vc::IsChanged);
+        } else if (std::ranges::any_of(target.files, vc::IsChanged, &File::second) ||
+                   std::ranges::any_of(target.files, Versioned, &File::second)) {
+            return first(target.folder);
+        }
+        break;
+    case IDM_SVN_ITEM_EXPLORE:
+        if (!target.files.empty()) {
+            return first(target.single ? target.files.front().first : target.folder);
+        }
+        break;
+    case IDM_SVN_ITEM_BROWSE:
+    case IDM_SVN_ITEM_REVISION:
+        if (target.single && !target.files.empty() && Versioned(target.files.front().second)) {
+            return first(target.files.front().first);
+        }
+        [[fallthrough]];
+    case IDM_SVN_ITEM_BRANCH:
+    case IDM_SVN_ITEM_SWITCH:
+    case IDM_SVN_ITEM_MERGE:
+        if (WholeFolder(target) && Versioned(target.files.front().second)) {
+            return first(target.folder);
+        }
+        break;
+    case IDM_SVN_ITEM_PROPS: // also of what is added
+        if (const vc::State state = target.files.empty() ? vc::State::None : target.files.front().second;
+            (target.single || WholeFolder(target)) && state != vc::State::None && !Extra(state)) {
+            return first(target.files.front().first);
+        }
+        break;
+    case IDM_SVN_CONFIGURATOR:
+        if (WholeFolder(target) && IsRoot(states_, target.folder) && !svn::configurator::Program().empty()) {
+            return first(target.folder);
+        }
+        break;
+    case IDM_SVN_REVERT_PROPS:
+        if (target.files.size() == 1 && PropertiesChanged(states_, target.files.front().first)) {
+            return first(target.files.front().first);
         }
         break;
     case IDM_SVN_ITEM_LOG:
@@ -489,7 +561,24 @@ void MainWindow::RunSvn(int id, const SvnTarget& target)
         DeleteFiles(paths);
         return;
     }
+    if (id == IDM_SVN_ITEM_EXPLORE) {
+        if (!ShowInFileExplorer(paths.front())) {
+            SetStatus(L"Cannot find " + paths.front().native());
+        }
+        return;
+    }
+    if (id == IDM_SVN_REVERT_PROPS) {
+        RevertProperties(paths.front());
+        return;
+    }
+    if (id == IDM_SVN_CONFIGURATOR) {
+        if (const std::wstring error = svn::configurator::Run(paths.front(), hwnd_); !error.empty()) {
+            MessageBoxW(hwnd_, error.c_str(), kTitle, MB_OK | MB_ICONERROR);
+        }
+        return;
+    }
     const bool reads = id == IDM_SVN_ITEM_LOG || id == IDM_SVN_ITEM_BLAME || id == IDM_SVN_BROWSE ||
+                       id == IDM_SVN_ITEM_BROWSE || id == IDM_SVN_ITEM_PROPS ||
                        (id >= IDM_SVN_IGNORE_NAME && id <= IDM_SVN_IGNORE_TYPES);
     if (!reads) { // the others go by what is on the disk
         FinishEditing();
@@ -500,8 +589,10 @@ void MainWindow::RunSvn(int id, const SvnTarget& target)
     if (tortoises_ == 0) {
         fileTimes_ = FileTimes();
     }
+    // Of a folder the differences are a list of the files.
+    const wchar_t* const name = id == IDM_SVN_ITEM_DIFF && !target.single ? CommandName(IDM_SVN_CHECK) : CommandName(id);
     const auto run = [&](const std::vector<std::filesystem::path>& files) {
-        const std::wstring error = svn::tortoise::Run(CommandName(id), files, hwnd_, kTortoiseMessage);
+        const std::wstring error = svn::tortoise::Run(name, files, hwnd_, kTortoiseMessage);
         if (error.empty()) {
             ++tortoises_;
             return true;
@@ -518,6 +609,22 @@ void MainWindow::RunSvn(int id, const SvnTarget& target)
             break;
         }
     }
+}
+
+/// Those of the file or folder itself, not of what is below.
+void MainWindow::RevertProperties(const std::filesystem::path& path)
+{
+    const std::wstring question = L"Do you want to take back the changes of the Subversion properties of this?\n\n" + path.native();
+    if (MessageBoxW(hwnd_, question.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    const HCURSOR previous   = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const std::wstring error = svn::RevertProperties(path);
+    SetCursor(previous);
+    if (!error.empty()) {
+        MessageBoxW(hwnd_, error.c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+    RefreshChanges();
 }
 
 /// Moves them to the recycle bin, folders with all that is in them.
@@ -708,25 +815,26 @@ HMENU MainWindow::SvnMenu(const SvnTarget& target) const
 {
     const HMENU menu = CreatePopupMenu();
     bool separator   = false;
-    for (const ItemCommand& command : kItemCommands) {
-        if (command.id == IDM_SVN_ITEM_DIFF || command.id == IDM_SVN_ITEM_ADD) {
-            separator = GetMenuItemCount(menu) > 0;
-        }
+    const auto add = [&](const ItemCommand& command) {
+        separator = separator || (command.group && GetMenuItemCount(menu) > 0);
         if (SvnPaths(command.id, target).empty()) {
-            continue;
+            return;
         }
         if (std::exchange(separator, false)) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
         const bool folder = command.id == IDM_SVN_ITEM_UPDATE && !target.single;
-        const std::wstring text =
-            command.text + (folder ? L" \"" + ForMenu(target.folder.filename().wstring()) + L"\"" : std::wstring()) + L"...";
+        const std::wstring text = TextOf(command, target) +
+                                  (folder ? L" \"" + ForMenu(target.folder.filename().wstring()) + L"\"" : std::wstring()) +
+                                  (command.id == IDM_SVN_ITEM_EXPLORE ? L"" : L"...") +
+                                  (command.id == IDM_SVN_ITEM_DIFF && PageFocused(Page::Changes) ? L"\tCtrl+D" : L"");
         AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(command.id), text.c_str());
         MENUITEMINFOW picture{sizeof(picture), MIIM_BITMAP};
         if (GetMenuItemInfoW(GetMenu(hwnd_), static_cast<UINT>(command.id), FALSE, &picture) && picture.hbmpItem) {
             SetMenuPicture(menu, static_cast<UINT>(command.id), picture.hbmpItem);
         }
-    }
+    };
+    std::ranges::for_each(kItemCommands, add);
     const HMENU ignore = CreatePopupMenu();
     for (const IgnoreCommand& command : kIgnoreCommands) {
         if (const auto paths = SvnPaths(command.id, target); !paths.empty()) {
@@ -747,6 +855,7 @@ HMENU MainWindow::SvnMenu(const SvnTarget& target) const
             SetMenuPicture(menu, IDM_SVN_ITEM_DELETE, picture.hbmpItem);
         }
     }
+    add(kPropertiesCommand);
     return menu;
 }
 
@@ -794,13 +903,15 @@ void MainWindow::UpdateSvnCommands()
     for (const ItemCommand& command : kItemCommands) {
         const bool folder       = command.id == IDM_SVN_ITEM_UPDATE && !target.single;
         const std::wstring name = target.files.empty() ? L"" : folder ? target.folder.filename().wstring() : target.name;
-        update(command.id, command.text + (name.empty() ? L"" : L" \"" + ForMenu(name) + L"\"") + L"...");
+        update(command.id, TextOf(command, target) + (name.empty() ? L"" : L" \"" + ForMenu(name) + L"\"") +
+                               (command.id == IDM_SVN_ITEM_EXPLORE ? L"" : L"..."));
     }
     for (const IgnoreCommand& command : kIgnoreCommands) {
         update(command.id, target.files.size() == 1 ? IgnoreText(command, target.files.front().first)
                                                     : (command.type ? L"Extension" : L"Names") + std::wstring(command.text));
     }
     update(IDM_SVN_ITEM_DELETE, L"Delete...");
+    update(IDM_SVN_ITEM_PROPS, L"Subversion Properties...");
     for (const auto& [id, shown] : {std::pair{IDM_SVN_UNVERSIONED, view_.unversioned}, {IDM_SVN_IGNORED, view_.ignored}}) {
         CheckMenuItem(menu, static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
     }

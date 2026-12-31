@@ -19,7 +19,7 @@ public:
     public:
         /// A changed file was clicked.
         virtual void OnChange(const std::filesystem::path& path) = 0;
-        /// A button, or a double click, which stands for IDM_SVN_ITEM_DIFF. It is for the selection, if that matters.
+        /// A button, or a key or a double click, which stand for one. It is for the selection, if that matters.
         virtual void OnChangesCommand(int id) = 0;
         virtual bool CanRunChangesCommand(int id) const = 0;
         /// @param point  In screen coordinates.
