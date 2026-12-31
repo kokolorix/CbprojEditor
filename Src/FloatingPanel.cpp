@@ -41,7 +41,7 @@ bool FloatingPanel::Create(HWND main, const wchar_t* title, const RECT& bounds, 
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, static_cast<LPARAM>(GetClassLongPtrW(main, GCLP_HICONSM)));
     const HMENU menu = GetSystemMenu(hwnd_, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kDock, L"&Dock");
+    AppendMenuW(menu, MF_STRING, kDock, L"&Dock\tCtrl+Double-click");
     Theme::ApplyToWindow(hwnd_);
     return true;
 }
@@ -169,8 +169,8 @@ LRESULT FloatingPanel::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_ENABLE: // a dialog that belongs to one of the windows is for all of them
         EnableWindow(main_, wParam != 0);
         return 0;
-    case WM_NCLBUTTONDBLCLK:
-        if (wParam == HTCAPTION) {
+    case WM_NCLBUTTONDBLCLK: // without Ctrl Windows maximizes it, or restores its size
+        if (wParam == HTCAPTION && GetKeyState(VK_CONTROL) < 0) {
             PostMessageW(hwnd_, kDockMessage, 0, 0); // not in the middle of the click
             return 0;
         }

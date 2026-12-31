@@ -18,7 +18,7 @@ public:
         virtual void OnFloatMoved(FloatingPanel& window) = 0;
         /// The user has closed it. The window is still there.
         virtual void OnFloatClosed(FloatingPanel& window) = 0;
-        /// The user has double-clicked the title. The window may be destroyed in here.
+        /// The user has double-clicked the title with Ctrl. The window may be destroyed in here.
         virtual void OnFloatDocked(FloatingPanel& window) = 0;
         /// It has become active, and no control in it had the focus before.
         virtual void OnFloatFocus(FloatingPanel& window) = 0;
