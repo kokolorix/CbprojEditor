@@ -394,6 +394,11 @@
 #define IDM_VIEW_BOTTOM       41318
 #define IDM_VIEW_CHANGES      41319
 #define IDM_RIGHT_CHANGES     41320
+#define IDM_VIEW_CHAT         41321
+#define IDM_RIGHT_CHAT        41322
+#define IDM_CHAT_SELECTION    41323 // this and the next two put code into the message for Claude
+#define IDM_CHAT_FUNCTION     41324
+#define IDM_CHAT_FILE         41325
 #define IDM_CLAUDE_KEY        41801
 #define IDM_CLAUDE_MODEL_FIRST 41802 // consecutive in the order of claude::kModels
 #define IDM_CLAUDE_MODEL_LAST 41804

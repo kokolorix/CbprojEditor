@@ -124,6 +124,14 @@ public:
     std::pair<size_t, size_t> CaretPlace() const;
     /// What is selected; several selections one after the other.
     std::wstring SelectedText() const;
+    bool HasSelection() const { return !sci_(SCI_GETSELECTIONEMPTY); }
+    /// From the first selected byte to the one after the last.
+    std::pair<size_t, size_t> SelectionRange() const
+    {
+        return {static_cast<size_t>(sci_(SCI_GETSELECTIONSTART)), static_cast<size_t>(sci_(SCI_GETSELECTIONEND))};
+    }
+    /// From 0.
+    size_t LineAt(size_t position) const { return static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, position)); }
 
     /// What to do with the selection, or with the line or the comment at the caret.
     enum class CommentCommand { ToggleLines, AddBlock, RemoveBlock };

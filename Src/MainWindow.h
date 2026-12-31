@@ -18,6 +18,7 @@
 #include "BuildMonitor.h"
 #include "BuildOutput.h"
 #include "ChangesView.h"
+#include "ChatView.h"
 #include "CommandLine.h"
 #include "ContentSearch.h"
 #include "DocumentTabs.h"
@@ -61,6 +62,7 @@ class MainWindow : private FilterBar::Owner,
                    private DocumentTabs::Owner,
                    private WorkingFilesView::Owner,
                    private ChangesView::Owner,
+                   private ChatView::Owner,
                    private FormDesigner::Owner,
                    private FloatingPanel::Owner {
 public:
@@ -142,6 +144,9 @@ private:
     void OnChangesCommand(int id) override;
     bool CanRunChangesCommand(int id) const override;
     void OnChangesMenu(POINT point) override;
+    bool OnChatKey(UINT key) override;
+    void OnLeaveChat(bool forward) override;
+    void OnChatSent(bool sent, const std::string& text) override;
     void OnOpenProjects(std::vector<std::filesystem::path> files, bool add) override;
     void OnExplorerSearch() override;
     void OnRunSearch(const SearchParameters& search) override;
@@ -160,7 +165,11 @@ private:
     void OnShowFormText() override;
     void OnFloatLayout(FloatingPanel& window) override;
     void OnFloatMoving(FloatingPanel& window) override;
-    void OnFloatMoved(FloatingPanel&) override { SaveView(); }
+    void OnFloatMoved(FloatingPanel&) override
+    {
+        chat_.OnParentMoved();
+        SaveView();
+    }
     void OnFloatClosed(FloatingPanel& window) override;
     void OnFloatDocked(FloatingPanel& window) override;
     void OnFloatFocus(FloatingPanel& window) override;
@@ -419,6 +428,8 @@ private:
     std::wstring NoTargetText(const symbols::Found& found) const;
     void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep);
 
+    void SendToChat(int id); ///< See MainWindowChat.cpp.
+
     // What Claude does, see MainWindowClaude.cpp
     void ShowClaudeModel();
 
@@ -557,6 +568,7 @@ private:
     ProjectTree tree_;
     WorkingFilesView working_;
     ChangesView changes_;
+    ChatView chat_;
     ExplorerView explorer_;
     SearchesView searches_;
     TabStrip tabs_;         ///< Below the pages on the left.

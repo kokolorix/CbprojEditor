@@ -69,6 +69,7 @@ constexpr int kReferencesId    = 118;
 constexpr int kBottomTabsId    = 119;
 constexpr int kTitleId         = 120;
 constexpr int kChangesId       = 121;
+constexpr int kChatId          = 122;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -465,6 +466,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_MOVE:
         FollowScreen();
         settingsPage_.Place();
+        chat_.OnParentMoved();
         mainEditor_.file.CloseSymbols();
         return 0;
     case kLoadedMessage:
@@ -618,7 +620,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE) {
             if (const HWND focus = GetFocus(); IsChild(hwnd_, focus)) {
-                lastFocus_ = focus;
+                lastFocus_ = chat_.HasFocus() ? chat_.Handle() : focus;
             }
         } else if (IsFloat(reinterpret_cast<HWND>(lParam)) && IsChild(hwnd_, lastFocus_) && IsWindowVisible(lastFocus_) &&
                    IsWindowEnabled(lastFocus_)) { // coming from the window of a panel or a file
@@ -1046,6 +1048,7 @@ bool MainWindow::CreateControls()
         !explorer_.Create(hwnd_, kExplorerId, Settings::LoadExplorer(), *this) ||
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
         !working_.Create(hwnd_, kWorkingId, *this) || !changes_.Create(hwnd_, kChangesId, *this) ||
+        !chat_.Create(hwnd_, kChatId, Settings::ChatUrl(), Settings::ChatFolder(), *this) ||
         !tabs_.Create(hwnd_, kTabsId, {}) ||
         !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !CreateEditor(mainEditor_, hwnd_) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
@@ -1187,6 +1190,7 @@ void MainWindow::ApplyTheme()
     searches_.ApplyTheme();
     working_.ApplyTheme();
     changes_.ApplyTheme();
+    chat_.ApplyTheme();
     tabs_.ApplyTheme();
     rightTabs_.ApplyTheme();
     documentTabs_.ApplyTheme();
@@ -1965,6 +1969,14 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_CHANGES:
         FocusPage(Page::Changes);
         break;
+    case IDM_VIEW_CHAT:
+        FocusPage(Page::Chat);
+        break;
+    case IDM_CHAT_SELECTION:
+    case IDM_CHAT_FUNCTION:
+    case IDM_CHAT_FILE:
+        SendToChat(id);
+        break;
     case IDM_SVN_REFRESH:
     case IDM_SVN_UNVERSIONED:
     case IDM_SVN_IGNORED:
@@ -2005,6 +2017,9 @@ void MainWindow::OnCommand(int id)
     case IDM_RIGHT_PROPERTIES:
         MovePage(Page::Properties, !view_.pages.OnRight(Page::Properties));
         break;
+    case IDM_RIGHT_CHAT:
+        MovePage(Page::Chat, !view_.pages.OnRight(Page::Chat));
+        break;
     case IDM_DOCUMENT_NEXT:
     case IDM_DOCUMENT_PREVIOUS:
         NextDocument(id == IDM_DOCUMENT_NEXT);
@@ -2027,7 +2042,8 @@ void MainWindow::OnCommand(int id)
         if (!IsChild(hwnd_, GetFocus())) { // from another window back to this one
             SetFocus(hwnd_);
             FocusEditor(mainEditor_);
-        } else if (const HWND next = GetNextDlgTabItem(hwnd_, GetFocus(), id == IDM_PANE_PREVIOUS)) {
+        } else if (const HWND next = GetNextDlgTabItem(hwnd_, chat_.HasFocus() ? chat_.Handle() : GetFocus(),
+                                                       id == IDM_PANE_PREVIOUS)) {
             SetFocus(next);
         }
         break;
@@ -3782,6 +3798,8 @@ HWND MainWindow::PageHandle(Page page) const
         return changes_.Handle();
     case Page::Filesystem:
         return explorer_.Handle();
+    case Page::Chat:
+        return chat_.Handle();
     case Page::Searches:
         return searches_.Handle();
     case Page::Properties:
@@ -3887,6 +3905,8 @@ void MainWindow::UpdatePages()
                 working_.Show(visible);
             } else if (page == Page::Changes) {
                 changes_.Show(visible);
+            } else if (page == Page::Chat) {
+                chat_.Show(visible);
             } else if (page == Page::Filesystem) {
                 explorer_.Show(visible);
             } else if (page == Page::Properties) {
@@ -3906,6 +3926,8 @@ void MainWindow::UpdatePages()
                                  {IDM_VIEW_LEFT, view_.pages.LeftVisible()},
                                  {IDM_VIEW_RIGHT, view_.pages.RightVisible()},
                                  {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
+                                 {IDM_VIEW_CHAT, view_.pages.Visible(Page::Chat)},
+                                 {IDM_RIGHT_CHAT, view_.pages.OnRight(Page::Chat)},
                                  {IDM_RIGHT_CHANGES, view_.pages.OnRight(Page::Changes)},
                                  {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
                                  {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)},
@@ -4848,6 +4870,9 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_COMMENT_BLOCK, canComment(FileView::CommentCommand::AddBlock)},
                                       {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
+                                      {IDM_CHAT_SELECTION, !Designing() && editor_->file.HasText() && editor_->file.HasSelection()},
+                                      {IDM_CHAT_FUNCTION, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
+                                      {IDM_CHAT_FILE, !Designing() && editor_->file.HasText()},
                                       {IDM_LIST_SYMBOLS, !Designing() && editor_->file.SymbolsVisible()},
                                       {IDM_GO_TO_SYMBOL, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},
                                       {IDM_FIND_REFERENCES, !Designing() && editor_->file.HasText() && symbols::IsCppFile(editor_->file.Path())},

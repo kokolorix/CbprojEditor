@@ -46,8 +46,9 @@ the required files. Escape clears the field, and so does the gray cross at its r
 fields for a search or a filter have; the tree is then as it was before.
 
 The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, see *Open files*), the
-*Pending Changes* (Ctrl+Shift+G, see *Subversion*), the *Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S)
-and the *Properties* (F4). At first the working files, the pending changes and the properties are on the right. Each of these pages
+*Pending Changes* (Ctrl+Shift+G, see *Subversion*), the *Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S),
+the *Properties* (F4) and *Claude* (Ctrl+Shift+A, see *Chat with Claude*). At first the working files, the pending changes, the properties
+and Claude are on the right. Each of these pages
 except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
 of the tab, in View → Pages on the Right or in the settings. With
 the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
@@ -277,6 +278,27 @@ closed.
 The state is read from the database of the working copy (`.svn\wc.db`, Subversion 1.7 and later) without asking the server
 and without changing anything there: when projects are opened, after saving, when the window becomes active, and with
 Subversion → Refresh the State.
+
+## Chat with Claude
+
+The page *Claude* (Ctrl+Shift+A) is the chat of [claude.ai](https://claude.ai) beside the file. You sign in there with your own
+account, as in the browser; an API key is not needed. The page is loaded when it is shown for the first time. Links that it
+opens in a new window go to your browser.
+
+Three commands in the context menu of the text, also in Edit → Claude, put code into the input field of the chat:
+
+- **Send Selection to Claude**
+- **Send Function to Claude:** the C++ function at the caret with its body
+- **Send File to Claude:** the whole text, also what is not saved yet
+
+The name of the file, without its folder, and the lines are added. Nothing is sent by that: you can write a question below it
+and send both yourself. Several pieces of code can be added one after the other. If there is no input field, such as before
+you have signed in, the code is in the clipboard instead.
+
+The page needs the WebView2 Runtime of Microsoft Edge, which is part of Windows 11 and of most installations of Windows 10.
+Without it the page says so and leads to the download. Its cookies are in `%LOCALAPPDATA%\CbprojEditor\WebView2`, apart from
+those of Edge; deleting this folder signs you out. `Url` in the section `[Chat]` of the INI file, see *Settings*, is another
+address to begin with.
 
 ## Command line
 ```
@@ -932,7 +954,8 @@ BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
 ## Third-party code
 The file view is [Scintilla](https://www.scintilla.org) with the lexers of
 Lexilla, built from source and linked statically as in ClipWatch; see
-`ThirdParty/README.md`.
+`ThirdParty/README.md`. The page with Claude uses the loader of
+[WebView2](https://learn.microsoft.com/microsoft-edge/webview2/), which is linked statically as well.
 
 ## Build
 Open `CbprojEditor.slnx` in Visual Studio 2026 and choose the configuration
