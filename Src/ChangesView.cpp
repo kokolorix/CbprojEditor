@@ -152,7 +152,7 @@ LRESULT CALLBACK ChangesView::TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         }
         break;
     case WM_CHAR:
-        if (wParam == L'\r') { // the tree would look for an item and beep
+        if (wParam == L'\r' || wParam == L'\x04') { // Ctrl+D // the tree would look for an item and beep
             return 0;
         }
         break;
@@ -235,6 +235,8 @@ LRESULT ChangesView::OnNotify(NMHDR& header)
     case TVN_KEYDOWN:
         if (reinterpret_cast<const NMTVKEYDOWN&>(header).wVKey == VK_DELETE) {
             owner_->OnChangesCommand(IDM_SVN_ITEM_DELETE);
+        } else if (reinterpret_cast<const NMTVKEYDOWN&>(header).wVKey == L'D' && GetKeyState(VK_CONTROL) < 0) {
+            owner_->OnChangesCommand(IDM_SVN_ITEM_DIFF);
         }
         return 0;
     case NM_RETURN:

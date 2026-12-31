@@ -77,6 +77,8 @@ enum class Icon {
     UpdateCopy,
     Differences,
     Revert,
+    Branch,
+    Merge,
     Unversioned,
     Ignored,
     Check, ///< For a menu, see CreateIconBitmap().
