@@ -416,7 +416,7 @@ private:
     void OnOriginalsRead(WPARAM run);
     void GoToChange(bool forward);
     std::filesystem::path MainFile() const;
-    void ChooseWorkingFolder();
+    void ChooseWorkingFolder(const std::filesystem::path& chosen = {});
     void DeleteFiles(const std::vector<std::filesystem::path>& paths);
     std::filesystem::path MainWorkingCopy() const;
     SvnTarget FileTarget(const std::filesystem::path& path) const;
