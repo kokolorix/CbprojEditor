@@ -696,13 +696,20 @@ void FileView::ShowEditMenu(POINT point)
                                             {IDM_DOCUMENT_CODE, L"&Comment Code..."}});
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
+    add(IDM_CHAT_SELECTION, L"Send Selection to Claude", selected);
+    if (language_ == Language::Cpp) {
+        add(IDM_CHAT_FUNCTION, L"Send Function to Claude", true);
+    }
+    add(IDM_CHAT_FILE, L"Send File to Claude", true);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     add(IDM_HELP_TOPIC, L"C++Builder &Help\tF1", true);
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
     if (command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
         command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
-        command == IDM_GO_TO_FORM || (command >= IDM_REFACTOR_RENAME && command <= IDM_DOCUMENT_CODE)) {
+        command == IDM_GO_TO_FORM || command == IDM_CHAT_SELECTION || command == IDM_CHAT_FUNCTION ||
+        command == IDM_CHAT_FILE || (command >= IDM_REFACTOR_RENAME && command <= IDM_DOCUMENT_CODE)) {
         SendMessageW(GetParent(hwnd_), WM_COMMAND, command, 0);
     } else if (command == SCI_COPY) {
         SendMessageW(editor_, WM_COPY, 0, 0); // without hidden lines

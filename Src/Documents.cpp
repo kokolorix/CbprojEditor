@@ -72,6 +72,14 @@ void Documents::Clear()
     active_ = kNone;
 }
 
+void Documents::Restore(std::vector<Document> documents)
+{
+    documents_ = std::move(documents);
+    const std::vector<size_t> order = ByUse();
+    active_ = order.empty() ? kNone : order.front();
+    clock_  = order.empty() ? 0 : documents_[active_].used;
+}
+
 void Documents::Move(size_t from, size_t to)
 {
     const auto at = [this](size_t index) { return documents_.begin() + static_cast<std::ptrdiff_t>(index); };

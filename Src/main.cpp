@@ -17,6 +17,7 @@ using std::min;
 #include <gdiplus.h>
 
 #include "ChangesView.h"
+#include "ChatView.h"
 #include "CommandLine.h"
 #include "DocumentTabs.h"
 #include "ExplorerView.h"
@@ -119,7 +120,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
                             ReferencesView::Register(hInstance) && FloatingPanel::Register(hInstance) &&
                             PanelTitle::Register(hInstance) && ToolbarArea::Register(hInstance) &&
-                            ChangesView::Register(hInstance);
+                            ChangesView::Register(hInstance) && ChatView::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;
     FileView::Unregister();
 

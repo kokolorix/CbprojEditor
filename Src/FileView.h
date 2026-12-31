@@ -109,11 +109,6 @@ public:
     void SetHidden(bool hidden);
     /// In bytes from the start of the text.
     size_t CaretPosition() const { return static_cast<size_t>(sci_(SCI_GETCURRENTPOS)); }
-    /// Where the main selection begins and ends, likewise; both are the caret if nothing is selected.
-    std::pair<size_t, size_t> Selection() const
-    {
-        return {static_cast<size_t>(sci_(SCI_GETSELECTIONSTART)), static_cast<size_t>(sci_(SCI_GETSELECTIONEND))};
-    }
     /// In UTF-8, as the user sees it now.
     std::string Text() const { return TextOf(0, sci_(SCI_GETLENGTH)); }
     /// The same as a line and a column, without a length.
@@ -129,6 +124,14 @@ public:
     std::pair<size_t, size_t> CaretPlace() const;
     /// What is selected; several selections one after the other.
     std::wstring SelectedText() const;
+    bool HasSelection() const { return !sci_(SCI_GETSELECTIONEMPTY); }
+    /// From the first selected byte to the one after the last.
+    std::pair<size_t, size_t> SelectionRange() const
+    {
+        return {static_cast<size_t>(sci_(SCI_GETSELECTIONSTART)), static_cast<size_t>(sci_(SCI_GETSELECTIONEND))};
+    }
+    /// From 0.
+    size_t LineAt(size_t position) const { return static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, position)); }
 
     /// What to do with the selection, or with the line or the comment at the caret.
     enum class CommentCommand { ToggleLines, AddBlock, RemoveBlock };

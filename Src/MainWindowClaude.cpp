@@ -95,7 +95,7 @@ void MainWindow::ChangeCode(int command)
 std::optional<std::vector<refactoring::FileChange>> MainWindow::AskForChanges(int command, const std::string& text)
 {
     const std::filesystem::path path = editor_->file.Path();
-    const auto [begin, end] = editor_->file.Selection();
+    const auto [begin, end] = editor_->file.SelectionRange();
     const size_t caret = editor_->file.CaretPosition();
     const std::shared_ptr<const symbols::Snapshot> snapshot = symbols_.Get();
     const auto read = [this](const std::filesystem::path& file) { return ReadCode(file); };
