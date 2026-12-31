@@ -415,6 +415,9 @@ private:
     std::wstring NoTargetText(const symbols::Found& found) const;
     void GoFrom(const std::filesystem::path& file, std::optional<TextPosition> position, bool keep);
 
+    // What Claude does, see MainWindowClaude.cpp
+    void ShowClaudeModel();
+
     // Version control, see MainWindowSubversion.cpp
     /// What a command is for.
     struct SvnTarget {
