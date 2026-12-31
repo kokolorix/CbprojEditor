@@ -265,14 +265,22 @@ std::filesystem::path MainWindow::MainFile() const
     return open_.files.empty() ? std::filesystem::path() : open_.files.front();
 }
 
-void MainWindow::ChooseWorkingFolder()
+/// @param chosen  The working copy that the dialog is opened for; empty if it is for the present setting.
+void MainWindow::ChooseWorkingFolder(const std::filesystem::path& chosen)
 {
     const std::filesystem::path file = MainFile();
     if (file.empty()) {
         return;
     }
+    const std::filesystem::path present = Settings::LoadWorkingFolder(file);
+    std::filesystem::path proposed      = present;
+    if (const std::filesystem::path copy = chosen.empty() ? MainWorkingCopy() : chosen;
+        !copy.empty() && (!chosen.empty() || present.empty())) {
+        const std::wstring relative = ProjectEdit::RelativePath(copy, file.parent_path());
+        proposed                    = relative.empty() ? L"." : relative;
+    }
     const std::optional<std::filesystem::path> folder =
-        AskForWorkingFolder(hwnd_, file.parent_path(), Settings::LoadWorkingFolder(file));
+        AskForWorkingFolder(hwnd_, file.parent_path(), proposed, chosen.empty() && present.empty());
     if (folder) {
         Settings::SaveWorkingFolder(file, *folder);
         RefreshChanges(true);
@@ -766,7 +774,7 @@ void MainWindow::OnChangesMenu(POINT point)
         menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
     if (command == IDM_SVN_ROOT) {
-        ChooseWorkingFolder();
+        ChooseWorkingFolder(target.folder);
     } else if (command != 0) {
         RunSvn(command, target);
     }

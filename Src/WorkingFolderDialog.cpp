@@ -18,6 +18,7 @@ namespace {
 struct Dialog {
     const std::filesystem::path& base;
     std::filesystem::path folder;
+    bool automatic;
 };
 
 void Update(HWND hwnd, Dialog& dialog)
@@ -72,7 +73,7 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_INITDIALOG:
         dialog = reinterpret_cast<Dialog*>(lParam);
         SetDlgItemTextW(hwnd, IDC_WORKING_FOLDER, dialog->folder.c_str());
-        CheckDlgButton(hwnd, IDC_WORKING_AUTOMATIC, dialog->folder.empty() ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(hwnd, IDC_WORKING_AUTOMATIC, dialog->automatic ? BST_CHECKED : BST_UNCHECKED);
         SetWindowLongPtrW(hwnd, DWLP_USER, lParam);
         Update(hwnd, *dialog);
         Theme::ApplyToDialog(hwnd);
@@ -113,9 +114,9 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 } // namespace
 
 std::optional<std::filesystem::path> AskForWorkingFolder(HWND owner, const std::filesystem::path& base,
-                                                         const std::filesystem::path& folder)
+                                                         const std::filesystem::path& folder, bool automatic)
 {
-    Dialog dialog{base, folder};
+    Dialog dialog{base, folder, automatic};
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_WORKING_FOLDER), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;
