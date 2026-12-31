@@ -244,6 +244,7 @@
     <ClCompile Include="Src\WorkingFilesView.cpp" />
     <ClCompile Include="Src\FloatingPanel.cpp" />
     <ClCompile Include="Src\PanelTitle.cpp" />
+    <ClCompile Include="Src\ToolbarArea.cpp" />
     <ClCompile Include="Src\MainWindowEditors.cpp" />
     <ClCompile Include="Src\TabStrip.cpp" />
     <ClCompile Include="Src\TreeText.cpp" />
@@ -369,6 +370,7 @@
     <ClInclude Include="Src\SidePages.h" />
     <ClInclude Include="Src\FloatingPanel.h" />
     <ClInclude Include="Src\PanelTitle.h" />
+    <ClInclude Include="Src\ToolbarArea.h" />
     <ClInclude Include="Src\Editor.h" />
     <ClInclude Include="Src\TabStrip.h" />
     <ClInclude Include="Src\SymbolIndex.h" />

@@ -431,13 +431,23 @@ The title, the help file, the default style and the forms are not in the project
 main source, for all configurations and platforms. Only the lines concerned change there. A
 title that is an expression instead of a plain text is only shown.
 
-## Buttons in the toolbar
-The three dots at the end of the toolbar open a menu with all its buttons and lists. A click there shows or hides one of
-them, and the menu stays open for the next one; *Show All* brings all of them back. The choice is saved at once. A hidden
-button is still in the menu bar, and its shortcut works.
+## Toolbars
+There are six toolbars: *File*, *Navigation*, *Project and Run*, *Build*, *Search* and *View*. Drag one by the dots at its
+left end to another place. A line shows where it goes: between two others, or above, below or between the rows into a row of
+its own. Escape or the right mouse button cancels that. If a row is too long for the window, the toolbars at its end
+go to the next line until there is room for them again.
 
-In a narrow window the lists get narrower first. Then buttons at the end are left out until there is room for them again;
-the three dots are always there.
+View → Toolbars, the context menu of the toolbars and the settings show or hide each of them. The three dots at the right
+end, which are always there, open a menu with the toolbars and with all buttons and lists of those that are shown. A click
+there shows or hides one of them, and the menu stays open for the next one. *Show All* brings all of them back, and *Reset
+Arrangement* puts the toolbars into one row again. A hidden button is still in the menu bar, and its shortcut works.
+
+All of this is saved at once, for the computer and the resolution of the monitor that the window is on. When the window
+moves to a monitor with another resolution, or the resolution changes, the toolbars for that one appear. A new resolution
+starts with the toolbars that were used last.
+
+The lists get narrower before a toolbar goes to the next line. Only if the window is too narrow for a single toolbar, buttons
+at its end are left out.
 
 ## Lists in the toolbar
 Four lists next to *Run* show the project, its active configuration and platform, and the parameters it is started with. They
@@ -876,7 +886,7 @@ stays. The folder of the program must be writable for that.
 
 ## Settings
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.ini` keeps the position of the window,
-the theme, the sizes of the panes, whether the properties and the output are shown, the side
+the theme, the toolbars for each computer and resolution, the sizes of the panes, whether the properties and the output are shown, the side
 of each page and the active ones, the options of the filters and the folders chosen for the explorer, the zoom
 and the options of the file view, the recent files, the tools and whether to look for
 updates. `HistoryLength` in the section `[View]` can be any number from 10 to
