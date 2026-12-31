@@ -26,19 +26,6 @@ constexpr std::array kPageCommands{
     IDM_PROGRAMS_END,     IDM_BUILD_PROJECT,    IDM_REBUILD_PROJECT, IDM_BUILD_GROUP,   IDM_BUILD_STOP,
     IDM_SEARCH_UNITS,     IDM_FIND_SYMBOL,      IDM_REFERENCE_NEXT, IDM_REFERENCE_PREVIOUS};
 
-/// The innermost function around a place in the text.
-const symbols::Symbol* FunctionAt(const symbols::FileSymbols& file, size_t position)
-{
-    const symbols::Symbol* found = nullptr;
-    for (const symbols::Symbol& symbol : file.symbols) {
-        if (symbol.kind == symbols::Symbol::Kind::Function && symbol.begin <= position && position <= symbol.end &&
-            (!found || symbol.begin >= found->begin)) {
-            found = &symbol;
-        }
-    }
-    return found;
-}
-
 } // namespace
 
 /// @param id  Whether that is the selection, the function at the caret or the whole file.
@@ -63,7 +50,7 @@ void MainWindow::SendToChat(int id)
     }
     if (id == IDM_CHAT_FUNCTION) {
         const std::shared_ptr<symbols::FileSymbols> found = symbols::Parse(excerpt.file, excerpt.text);
-        const symbols::Symbol* function = FunctionAt(*found, file.CaretPosition());
+        const symbols::Symbol* function = refactoring::FunctionAt(*found, file.CaretPosition());
         if (!function) {
             SetStatus(L"The caret is not in a function");
             return;
