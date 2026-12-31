@@ -568,7 +568,8 @@ meanings, such as F9 for *Run*. Their buttons are only in the toolbar during tha
 **Breakpoints** are set with a click on the left edge of a C++ file as well. They move along with the text and are kept for
 the next start. While a program is being debugged, a hollow circle is one where the program does not stop: the DLL with it is
 not loaded yet, the file does not belong to the program, or there is no code. In a line without code the program stops at the
-next one that has some. Breakpoints can be changed while the program runs.
+next one that has some, and at the beginning of a function where its parameters have their values, mostly the first statement.
+Breakpoints can be changed while the program runs.
 
 When the program stops, the file opens at that line, which has a yellow arrow. The pane *Debug* below the file (View → Debug)
 shows

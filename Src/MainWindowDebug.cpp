@@ -130,6 +130,7 @@ void MainWindow::OnDebugNews()
             paused_.reset();
             debugView_.ShowRunning();
             ShowAllDebugMarks();
+            SetStatus(debugName_ + L" is running");
         } else if (const auto* children = std::get_if<debug::Children>(&event)) {
             debugView_.ShowChildren(*children);
         } else if (const auto* output = std::get_if<debug::Output>(&event)) {

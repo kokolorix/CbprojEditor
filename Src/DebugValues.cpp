@@ -151,10 +151,11 @@ std::vector<ULONG> Values::ChildIds(ULONG64 module, ULONG type) const
     auto* params  = reinterpret_cast<TI_FINDCHILDREN_PARAMS*>(buffer.data());
     params->Count = count;
     params->Start = 0;
-    if (!TypeInfo(process_, module, type, TI_FINDCHILDREN, params)) {
-        return {};
-    }
-    return {buffer.begin() + 2, buffer.end()};
+    // It fails if it does not know one of the children, as in the classes of the VCL, but has filled in the others.
+    TypeInfo(process_, module, type, TI_FINDCHILDREN, params);
+    std::vector<ULONG> children(buffer.begin() + 2, buffer.end());
+    std::erase(children, 0u);
+    return children;
 }
 
 ULONG Values::Tag(const Object& object) const

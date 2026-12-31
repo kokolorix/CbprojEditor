@@ -103,6 +103,9 @@ private:
     std::map<std::wstring, std::wstring> before_; ///< What the variables were, by their path.
     std::map<std::wstring, std::wstring> values_; ///< What they are.
     std::wstring function_;             ///< For which they are that.
+    std::wstring top_;                  ///< The path of the variable that is to be the first visible one again.
+    HTREEITEM topItem_ = nullptr;       ///< As soon as it is there.
+    std::wstring added_;                ///< The path of a new watch.
     unsigned generation_ = 0;
     size_t expanding_ = 0;
     bool running_ = false;

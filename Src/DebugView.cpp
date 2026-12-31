@@ -335,6 +335,7 @@ LRESULT DebugView::OnNotify(NMHDR& header)
                 return TRUE; // nobody can tell now
             }
             node.filled = true;
+            top_.clear(); // now the user scrolls
             PostMessageW(hwnd_, kExpandMessage, node.variable.id, 0);
         }
         return 0;
@@ -472,6 +473,7 @@ void DebugView::AddWatch(const std::wstring& expression)
 {
     if (std::ranges::find(watches_, expression) == watches_.end()) {
         watches_.push_back(expression);
+        added_ = L"?" + expression;
         Notify(kWatches);
     }
 }
@@ -511,6 +513,7 @@ void DebugView::ClearVariables()
     filling_ = false;
     nodes_.clear();
     items_.clear();
+    topItem_ = nullptr;
 }
 
 void DebugView::ShowPaused(const debug::Paused& paused)
@@ -562,6 +565,8 @@ void DebugView::ShowPaused(const debug::Paused& paused)
 
     const size_t selected = IndexOf(TreeView_GetSelection(variables_));
     const std::wstring selectedPath = selected == kNone ? std::wstring() : nodes_[selected].path;
+    const size_t first = IndexOf(TreeView_GetFirstVisible(variables_));
+    top_ = !added_.empty() ? std::exchange(added_, {}) : first == kNone ? std::wstring() : nodes_[first].path;
     SendMessageW(variables_, WM_SETREDRAW, FALSE, 0);
     ClearVariables();
     Insert(TVI_ROOT, paused.variables);
@@ -571,6 +576,9 @@ void DebugView::ShowPaused(const debug::Paused& paused)
         }
     }
     SendMessageW(variables_, WM_SETREDRAW, TRUE, 0);
+    if (topItem_) {
+        TreeView_SelectSetFirstVisible(variables_, topItem_);
+    }
     InvalidateRect(variables_, nullptr, TRUE);
     if (paused.moved) {
         SetStatus(paused.reason.empty() ? L"Stopped" : paused.reason, paused.exception);
@@ -618,6 +626,9 @@ void DebugView::Insert(HTREEITEM parent, std::vector<debug::Variable> variables)
         nodes_.push_back(std::move(node));
         const HTREEITEM item = TreeView_InsertItem(variables_, &data);
         items_[id] = item;
+        if (nodes_.back().path == top_) {
+            topItem_ = item;
+        }
         if (wanted) {
             PostMessageW(hwnd_, kExpandMessage, id, 0);
         }
@@ -639,8 +650,12 @@ void DebugView::ShowChildren(const debug::Children& children)
         TreeView_SetItem(variables_, &item);
         return;
     }
+    const HTREEITEM first = TreeView_GetFirstVisible(variables_);
     Insert(parent, children.variables);
     TreeView_Expand(variables_, parent, TVE_EXPAND);
+    if (!top_.empty()) { // the user has not expanded it now, so it must not scroll
+        TreeView_SelectSetFirstVisible(variables_, topItem_ ? topItem_ : first);
+    }
 }
 
 void DebugView::ShowRunning()
@@ -659,6 +674,8 @@ void DebugView::ShowEnded(const std::wstring& text, bool problem)
     before_.clear();
     values_.clear();
     function_.clear();
+    top_.clear();
+    added_.clear();
     ComboBox_ResetContent(threads_);
     EnableWindow(threads_, FALSE);
     ListView_DeleteAllItems(frames_);

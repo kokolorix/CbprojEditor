@@ -300,6 +300,8 @@ private:
     void AddCatches();
     void OnCatch();
     std::optional<ULONG64> AfterEntry(ULONG64 place) const;
+    static std::pair<std::wstring_view, std::wstring_view> Instruction(std::wstring_view text);
+    static bool StoresParameters(std::wstring_view name, std::wstring_view operands);
 
     // --- Breakpoints ---
     struct Set {
@@ -462,7 +464,8 @@ void Debugger::Session::Run()
             break;
         }
         if ((pauseWanted_ || bindWanted_) && !interrupting_ && !stopping_ && started_) {
-            interrupting_ = SUCCEEDED(control_->SetInterrupt(DEBUG_INTERRUPT_ACTIVE));
+            // Not SetInterrupt(): between two calls of WaitForEvent() for a running program it has no effect.
+            interrupting_ = DebugBreakProcess(process_) != FALSE;
         }
         const HRESULT result = control_->WaitForEvent(DEBUG_WAIT_DEFAULT, kWaitTime);
         if (result == S_FALSE) { // nothing has happened
@@ -847,12 +850,18 @@ void Debugger::Session::AddCatches()
     for (ULONG i = 0; i < count; ++i) {
         ULONG64 base = 0;
         wchar_t name[256]{};
-        ULONG64 address = 0;
-        if (SUCCEEDED(symbols_->GetModuleByIndex(i, &base)) && !OfWindows(base) &&
-            SUCCEEDED(symbols_->GetModuleNameStringWide(DEBUG_MODNAME_MODULE, DEBUG_ANY_ID, base, name, ARRAYSIZE(name), nullptr)) &&
-            SUCCEEDED(symbols_->GetOffsetByNameWide((std::wstring(name) + L"!__cxa_begin_catch").c_str(), &address))) {
-            if (const std::optional<ULONG> id = AddAt(address)) {
-                ids.push_back(*id);
+        if (FAILED(symbols_->GetModuleByIndex(i, &base)) || OfWindows(base) ||
+            FAILED(symbols_->GetModuleNameStringWide(DEBUG_MODNAME_MODULE, DEBUG_ANY_ID, base, name, ARRAYSIZE(name), nullptr))) {
+            continue;
+        }
+        // dbghelp.dll takes the first underscore off the public names of a program.
+        for (const std::wstring_view function : {L"!_cxa_begin_catch", L"!__cxa_begin_catch"}) {
+            ULONG64 address = 0;
+            if (SUCCEEDED(symbols_->GetOffsetByNameWide((std::wstring(name) + std::wstring(function)).c_str(), &address))) {
+                if (const std::optional<ULONG> id = AddAt(address)) {
+                    ids.push_back(*id);
+                }
+                break;
             }
         }
     }
@@ -879,7 +888,9 @@ void Debugger::Session::OnCatch()
     Resume(DEBUG_STATUS_GO, false);
 }
 
-/// The next place with a line after the one where a function begins; nothing if the place is not such a one.
+/// Where the parameters of a function have their values, if it begins at the place; otherwise nothing. That is the next place
+/// with a line. If there is none, or the calls before it belong to the user, as those of a constructor to the ones of its base
+/// class and members, it is where the parameters are stored.
 std::optional<ULONG64> Debugger::Session::AfterEntry(ULONG64 place) const
 {
     constexpr ULONG64 kMost = 512; // bytes
@@ -890,15 +901,69 @@ std::optional<ULONG64> Debugger::Session::AfterEntry(ULONG64 place) const
     if (inFunction(place) != 0) {
         return std::nullopt;
     }
-    for (ULONG64 i = 1; i < kMost; ++i) {
-        ULONG line = 0;
+    ULONG64 line = 0; // the next one
+    for (ULONG64 i = 1; i < kMost && line == 0; ++i) {
+        ULONG number = 0;
         ULONG64 distance = ~0ull;
-        if (SUCCEEDED(symbols_->GetLineByOffsetWide(place + i, &line, nullptr, 0, nullptr, &distance)) && distance == 0 &&
+        if (SUCCEEDED(symbols_->GetLineByOffsetWide(place + i, &number, nullptr, 0, nullptr, &distance)) && distance == 0 &&
             LineOf(place + i).second > 0) {
-            return inFunction(place + i) == i ? std::optional(place + i) : std::nullopt;
+            line = place + i;
         }
     }
-    return std::nullopt;
+    if (line != 0 && inFunction(line) != line - place) {
+        line = 0;
+    }
+    ULONG64 stored = place;
+    bool storing   = true;
+    for (ULONG64 address = place; address < place + kMost && (line == 0 ? storing : address < line);) {
+        wchar_t text[1024]{};
+        ULONG64 next = 0;
+        if (FAILED(control_->DisassembleWide(address, 0, text, ARRAYSIZE(text), nullptr, &next)) || next <= address) {
+            break;
+        }
+        const auto [name, operands] = Instruction(text);
+        storing = storing && StoresParameters(name, operands);
+        if (storing) {
+            stored = next;
+        } else if (name == L"call" && operands.find(L"chkstk") == operands.npos) { // that one makes room for large variables
+            line = 0;
+        }
+        address = next;
+    }
+    if (line != 0) {
+        return line;
+    }
+    return stored > place && inFunction(stored) == stored - place ? std::optional(stored) : std::nullopt;
+}
+
+/// The name and the operands of what the engine writes as address, bytes, name and operands.
+std::pair<std::wstring_view, std::wstring_view> Debugger::Session::Instruction(std::wstring_view text)
+{
+    constexpr wchar_t kSpace[] = L" \n";
+    const auto word = [&text, &kSpace] {
+        text.remove_prefix(std::min(text.find_first_not_of(kSpace), text.size()));
+        const std::wstring_view result = text.substr(0, text.find_first_of(kSpace));
+        text.remove_prefix(result.size());
+        return result;
+    };
+    word();
+    word();
+    const std::wstring_view name = word();
+    text.remove_prefix(std::min(text.find_first_not_of(kSpace), text.size()));
+    return {name, text};
+}
+
+/// Whether the instruction prepares the stack at the beginning of a function.
+bool Debugger::Session::StoresParameters(std::wstring_view name, std::wstring_view operands)
+{
+    if (name == L"push" || (name == L"sub" && operands.starts_with(L"rsp,")) || (name == L"lea" && operands.starts_with(L"rbp,")) ||
+        (name == L"mov" && operands.starts_with(L"rbp,rsp"))) {
+        return true;
+    }
+    const size_t comma = operands.rfind(L',');
+    // From a register to the stack. For the compiler, the first load of "this" from there belongs to the beginning too.
+    return name.starts_with(L"mov") && comma != operands.npos && comma + 1 < operands.size() &&
+           (operands.find(L"[rsp") != operands.npos || operands.find(L"[rbp") != operands.npos) && iswalpha(operands[comma + 1]) != 0;
 }
 
 void Debugger::Session::RunTo(const debug::Breakpoint& place)
@@ -1031,7 +1096,7 @@ std::vector<ULONG64> Debugger::Session::AddressesOf(ULONG64 module, const debug:
     }
     std::vector<ULONG64> addresses;
     for (const auto& [function, address] : first) {
-        addresses.push_back(address);
+        addresses.push_back(AfterEntry(address).value_or(address)); // as a step into the function does
     }
     return addresses;
 }
