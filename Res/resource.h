@@ -467,6 +467,7 @@
 #define IDM_THEME_DARK        40033
 
 // File > Recent Files: one for each entry, from the first one on
+#define IDM_FILE_REOPEN       40099
 #define IDM_RECENT_CLEAR      40100
 #define IDM_RECENT_FIRST      40101
 

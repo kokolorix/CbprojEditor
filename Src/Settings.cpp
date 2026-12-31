@@ -330,6 +330,7 @@ View LoadView()
     view.symbols.classes  = ReadInt(kView, L"SymbolsClasses", view.symbols.classes, 0, 1) != 0;
     view.references.uncertain = ReadInt(kView, L"ReferencesUncertain", view.references.uncertain, 0, 1) != 0;
     view.references.texts     = ReadInt(kView, L"ReferencesTexts", view.references.texts, 0, 1) != 0;
+    view.reopen          = ReadInt(kView, L"Reopen", view.reopen, 0, 1) != 0;
     view.checkForUpdates = ReadInt(kView, L"CheckForUpdates", view.checkForUpdates, 0, 1) != 0;
     view.historyLength   = ReadInt(kView, L"HistoryLength", view.historyLength, NavigationHistory::kMinLength,
                                    NavigationHistory::kMaxLength);
@@ -405,6 +406,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"ReferencesUncertain", view.references.uncertain);
     WriteInt(kView, L"ReferencesTexts", view.references.texts);
     WriteInt(kView, L"CheckForUpdates", view.checkForUpdates);
+    WriteInt(kView, L"Reopen", view.reopen);
     WriteInt(kView, L"HistoryLength", view.historyLength);
 }
 
@@ -538,6 +540,17 @@ void RemoveRecent(const std::filesystem::path& file)
 void ClearRecent()
 {
     WriteRecent({});
+}
+
+std::filesystem::path LoadLastGroup()
+{
+    return Read(kView, L"LastGroup");
+}
+
+void SaveLastGroup(const std::filesystem::path& file)
+{
+    Prepare();
+    Write(kView, L"LastGroup", file.native());
 }
 
 std::vector<FloatingFile> LoadFloatingFiles()

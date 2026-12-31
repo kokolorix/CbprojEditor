@@ -167,6 +167,7 @@ struct View {
     SymbolOptions symbols;       ///< Of Find Symbol.
     ReferenceOptions references; ///< Of Find References.
     bool checkForUpdates = true; ///< By itself, see Updater.
+    bool reopen = true;          ///< A start without arguments opens what was open last.
     int historyLength = NavigationHistory::kDefaultLength;
     bool unversioned = false;    ///< The page with the pending changes shows files that are not versioned.
     bool ignored = false;        ///< Likewise those that are ignored.
@@ -218,6 +219,10 @@ std::vector<std::filesystem::path> LoadRecent();
 void AddRecent(const std::vector<std::filesystem::path>& files);
 void RemoveRecent(const std::filesystem::path& file);
 void ClearRecent();
+
+/// The project or the group that was open last; empty if it was closed.
+std::filesystem::path LoadLastGroup();
+void SaveLastGroup(const std::filesystem::path& file);
 
 constexpr size_t kMaxWorkingFolders = 200;
 

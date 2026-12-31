@@ -229,6 +229,7 @@ private:
     std::vector<std::filesystem::path> ChangedFiles() const;
     std::filesystem::path OpenGroup() const;
     void SaveWorkingFiles(bool closing);
+    void CheckReopen();
     bool RestoreWorkingFiles();
 
     // In the main window and in windows of their own, see MainWindowEditors.cpp
