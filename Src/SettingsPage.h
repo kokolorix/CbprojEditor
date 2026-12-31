@@ -9,6 +9,9 @@
 /// the client area of its owner; the back button, Escape, Backspace, Alt+Left and the back button of
 /// the mouse close it.
 ///
+/// The field at the top shows only the cards that contain all of its words, in their texts, in the heading or in
+/// the texts of their options. Typing on the page goes there as well. Escape clears it first.
+///
 /// The page has no state of its own: every card stands for commands of the owner's menu. It shows
 /// what the menu shows (checked, grayed, the text of the chosen item) and sends the commands to the
 /// owner, which updates the menu, saves the settings and calls Refresh().
@@ -27,6 +30,9 @@ public:
     void Place();
     /// Shows the menu's state and the colors of the theme again.
     void Refresh();
+    /// Ctrl+F on the page goes to its filter. Before the accelerators, where it is for the file. Returns true if the
+    /// message is done.
+    bool HandleFindKey(const MSG& message);
 
 private:
     enum class Part { Back, Card, Option };
@@ -43,8 +49,13 @@ private:
     };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK FilterProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     bool OnKey(WPARAM key);
+    bool OnFilterKey(WPARAM key);
+    bool CreateFilter();
+    void FocusFilter();
+    void ApplyFilter();
 
     void CreateFonts();
     void DeleteFonts();
@@ -53,6 +64,8 @@ private:
     void PaintCard(HDC dc, int card);
     void PaintOption(HDC dc, const Hit& hit);
     void DrawLine(HDC dc, const std::wstring& text, RECT area, HFONT font, COLORREF color, UINT format) const;
+    /// Likewise, from the left on, with the words of the filter marked.
+    void DrawMarked(HDC dc, const std::wstring& text, const RECT& area, HFONT font, COLORREF color, UINT format) const;
 
     int Scale(int value) const { return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI); }
     RECT ScrollArea() const;
@@ -67,14 +80,20 @@ private:
     void SetScroll(int scroll);
     void ScrollIntoView(int hit);
     void MoveFocus(int step);
+    void FocusNext(int from, int step);
     void Activate(int hit);
     void Invalidate() const { InvalidateRect(hwnd_, nullptr, FALSE); }
 
     HWND owner_ = nullptr;
     HWND hwnd_ = nullptr; ///< Null while the page is closed.
+    HWND filter_ = nullptr; ///< The field.
+    bool filterHadFocus_ = false; ///< When the page was left for another window.
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
-    std::vector<bool> expanded_; ///< For each card.
+    std::vector<std::wstring> words_; ///< Of the filter, in lower case.
+    std::vector<bool> visible_;       ///< For each card.
+    std::vector<bool> expanded_;      ///< For each card.
+    std::vector<bool> unfiltered_;    ///< What was expanded before the filter.
     std::vector<Heading> headings_;
     std::vector<Hit> hits_; ///< The back button is the first.
     int contentHeight_ = 0;

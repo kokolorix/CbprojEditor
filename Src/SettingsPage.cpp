@@ -1,11 +1,13 @@
 #include "SettingsPage.h"
 
+#include <commctrl.h>
 #include <windowsx.h>
 #include <objidl.h>
 #include <uxtheme.h>
 
 #include <algorithm>
 #include <cwchar>
+#include <sstream>
 #include <utility>
 
 // The GDI+ headers use min and max, which NOMINMAX removes.
@@ -15,6 +17,8 @@ using std::min;
 }
 #include <gdiplus.h>
 
+#include "ClearButton.h"
+#include "NamePattern.h"
 #include "Theme.h"
 #include "resource.h"
 
@@ -40,6 +44,9 @@ constexpr int kSpacing      = 12;
 constexpr int kRadius       = 6;
 constexpr int kSwitchWidth  = 40;
 constexpr int kSwitchHeight = 20; // also the size of a radio button
+constexpr int kTitleWidth   = 120;
+constexpr int kFilterWidth  = 280;
+constexpr int kFilterHeight = 28;
 
 // Of the icon fonts of Windows
 constexpr wchar_t kChevronDown  = L'\xE70D';
@@ -132,6 +139,23 @@ const std::vector<Card>& Cards()
 const Card& CardAt(int index)
 {
     return Cards()[static_cast<size_t>(index)];
+}
+
+/// In lower case.
+std::vector<std::wstring> SplitWords(const std::wstring& text)
+{
+    std::vector<std::wstring> words;
+    std::wistringstream stream(ToLower(text));
+    for (std::wstring word; stream >> word;) {
+        words.push_back(word);
+    }
+    return words;
+}
+
+bool ContainsAll(const std::wstring& text, const std::vector<std::wstring>& words)
+{
+    const std::wstring lower = ToLower(text);
+    return std::ranges::all_of(words, [&lower](const std::wstring& word) { return lower.find(word) != std::wstring::npos; });
 }
 
 // --- Drawing ---
@@ -257,6 +281,9 @@ void SettingsPage::Show(HWND owner)
     if (!hwnd_) {
         owner_ = owner;
         expanded_.assign(Cards().size(), false);
+        visible_.assign(Cards().size(), true);
+        words_.clear();
+        filterHadFocus_ = false;
         scroll_  = 0;
         hot_     = -1;
         pressed_ = -1;
@@ -270,8 +297,12 @@ void SettingsPage::Show(HWND owner)
         wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
         wc.lpszClassName = kClassName;
         RegisterClassExW(&wc); // fails harmlessly from the second time on
-        if (!CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"Settings", WS_POPUP, 0, 0, 0, 0, owner, nullptr, instance,
+        if (!CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"Settings", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner, nullptr, instance,
                              this)) {
+            return;
+        }
+        if (!CreateFilter()) {
+            DestroyWindow(hwnd_);
             return;
         }
         Place();
@@ -301,6 +332,7 @@ void SettingsPage::Place()
 void SettingsPage::Refresh()
 {
     if (hwnd_) {
+        Theme::ApplyToControl(filter_);
         Invalidate();
     }
 }
@@ -323,6 +355,7 @@ void SettingsPage::CreateFonts()
     smallFont_     = create(12, FW_NORMAL);
     iconFont_      = CreateIconFont(Scale(18));
     smallIconFont_ = CreateIconFont(Scale(12));
+    SetWindowFont(filter_, font_, TRUE);
 }
 
 void SettingsPage::DeleteFonts()
@@ -360,6 +393,136 @@ std::wstring SettingsPage::Label(UINT command) const
     return text;
 }
 
+// --- Filter ---
+
+bool SettingsPage::CreateFilter()
+{
+    filter_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd_,
+                              nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!filter_) {
+        return false;
+    }
+    Edit_SetCueBannerTextFocused(filter_, L"Search settings (Ctrl+F)", TRUE);
+    SetWindowSubclass(filter_, FilterProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    AddClearButton(filter_);
+    Theme::ApplyToControl(filter_);
+    if (font_) { // of the last time; Place() creates them only for another DPI
+        SetWindowFont(filter_, font_, FALSE);
+    }
+    return true;
+}
+
+LRESULT CALLBACK SettingsPage::FilterProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
+{
+    auto& self = *reinterpret_cast<SettingsPage*>(data);
+    switch (msg) {
+    case WM_KEYDOWN:
+        if (self.OnFilterKey(wParam)) {
+            return 0;
+        }
+        break;
+    case WM_CHAR:
+        if (wParam == VK_RETURN || wParam == VK_TAB || wParam == VK_ESCAPE) { // done above; the control would beep
+            return 0;
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, FilterProc, id);
+        self.filter_ = nullptr;
+        break;
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+bool SettingsPage::OnFilterKey(WPARAM key)
+{
+    switch (key) {
+    case VK_ESCAPE:
+        if (GetWindowTextLengthW(filter_) > 0) {
+            SetWindowTextW(filter_, L"");
+        } else {
+            PostMessageW(hwnd_, WM_CLOSE, 0, 0); // not while the field handles the key
+        }
+        return true;
+    case VK_TAB:
+        SetFocus(hwnd_);
+        if (GetKeyState(VK_SHIFT) < 0) {
+            focus_ = 0;
+            Invalidate();
+        } else {
+            FocusNext(0, 1);
+        }
+        return true;
+    case VK_RETURN:
+    case VK_DOWN:
+        SetFocus(hwnd_);
+        FocusNext(0, 1);
+        return true;
+    case VK_PRIOR:
+    case VK_NEXT:
+        return OnKey(key);
+    default:
+        return false;
+    }
+}
+
+void SettingsPage::FocusFilter()
+{
+    focus_ = -1;
+    SetFocus(filter_);
+    Edit_SetSel(filter_, 0, -1);
+    Invalidate();
+}
+
+bool SettingsPage::HandleFindKey(const MSG& message)
+{
+    if (!hwnd_ || message.message != WM_KEYDOWN || message.wParam != L'F' ||
+        (message.hwnd != hwnd_ && message.hwnd != filter_) || GetKeyState(VK_CONTROL) >= 0 ||
+        GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0) {
+        return false;
+    }
+    FocusFilter();
+    return true;
+}
+
+/// Shows the cards with all words. One that has a word only in its options is unfolded.
+void SettingsPage::ApplyFilter()
+{
+    if (words_.empty()) {
+        unfiltered_ = expanded_;
+    }
+    std::wstring text(static_cast<size_t>(GetWindowTextLengthW(filter_)) + 1, L'\0');
+    text.resize(static_cast<size_t>(GetWindowTextW(filter_, text.data(), static_cast<int>(text.size()))));
+    words_    = SplitWords(text);
+    expanded_ = unfiltered_;
+
+    std::wstring group;
+    for (size_t i = 0; i < Cards().size(); ++i) {
+        const Card& card = Cards()[i];
+        if (card.group) {
+            group = card.group;
+        }
+        // A line end is in no word, so that none matches across two texts.
+        std::wstring texts = group + L'\n' + card.title + L'\n' + card.description;
+        visible_[i] = ContainsAll(texts, words_);
+        if (!visible_[i] && (card.kind == Kind::Choice || card.kind == Kind::Toggles)) {
+            for (const UINT command : card.commands) {
+                texts += L'\n' + Label(command);
+            }
+            if (ContainsAll(texts, words_)) {
+                visible_[i]  = true;
+                expanded_[i] = true;
+            }
+        }
+    }
+    focus_   = -1;
+    pressed_ = -1;
+    scroll_  = 0;
+    Layout();
+}
+
 // --- Layout ---
 
 void SettingsPage::Layout()
@@ -374,11 +537,23 @@ void SettingsPage::Layout()
     const int back = (Scale(kHeaderHeight) - Scale(kBackSize)) / 2;
     hits_.push_back({Part::Back, -1, -1, {back, back, back + Scale(kBackSize), back + Scale(kBackSize)}});
 
+    const int filterLeft = std::max(back + Scale(kBackSize) + Scale(kSpacing) + Scale(kTitleWidth),
+                                    left + width - Scale(kFilterWidth));
+    MoveWindow(filter_, filterLeft, (Scale(kHeaderHeight) - Scale(kFilterHeight)) / 2,
+               std::max(0, left + width - filterLeft), Scale(kFilterHeight), TRUE);
+
     int y = 0;
+    const wchar_t* group = nullptr; // whose heading is still to come
     for (int i = 0; i < static_cast<int>(Cards().size()); ++i) {
         const Card& card = CardAt(i);
         if (card.group) {
-            headings_.push_back({card.group, {left, y, left + width, y + Scale(kGroupHeight)}});
+            group = card.group;
+        }
+        if (!visible_[static_cast<size_t>(i)]) {
+            continue;
+        }
+        if (group) {
+            headings_.push_back({std::exchange(group, nullptr), {left, y, left + width, y + Scale(kGroupHeight)}});
             y += Scale(kGroupHeight);
         }
         hits_.push_back({Part::Card, i, -1, {left, y, left + width, y + Scale(kCardHeight)}});
@@ -473,10 +648,25 @@ void SettingsPage::ScrollIntoView(int hit)
 
 // --- Actions ---
 
+/// The filter is between the back button and the cards.
 void SettingsPage::MoveFocus(int step)
 {
+    if (step > 0 && focus_ == 0) {
+        FocusFilter();
+        return;
+    }
+    const int previous = focus_;
+    FocusNext(focus_, step);
+    if (step < 0 && previous > 0 && focus_ == 0) {
+        FocusFilter();
+    }
+}
+
+/// @param from  Index into hits_; -1 to start at one of the ends.
+void SettingsPage::FocusNext(int from, int step)
+{
     const int count = static_cast<int>(hits_.size());
-    int next = focus_ < 0 ? (step > 0 ? 0 : count - 1) : (focus_ + step + count) % count;
+    int next = from < 0 ? (step > 0 ? 0 : count - 1) : (from + step + count) % count;
     while (!Enabled(hits_[static_cast<size_t>(next)])) { // the back button never is disabled
         next = (next + step + count) % count;
     }
@@ -523,6 +713,53 @@ void SettingsPage::DrawLine(HDC dc, const std::wstring& text, RECT area, HFONT f
     SelectObject(dc, previous);
 }
 
+void SettingsPage::DrawMarked(HDC dc, const std::wstring& text, const RECT& area, HFONT font, COLORREF color,
+                              UINT format) const
+{
+    std::vector<bool> marked(text.size() + 1, false); // the last one ends the last mark
+    const std::wstring lower = ToLower(text);
+    for (const std::wstring& word : words_) {
+        for (size_t at = lower.find(word); at != std::wstring::npos; at = lower.find(word, at + 1)) {
+            std::fill_n(marked.begin() + static_cast<std::ptrdiff_t>(at), word.size(), true);
+        }
+    }
+    const int state = SaveDC(dc);
+    SelectObject(dc, font);
+    const auto extent = [dc](const std::wstring& part) {
+        SIZE size{};
+        GetTextExtentPoint32W(dc, part.c_str(), static_cast<int>(part.size()), &size);
+        return size;
+    };
+    const SIZE whole = extent(text);
+    // A text that is too long ends with an ellipsis, which is not marked.
+    const LONG end = area.left + whole.cx <= area.right ? area.right : area.right - extent(L"...").cx;
+    const LONG top = format & DT_BOTTOM    ? area.bottom - whole.cy
+                     : format & DT_VCENTER ? (area.top + area.bottom - whole.cy) / 2
+                                           : area.top;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (!marked[i]) {
+            continue;
+        }
+        const size_t first = i;
+        while (marked[i]) {
+            ++i;
+        }
+        const RECT mark{area.left + extent(text.substr(0, first)).cx, top,
+                        std::min(end, area.left + extent(text.substr(0, i)).cx), top + whole.cy};
+        if (mark.left >= mark.right) {
+            break;
+        }
+        const int outside = SaveDC(dc);
+        IntersectClipRect(dc, mark.left, mark.top, mark.right, mark.bottom);
+        FillRect(dc, &mark, Theme::Brush(Theme::Colors().findMatch));
+        DrawLine(dc, text, area, font, RGB(0, 0, 0), format);
+        RestoreDC(dc, outside);
+        ExcludeClipRect(dc, mark.left, mark.top, mark.right, mark.bottom);
+    }
+    DrawLine(dc, text, area, font, color, format);
+    RestoreDC(dc, state);
+}
+
 void SettingsPage::Paint(HDC dc)
 {
     RECT client{};
@@ -548,10 +785,16 @@ void SettingsPage::Paint(HDC dc)
         OffsetRect(&rect, 0, area.top - scroll_);
         rect.left += Scale(2);
         rect.bottom -= Scale(8);
-        DrawLine(dc, heading.text, rect, groupFont_, colors.faceText, DT_BOTTOM);
+        DrawMarked(dc, heading.text, rect, groupFont_, colors.faceText, DT_BOTTOM);
     }
     for (int i = 0; i < static_cast<int>(Cards().size()); ++i) {
-        PaintCard(dc, i);
+        if (visible_[static_cast<size_t>(i)]) {
+            PaintCard(dc, i);
+        }
+    }
+    if (headings_.empty()) {
+        DrawLine(dc, L"No settings found", {area.left, area.top, area.right, area.top + Scale(kCardHeight)}, font_,
+                 colors.grayText, DT_CENTER | DT_VCENTER);
     }
     if (const int range = MaxScroll(); range > 0) { // a thin bar shows the position
         const int height = area.bottom - area.top;
@@ -629,8 +872,8 @@ void SettingsPage::PaintCard(HDC dc, int index)
         right -= size.cx + Scale(kSpacing);
     }
     const int split = middle + Scale(2);
-    DrawLine(dc, card.title, {left, top.top, right, split}, font_, text, DT_BOTTOM);
-    DrawLine(dc, card.description, {left, split, right, top.bottom}, smallFont_, colors.grayText, DT_TOP);
+    DrawMarked(dc, card.title, {left, top.top, right, split}, font_, text, DT_BOTTOM);
+    DrawMarked(dc, card.description, {left, split, right, top.bottom}, smallFont_, colors.grayText, DT_TOP);
 }
 
 /// A radio button or a switch, below a line.
@@ -656,7 +899,7 @@ void SettingsPage::PaintOption(HDC dc, const Hit& hit)
         DrawSwitch(dc, {label.right - Scale(kSwitchWidth), y, label.right, y + size}, on, enabled, CardColor());
         label.right -= Scale(kSwitchWidth) + Scale(kSpacing);
     }
-    DrawLine(dc, Label(command), label, font_, enabled ? colors.faceText : colors.grayText, DT_VCENTER);
+    DrawMarked(dc, Label(command), label, font_, enabled ? colors.faceText : colors.grayText, DT_VCENTER);
 }
 
 // --- Messages ---
@@ -701,9 +944,32 @@ LRESULT SettingsPage::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // The title bar of the owner stays active while the page is.
         if (LOWORD(wParam) != WA_INACTIVE) {
             SendMessageW(owner_, WM_NCACTIVATE, TRUE, 0);
-            SetFocus(hwnd_);
-        } else if (reinterpret_cast<HWND>(lParam) != owner_) {
-            SendMessageW(owner_, WM_NCACTIVATE, FALSE, 0);
+            SetFocus(filterHadFocus_ ? filter_ : hwnd_);
+        } else {
+            filterHadFocus_ = GetFocus() == filter_;
+            if (reinterpret_cast<HWND>(lParam) != owner_) {
+                SendMessageW(owner_, WM_NCACTIVATE, FALSE, 0);
+            }
+        }
+        return 0;
+    case WM_COMMAND:
+        if (lParam && reinterpret_cast<HWND>(lParam) == filter_) {
+            if (HIWORD(wParam) == EN_CHANGE) {
+                ApplyFilter();
+            } else if (HIWORD(wParam) == EN_SETFOCUS) {
+                focus_ = -1;
+                Invalidate();
+            }
+        }
+        return 0;
+    case WM_CTLCOLOREDIT:
+        return Theme::ColorText(wParam);
+    case WM_CHAR: // typing on the page starts a search
+        if (wParam > VK_SPACE && wParam != 0x7F) { // Ctrl+Backspace
+            SetFocus(filter_);
+            const int end = GetWindowTextLengthW(filter_);
+            Edit_SetSel(filter_, end, end);
+            SendMessageW(filter_, WM_CHAR, wParam, lParam);
         }
         return 0;
     case WM_DPICHANGED: // follows the owner, see Place()
@@ -724,6 +990,7 @@ LRESULT SettingsPage::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDOWN:
         pressed_ = HitAt(point);
         focus_   = -1;
+        SetFocus(hwnd_);
         SetCapture(hwnd_);
         Invalidate();
         return 0;

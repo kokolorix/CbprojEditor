@@ -944,6 +944,11 @@ designer, and for the file view word wrap (Alt+Z), the minimap, the tab size and
 visible spaces, line ends and indent guides. Escape or the back button closes
 the page.
 
+The field at the top (Ctrl+F, or just start to type) filters the page: only the settings that contain all the
+words stay, and the words are marked. They are looked for in the name, the description, the heading and the options; a setting
+where only an option matches is unfolded. Down or Enter goes from the field to the settings, and Escape
+clears it before it closes the page.
+
 ## About and updates
 Help → About CbprojEditor shows the version, the time of the build, the commit
 it was built from and all keyboard shortcuts.
