@@ -204,7 +204,7 @@ private:
     STDMETHOD(GetInterestMask)(THIS_ PULONG mask) override
     {
         *mask = DEBUG_EVENT_BREAKPOINT | DEBUG_EVENT_EXCEPTION | DEBUG_EVENT_CREATE_PROCESS | DEBUG_EVENT_EXIT_PROCESS |
-                DEBUG_EVENT_LOAD_MODULE | DEBUG_EVENT_UNLOAD_MODULE;
+                DEBUG_EVENT_LOAD_MODULE | DEBUG_EVENT_UNLOAD_MODULE | DEBUG_EVENT_CREATE_THREAD | DEBUG_EVENT_EXIT_THREAD;
         return S_OK;
     }
     STDMETHOD(Breakpoint)(THIS_ PDEBUG_BREAKPOINT breakpoint) override
@@ -215,6 +215,8 @@ private:
         return DEBUG_STATUS_BREAK;
     }
     STDMETHOD(Exception)(THIS_ PEXCEPTION_RECORD64 record, ULONG firstChance) override;
+    STDMETHOD(CreateThread)(THIS_ ULONG64, ULONG64, ULONG64) override { return Disturb(); }
+    STDMETHOD(ExitThread)(THIS_ ULONG) override { return Disturb(); }
     STDMETHOD(CreateProcess)(THIS_ ULONG64, ULONG64 handle, ULONG64 base, ULONG, PCSTR, PCSTR, ULONG, ULONG, ULONG64, ULONG64,
                              ULONG64) override
     {
@@ -273,6 +275,8 @@ private:
         ULONG thread = 0;
         ULONG64 stack = 0; ///< Of the frame where it began.
         size_t line = 0;   ///< Likewise.
+        ULONG64 place = 0; ///< Likewise.
+        bool disturbed = false; ///< An event of another thread has come since the engine began with it.
         int rounds = 0;
         int jumps = 0;
         bool entered = false; ///< It has passed the beginning of the function that it leads into.
@@ -286,6 +290,7 @@ private:
         bool goOn = false;  ///< With the step.
     };
     void StepNow();
+    HRESULT Disturb();
     void Land();
     bool ReturnTo(const DEBUG_STACK_FRAME& frame, bool goOn);
     void ClearTarget();
@@ -594,6 +599,8 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
         exception_ = std::move(exception);
         return DEBUG_STATUS_BREAK;
     }
+    // The engine passes these on by itself. With a status, it would give up what it is doing for another thread, such as a step.
+    const bool ofLanguage = exception.code == kCppException || exception.code == kGccException || exception.code == kDelphiException;
     bool stop = !exception.first;
     switch (exception.code) {
     case EXCEPTION_BREAKPOINT:
@@ -623,7 +630,8 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
         break;
     }
     if (!stop && !exception.ofStep) {
-        return DEBUG_STATUS_GO_NOT_HANDLED;
+        Disturb();
+        return ofLanguage ? DEBUG_STATUS_NO_CHANGE : DEBUG_STATUS_GO_NOT_HANDLED;
     }
     exception_ = std::move(exception);
     return DEBUG_STATUS_BREAK;
@@ -697,7 +705,12 @@ void Debugger::Session::OnStopped()
         const bool reached = target_ && std::ranges::any_of(hits, [this](ULONG id) {
             return std::ranges::find(target_->ids, id) != target_->ids.end();
         }) && (target_->thread == DEBUG_ANY_ID || target_->thread == thread) && stack >= target_->stack;
-        if (std::ranges::any_of(hits, ofUser)) {
+        ULONG64 place = 0;
+        registers_->GetInstructionOffset(&place);
+        if (step_ && !target_ && thread == step_->thread && stack == step_->stack && place == step_->place &&
+            step_->disturbed) {
+            StepNow(); // the event came first, so this is still the breakpoint where the step begins
+        } else if (std::ranges::any_of(hits, ofUser)) {
             step_.reset();
             ClearTarget();
             pauseWanted_ = false;
@@ -761,7 +774,8 @@ void Debugger::Session::Go(Step step)
     Stepping next{.step = step};
     system_->GetCurrentThreadId(&next.thread);
     registers_->GetStackOffset(&next.stack);
-    next.line = LineOf(frames_.empty() ? 0 : frames_.front().InstructionOffset).second;
+    next.place = frames_.empty() ? 0 : frames_.front().InstructionOffset;
+    next.line  = LineOf(next.place).second;
     step_ = next;
     if (passOn_) { // from an exception, each step leads to where it is handled
         step_->stack = 0;
@@ -793,8 +807,17 @@ void Debugger::Session::Go(Step step)
 
 void Debugger::Session::StepNow()
 {
+    step_->disturbed = false;
     passOn_ = false; // for a step, the engine decides that by the kind of the exception
     control_->SetExecutionStatus(step_->step == Step::Into ? DEBUG_STATUS_STEP_INTO : DEBUG_STATUS_STEP_OVER);
+}
+
+HRESULT Debugger::Session::Disturb()
+{
+    if (step_) {
+        step_->disturbed = true;
+    }
+    return DEBUG_STATUS_NO_CHANGE;
 }
 
 /// After a step. In code without source it goes on, until there is some again.
@@ -1666,7 +1689,10 @@ std::vector<Member> Debugger::Session::ItemsOf(const Visual& visual, int depth) 
         case Kind::Expanded:
             if (value) {
                 const std::optional<Visual> inner = depth < kMaxVisualDepth ? VisualOf(*value) : std::nullopt;
-                std::vector<Member> more = inner && !inner->visualizer->parts.empty() ? ItemsOf(*inner, depth + 1) : values_.Children(*value);
+                std::vector<Member> more = inner ? ItemsOf(*inner, depth + 1) : std::vector<Member>();
+                if (more.empty()) {
+                    more = values_.Children(*value);
+                }
                 std::ranges::move(more, std::back_inserter(members));
             }
             break;

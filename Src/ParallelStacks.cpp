@@ -307,7 +307,7 @@ void ParallelStacks::Arrange()
         for (size_t row = 1; row <= box.count; ++row) {
             widest = std::max(widest, width(CallAt(box, row).text));
         }
-        box.area = {0, 0, std::clamp(widest + 2 * Scale(kIndent), Scale(kMinWidth), Scale(kMaxWidth)),
+        box.area = {0, 0, std::clamp(widest + 2 * Scale(kIndent) + 2, Scale(kMinWidth), Scale(kMaxWidth)),
                     static_cast<int>(box.count + 1) * row_ + Scale(6)};
     }
     SelectObject(dc, previous);
@@ -584,6 +584,7 @@ void ParallelStacks::Paint(HDC dc) const
     SelectObject(dc, zoomed_ ? zoomed_ : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
     if (boxes_.empty()) {
+        SelectObject(dc, font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT)); // the size of the picture is not for this
         SetTextColor(dc, colors.grayText);
         InflateRect(&client, -Scale(kMargin), -Scale(kMargin));
         DrawTextW(dc, L"The calls of all threads are here while a program is stopped", -1, &client, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);

@@ -1129,8 +1129,9 @@ void DebugView::Layout()
     const int watchLeft = std::max(0, close - watch - pad);
     // Where the variables begin, if there is space for it.
     const int filterRight = watchLeft - pad;
-    const int filterLeft  = std::max(0, std::min<int>(std::max<int>(splitter.right, filterRight - Scale(kFilterWidth)),
-                                                      filterRight - Scale(kMinFilter)));
+    const int buttonRight = 2 * pad + threads + external; // the filter must not cover the button
+    const int filterLeft  = std::max(buttonRight + pad, std::min<int>(std::max<int>(splitter.right, filterRight - Scale(kFilterWidth)),
+                                                                      filterRight - Scale(kMinFilter)));
     MoveWindow(threads_, pad, pad, threads, 12 * height, TRUE); // with the list that opens
     MoveWindow(external_, 2 * pad + threads, pad, external, height, TRUE);
     const int status = 3 * pad + threads + external + pad;

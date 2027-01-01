@@ -20,8 +20,8 @@ constexpr std::string_view kBuiltIn = R"(<AutoVisualizer>
     <Expand><IndexListItems><Size>FCount</Size><ValueNode>FList[$i]</ValueNode></IndexListItems></Expand>
   </Type>
   <Type Name="System::Generics::Collections::TList__1&lt;*&gt;">
-    <DisplayString>{{Count={FListHelper.FCount}}}</DisplayString>
-    <Expand><IndexListItems><Size>FListHelper.FCount</Size><ValueNode>FItems[$i]</ValueNode></IndexListItems></Expand>
+    <DisplayString>{{Count={FCount}}}</DisplayString>
+    <Expand><IndexListItems><Size>FCount</Size><ValueNode>FItems[$i]</ValueNode></IndexListItems></Expand>
   </Type>
 </AutoVisualizer>)";
 
