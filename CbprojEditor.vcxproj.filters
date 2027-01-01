@@ -102,6 +102,9 @@
     <ClCompile Include="Src\FileView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FileViewBrackets.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FileViewCompletion.cpp">
       <Filter>Src</Filter>
     </ClCompile>

@@ -266,6 +266,7 @@ BEGIN
         MENUITEM "&Minimap",         IDM_VIEW_MINIMAP
         MENUITEM "Suggestions While Typing", IDM_VIEW_SUGGESTIONS
         MENUITEM "&Quick Info under the Mouse", IDM_VIEW_QUICK_INFO
+        MENUITEM "Close Brackets and Quotes", IDM_VIEW_CLOSE_BRACKETS
         POPUP "Tab Si&ze"
         BEGIN
             MENUITEM "&1", IDM_TAB_SIZE_1

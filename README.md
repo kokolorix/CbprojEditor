@@ -433,7 +433,10 @@ change. Without a change the file is not written at all.
   encoding stays; a character that it does not have becomes a question mark at
   once. The first letter beyond ASCII in a C++, Pascal or form file without a byte
   order mark is written as ANSI, as C++Builder does it. Tab belongs to the text,
-  F6 leaves it. Files in archives cannot be edited, nor can any text while
+  F6 leaves it. In C++, Pascal and PowerShell the closing bracket or quote comes along with the opening one,
+  except in comments and strings and right before a word. Typing it anyway goes behind it, Backspace
+  right after the opening one removes both, and Enter between two braces puts the closing one on a line of
+  its own. View → Close Brackets and Quotes, also in the settings, turns that off. Files in archives cannot be edited, nor can any text while
   only the lines with matches are shown.
 - **Comments:** Ctrl+§, the key left of the 1, comments out the selected lines, or the line of the caret, with
   `//` or what the language has instead. If all of them are commented out already, it takes the marks
