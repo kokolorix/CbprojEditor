@@ -23,7 +23,7 @@ struct Entry {
     Icon icon;
     BYTE style;
     const wchar_t* text; ///< Next to the icon with BTNS_SHOWTEXT, otherwise the tooltip.
-    const wchar_t* key;  ///< In the settings; nullptr for what the user cannot hide.
+    const wchar_t* key;  ///< In the settings; nullptr for what the user cannot hide, as it is always there or a tool.
     const wchar_t* name; ///< In the menu for hiding.
     int width  = 0;      ///< Of a list, at 96 DPI.
     int wanted = 0;      ///< Likewise. Before the lists get narrower than that, the toolbar goes to the next line.
@@ -117,11 +117,46 @@ struct Bar {
 constexpr Bar kBars[]{
     {L"File", L"File", kFile},       {L"Navigation", L"Navigation", kNavigation}, {L"Run", L"Project and Run", kRun},
     {L"Build", L"Build", kBuild},    {L"Search", L"Search", kSearch},             {L"View", L"View", kView},
+    {L"Tools", L"Tools", {}}, // see EntriesOf()
     {nullptr, nullptr, kLast},
 };
 
-constexpr size_t kLastBar = std::size(kBars) - 1;
+constexpr size_t kLastBar  = std::size(kBars) - 1;
+constexpr size_t kToolsBar = kLastBar - 1;
 static_assert(IDM_TOOLBAR_FIRST + kLastBar - 1 == IDM_TOOLBAR_LAST);
+
+/// The toolbar with the tools has a button for each one, those of the project after a separator as in the menu.
+///
+/// @param tools  Have the texts, so they have to stay.
+std::vector<Entry> EntriesOf(size_t bar, const std::vector<Tool>& tools)
+{
+    std::vector<Entry> entries(kBars[bar].entries.begin(), kBars[bar].entries.end());
+    if (bar == kToolsBar) {
+        for (size_t i = 0; i < tools.size(); ++i) {
+            if (i > 0 && tools[i].ofProject && !tools[i - 1].ofProject) {
+                entries.push_back(kSeparator);
+            }
+            entries.push_back({static_cast<int>(IDM_TOOL_FIRST + i), static_cast<Icon>(i), BTNS_AUTOSIZE | BTNS_NOPREFIX,
+                               tools[i].name.c_str(), nullptr, nullptr}); // the icon is one of a list of its own
+        }
+    }
+    return entries;
+}
+
+bool AddButtons(HWND toolbar, const std::vector<Entry>& entries)
+{
+    std::vector<TBBUTTON> buttons;
+    for (const Entry& entry : entries) {
+        TBBUTTON button{};
+        button.iBitmap   = entry.id == kNoCommand ? 0 : entry.width > 0 ? I_IMAGENONE : static_cast<int>(entry.icon);
+        button.idCommand = entry.id;
+        button.fsState   = entry.id == kNoCommand || entry.width > 0 ? 0 : TBSTATE_ENABLED;
+        button.fsStyle   = entry.style;
+        button.iString   = reinterpret_cast<INT_PTR>(entry.text);
+        buttons.push_back(button);
+    }
+    return buttons.empty() || SendMessageW(toolbar, TB_ADDBUTTONSW, buttons.size(), reinterpret_cast<LPARAM>(buttons.data()));
+}
 
 struct Position {
     size_t bar;
@@ -274,18 +309,8 @@ bool MainWindow::CreateToolbars(int id)
         return false;
     }
     for (size_t bar = 0; bar < std::size(kBars); ++bar) {
-        std::vector<TBBUTTON> buttons;
-        for (const Entry& entry : kBars[bar].entries) {
-            TBBUTTON button{};
-            button.iBitmap   = entry.id == kNoCommand ? 0 : entry.width > 0 ? I_IMAGENONE : static_cast<int>(entry.icon);
-            button.idCommand = entry.id;
-            button.fsState   = entry.id == kNoCommand || entry.width > 0 ? 0 : TBSTATE_ENABLED;
-            button.fsStyle   = entry.style;
-            button.iString   = reinterpret_cast<INT_PTR>(entry.text);
-            buttons.push_back(button);
-        }
         const HWND toolbar = toolbars_.Bar(bar);
-        if (!SendMessageW(toolbar, TB_ADDBUTTONSW, buttons.size(), reinterpret_cast<LPARAM>(buttons.data()))) {
+        if (!AddButtons(toolbar, EntriesOf(bar, tools_))) {
             return false;
         }
         if (const auto tips = reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0))) {
@@ -296,7 +321,32 @@ bool MainWindow::CreateToolbars(int id)
     return true;
 }
 
-/// nullptr if the command has no button.
+/// For the toolbar with the tools.
+void MainWindow::SetToolbarIcons(HIMAGELIST icons)
+{
+    SendMessageW(toolbars_.Bar(kToolsBar), TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(icons));
+}
+
+/// After a change of the tools.
+void MainWindow::FillToolButtons()
+{
+    const HWND toolbar = toolbars_.Bar(kToolsBar);
+    SendMessageW(toolbar, WM_SETREDRAW, FALSE, 0);
+    while (SendMessageW(toolbar, TB_DELETEBUTTON, 0, 0)) {
+    }
+    AddButtons(toolbar, EntriesOf(kToolsBar, tools_));
+    SendMessageW(toolbar, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(toolbar, nullptr, TRUE);
+    if (!buttonWidths_.empty()) { // otherwise all of them are still to be measured
+        const int before = toolbars_.Height();
+        MeasureButtons();
+        if (toolbars_.Height() != before) {
+            Layout();
+        }
+    }
+}
+
+/// nullptr if the command has no button, and for a tool.
 HWND MainWindow::ToolbarWith(int id) const
 {
     const std::optional<Position> position = Find(id);
@@ -339,13 +389,13 @@ void MainWindow::ShowButton(size_t bar, size_t index, bool show)
     SendMessageW(toolbar, TB_SETBUTTONINFOW, index, reinterpret_cast<LPARAM>(&info));
 }
 
-/// After a change of the font or of the icons. A hidden button has no width, so all of them are there meanwhile.
+/// After a change of the font, of the icons or of the tools. A hidden button has no width, so all of them are there meanwhile.
 void MainWindow::MeasureButtons()
 {
     buttonWidths_.assign(std::size(kBars), {});
     buttonHeight_ = 0;
     for (size_t bar = 0; bar < std::size(kBars); ++bar) {
-        const size_t count = kBars[bar].entries.size();
+        const size_t count = EntriesOf(bar, tools_).size();
         for (size_t i = 0; i < count; ++i) {
             ShowButton(bar, i, true);
         }
@@ -363,7 +413,7 @@ void MainWindow::MeasureButtons()
 std::vector<bool> MainWindow::WantedButtons(size_t bar) const
 {
     std::vector<bool> shown;
-    for (const Entry& entry : kBars[bar].entries) {
+    for (const Entry& entry : EntriesOf(bar, tools_)) {
         const bool debugging = entry.id >= IDM_DEBUG_CONTINUE && entry.id <= IDM_DEBUG_OUT; // makes no sense without a program
         shown.push_back(entry.id == IDM_HELP_UPDATES         ? Updater::Available()
                         : debugging && !debugger_.Active() ? false
@@ -377,13 +427,13 @@ std::vector<bool> MainWindow::WantedButtons(size_t bar) const
 /// little even for the least width, buttons at the end are left out.
 void MainWindow::FitButtons(size_t bar, int width)
 {
-    const std::span<const Entry> entries = kBars[bar].entries;
+    const std::vector<Entry> entries = EntriesOf(bar, tools_);
     std::vector<bool> shown = WantedButtons(bar);
-    Need need = MeasureShown(kBars[bar].entries, buttonWidths_[bar], shown, dpi_);
+    Need need = MeasureShown(entries, buttonWidths_[bar], shown, dpi_);
     for (size_t i = entries.size(); width < need.buttons + need.least && i-- > 0;) {
-        if (entries[i].key && shown[i]) {
+        if (entries[i].id != kNoCommand && shown[i]) {
             shown[i] = false;
-            need     = MeasureShown(kBars[bar].entries, buttonWidths_[bar], shown, dpi_);
+            need     = MeasureShown(entries, buttonWidths_[bar], shown, dpi_);
         }
     }
     for (size_t i = 0; i < entries.size(); ++i) {
@@ -427,7 +477,7 @@ void MainWindow::PlaceToolbars()
     std::vector<BarSize> sizes(kLastBar);
     for (size_t bar = 0; bar < kLastBar; ++bar) {
         std::vector<bool> shown = WantedButtons(bar);
-        const Need need  = MeasureShown(kBars[bar].entries, buttonWidths_[bar], shown, dpi_);
+        const Need need  = MeasureShown(EntriesOf(bar, tools_), buttonWidths_[bar], shown, dpi_);
         sizes[bar].shown = !Contains(toolbarView_.hidden, kBars[bar].key) && std::ranges::find(shown, true) != shown.end();
         sizes[bar].wanted = toolbars_.GripWidth() + need.buttons + need.wanted;
         sizes[bar].full   = toolbars_.GripWidth() + need.buttons + need.full;
@@ -554,7 +604,7 @@ void MainWindow::ShowButtonMenu()
         AppendMenuW(menu, MF_STRING | (all ? MF_GRAYED : MF_ENABLED), IDM_TOOLBAR_ALL, L"Show &All");
         AppendMenuW(menu, MF_STRING, IDM_TOOLBAR_RESET, L"Reset Arran&gement");
         for (size_t bar = 0; bar < kLastBar; ++bar) {
-            if (Contains(toolbarView_.hidden, kBars[bar].key)) {
+            if (Contains(toolbarView_.hidden, kBars[bar].key) || kBars[bar].entries.empty()) { // the tools are configured elsewhere
                 continue;
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

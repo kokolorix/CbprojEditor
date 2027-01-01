@@ -201,6 +201,9 @@
     <ClCompile Include="Src\ToolFile.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\ToolIcon.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\BuildMessage.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -689,6 +692,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\ToolFile.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ToolIcon.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\BuildMessage.h">

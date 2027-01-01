@@ -12,6 +12,7 @@
 #include "ScriptDialog.h"
 #include "Settings.h"
 #include "Theme.h"
+#include "ToolIcon.h"
 #include "resource.h"
 
 #pragma comment(lib, "ole32.lib")
@@ -26,7 +27,11 @@ struct Dialog {
     const tools::Values& values;
     int shown = -1;       ///< The tool in the fields.
     bool setting = false; ///< The fields change without the user.
+    HICON icon = nullptr; ///< Of the tool in the fields.
 };
+
+constexpr UINT_PTR kIconTimer = 1;   // the icon is read when the user pauses typing, as its file can be far away
+constexpr UINT kIconDelay     = 300; // ms
 
 HWND ListOf(HWND hwnd)
 {
@@ -66,7 +71,7 @@ void EnableControls(HWND hwnd, const Dialog& dialog)
 {
     const bool any = dialog.shown >= 0;
     const int count = static_cast<int>(dialog.tools.size());
-    for (int id = IDC_TOOLS_NAME; id <= IDC_TOOLS_OWNER; ++id) {
+    for (int id = IDC_TOOLS_NAME; id <= IDC_TOOLS_INSERT_ICON; ++id) {
         EnableWindow(GetDlgItem(hwnd, id), any);
     }
     if (!any || dialog.tools[static_cast<size_t>(dialog.shown)].kind == Tool::Kind::Program) {
@@ -106,6 +111,43 @@ void FillWindows(HWND hwnd, const Tool& tool)
     }
 }
 
+int IconSize(HWND hwnd)
+{
+    return MulDiv(16, static_cast<int>(GetDpiForWindow(hwnd)), USER_DEFAULT_SCREEN_DPI);
+}
+
+/// What the menu and the toolbar will show. Without a tool there is none.
+void ShowIcon(HWND hwnd, Dialog& dialog)
+{
+    KillTimer(hwnd, kIconTimer);
+    const HICON before = dialog.icon;
+    dialog.icon = dialog.shown < 0 ? nullptr
+                                   : LoadToolIcon(tools::IconPlaces(dialog.tools[static_cast<size_t>(dialog.shown)], dialog.values),
+                                                  IconSize(hwnd));
+    InvalidateRect(GetDlgItem(hwnd, IDC_TOOLS_PICTURE), nullptr, TRUE);
+    if (before) {
+        DestroyIcon(before);
+    }
+}
+
+/// The icon in the middle of its control.
+void DrawIcon(const DRAWITEMSTRUCT& draw, HICON icon, int size)
+{
+    FillRect(draw.hDC, &draw.rcItem, Theme::Brush(Theme::Colors().window));
+    if (icon) {
+        DrawIconEx(draw.hDC, (draw.rcItem.left + draw.rcItem.right - size) / 2, (draw.rcItem.top + draw.rcItem.bottom - size) / 2,
+                   icon, size, size, 0, nullptr, DI_NORMAL);
+    }
+}
+
+/// What an empty field for the icon stands for.
+void ShowIconHint(HWND hwnd, Tool::Kind kind)
+{
+    Edit_SetCueBannerText(GetDlgItem(hwnd, IDC_TOOLS_ICON), kind == Tool::Kind::PowerShell ? L"Icon of PowerShell"
+                                                            : kind == Tool::Kind::Cmd      ? L"Icon of Cmd"
+                                                                                           : L"Icon of the program");
+}
+
 /// Shows the tool that is selected in the list.
 void ShowTool(HWND hwnd, Dialog& dialog)
 {
@@ -117,12 +159,15 @@ void ShowTool(HWND hwnd, Dialog& dialog)
     SetDlgItemTextW(hwnd, IDC_TOOLS_COMMAND, FieldText(tool.command).c_str());
     SetDlgItemTextW(hwnd, IDC_TOOLS_ARGUMENTS, tool.arguments.c_str());
     SetDlgItemTextW(hwnd, IDC_TOOLS_FOLDER, tool.folder.c_str());
+    SetDlgItemTextW(hwnd, IDC_TOOLS_ICON, tool.icon.c_str());
+    ShowIconHint(hwnd, tool.kind);
     ComboBox_SetCurSel(GetDlgItem(hwnd, IDC_TOOLS_OWNER), tool.ofProject ? 1 : 0);
     FillWindows(hwnd, tool);
     CheckDlgButton(hwnd, IDC_TOOLS_SAVE, tool.saveFirst ? BST_CHECKED : BST_UNCHECKED);
     SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, NoteOf(tool.kind));
     dialog.setting = false;
     EnableControls(hwnd, dialog);
+    ShowIcon(hwnd, dialog);
 }
 
 /// Fills the list again and selects a line.
@@ -156,6 +201,7 @@ void ReadFields(HWND hwnd, Dialog& dialog)
     std::erase(tool.command, L'\r');
     tool.arguments = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_ARGUMENTS));
     tool.folder    = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_FOLDER));
+    tool.icon      = TrimmedText(GetDlgItem(hwnd, IDC_TOOLS_ICON));
     tool.saveFirst = IsDlgButtonChecked(hwnd, IDC_TOOLS_SAVE) == BST_CHECKED;
     const HWND window = GetDlgItem(hwnd, IDC_TOOLS_WINDOW);
     tool.window = static_cast<Tool::Window>(ComboBox_GetItemData(window, ComboBox_GetCurSel(window)));
@@ -165,6 +211,7 @@ void ReadFields(HWND hwnd, Dialog& dialog)
         FillWindows(hwnd, tool);
         tool.window = static_cast<Tool::Window>(ComboBox_GetItemData(window, ComboBox_GetCurSel(window)));
         SetDlgItemTextW(hwnd, IDC_TOOLS_NOTE, NoteOf(kind));
+        ShowIconHint(hwnd, kind);
         EnableControls(hwnd, dialog);
     }
     if (renamed) {
@@ -173,6 +220,7 @@ void ReadFields(HWND hwnd, Dialog& dialog)
         ListBox_InsertString(list, dialog.shown, ListText(tool).c_str());
         ListBox_SetCurSel(list, dialog.shown);
     }
+    SetTimer(hwnd, kIconTimer, kIconDelay, nullptr);
 }
 
 void Move(HWND hwnd, Dialog& dialog, int step)
@@ -256,6 +304,19 @@ void Browse(HWND hwnd, int field, bool folder)
     }
 }
 
+/// Starts with the icon that is shown now.
+void BrowseIcon(HWND hwnd, const Dialog& dialog)
+{
+    if (dialog.shown < 0) {
+        return;
+    }
+    const std::vector<std::wstring> places = tools::IconPlaces(dialog.tools[static_cast<size_t>(dialog.shown)], dialog.values);
+    IconPlace place = places.empty() ? IconPlace() : IconPlace::FromText(places.front());
+    if (ChooseIcon(hwnd, place)) {
+        SetDlgItemTextW(hwnd, IDC_TOOLS_ICON, place.Text().c_str());
+    }
+}
+
 /// Selects the first tool that lacks something, with the focus there. Returns whether all are complete.
 bool Check(HWND hwnd, Dialog& dialog)
 {
@@ -287,7 +348,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     if (!dialog.project.empty()) {
         ComboBox_AddString(GetDlgItem(hwnd, IDC_TOOLS_OWNER), (L"Only " + dialog.project.filename().wstring()).c_str());
     }
-    for (const int id : {IDC_TOOLS_COMMAND, IDC_TOOLS_ARGUMENTS, IDC_TOOLS_FOLDER}) {
+    for (const int id : {IDC_TOOLS_COMMAND, IDC_TOOLS_ARGUMENTS, IDC_TOOLS_FOLDER, IDC_TOOLS_ICON}) {
         Edit_LimitText(GetDlgItem(hwnd, id), id == IDC_TOOLS_COMMAND ? 0 : 8000);
     }
     ListBox_SetItemHeight(ListOf(hwnd), 0, MulDiv(18, static_cast<int>(GetDpiForWindow(hwnd)), USER_DEFAULT_SCREEN_DPI));
@@ -324,6 +385,7 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
     case IDC_TOOLS_COMMAND:
     case IDC_TOOLS_ARGUMENTS:
     case IDC_TOOLS_FOLDER:
+    case IDC_TOOLS_ICON:
         if (code == EN_CHANGE) {
             ReadFields(hwnd, dialog);
         }
@@ -352,6 +414,9 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
     case IDC_TOOLS_BROWSE_FOLDER:
         Browse(hwnd, IDC_TOOLS_FOLDER, true);
         break;
+    case IDC_TOOLS_BROWSE_ICON:
+        BrowseIcon(hwnd, dialog);
+        break;
     case IDC_TOOLS_INSERT_COMMAND:
         InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_COMMAND);
         break;
@@ -360,6 +425,9 @@ void OnCommand(HWND hwnd, Dialog& dialog, int id, int code)
         break;
     case IDC_TOOLS_INSERT_FOLDER:
         InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_FOLDER);
+        break;
+    case IDC_TOOLS_INSERT_ICON:
+        InsertPlaceholder(hwnd, dialog, id, IDC_TOOLS_ICON);
         break;
     case IDOK:
         if (Check(hwnd, dialog)) {
@@ -388,8 +456,23 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CTLCOLORLISTBOX:
         return Theme::ColorText(wParam);
     case WM_DRAWITEM:
+        if (wParam == IDC_TOOLS_PICTURE) {
+            DrawIcon(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam), dialog ? dialog->icon : nullptr, IconSize(hwnd));
+            return TRUE;
+        }
         DrawListLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
         return TRUE;
+    case WM_TIMER:
+        if (dialog && wParam == kIconTimer) {
+            ShowIcon(hwnd, *dialog);
+            return TRUE;
+        }
+        break;
+    case WM_DESTROY:
+        if (dialog && dialog->icon) {
+            DestroyIcon(std::exchange(dialog->icon, nullptr));
+        }
+        break;
     case WM_COMMAND:
         if (dialog) {
             OnCommand(hwnd, *dialog, LOWORD(wParam), HIWORD(wParam));
