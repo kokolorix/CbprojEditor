@@ -527,6 +527,8 @@
 #define IDM_VIEW_QUICK_INFO   41613
 #define IDM_CLAUDE_CONTINUE   41614 // its key is in FileViewCompletion.cpp
 #define IDM_CLAUDE_CONTINUE_AUTO 41615
+#define IDM_CLAUDE_EDIT       41616 // likewise
+#define IDM_CLAUDE_EDIT_AUTO  41617
 
 #define IDM_VIEW_BACK         40091
 #define IDM_VIEW_FORWARD      40092

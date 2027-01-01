@@ -252,6 +252,13 @@ sptr_t Opaque(COLORREF color)
     return static_cast<sptr_t>(color | 0xFF000000u);
 }
 
+/// @param percent  Of the second color.
+COLORREF Blend(COLORREF first, COLORREF second, int percent)
+{
+    const auto mix = [percent](int a, int b) { return (a * (100 - percent) + b * percent) / 100; };
+    return RGB(mix(GetRValue(first), GetRValue(second)), mix(GetGValue(first), GetGValue(second)), mix(GetBValue(first), GetBValue(second)));
+}
+
 /// Resets all styles, so that none of the previous language stays.
 void ResetStyles(const Sci& sci, int pointSize)
 {
@@ -270,6 +277,9 @@ void ResetStyles(const Sci& sci, int pointSize)
     sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, static_cast<sptr_t>(colors.indentGuide));
     sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colors.lineNumber));
     sci(SCI_STYLESETFORE, kContinuationStyle, static_cast<sptr_t>(colors.grayText));
+    for (const auto& [style, percent] : {std::pair{kNewStyle, 20}, {kNewWordStyle, 50}}) {
+        sci(SCI_STYLESETBACK, static_cast<uptr_t>(style), static_cast<sptr_t>(Blend(colors.window, colors.lineAdded, percent)));
+    }
     sci(SCI_ANNOTATIONSETVISIBLE, ANNOTATION_STANDARD);
     sci(SCI_EOLANNOTATIONSETVISIBLE, EOLANNOTATION_STANDARD);
 }
@@ -324,6 +334,7 @@ void ApplyEditorColors(const Sci& sci)
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colors.wordMatch));
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colors.findMatch));
     sci(SCI_INDICSETFORE, kLinkIndicator, static_cast<sptr_t>(colors.accent));
+    sci(SCI_INDICSETFORE, kOldIndicator, static_cast<sptr_t>(colors.lineRemoved));
     sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE, Opaque(colors.symbol));
     for (const auto& [lineEnd, name] : std::initializer_list<std::pair<const char*, const char*>>{
              {"\r\n", "CRLF"}, {"\r", "CR"}, {"\n", "LF"}}) {
@@ -464,6 +475,11 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_INDICSETALPHA, kFindIndicator, 110);
     sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 230);
     sci(SCI_INDICSETUNDER, kFindIndicator, 1);
+
+    sci(SCI_INDICSETSTYLE, kOldIndicator, INDIC_STRAIGHTBOX);
+    sci(SCI_INDICSETALPHA, kOldIndicator, 70);
+    sci(SCI_INDICSETOUTLINEALPHA, kOldIndicator, 220);
+    sci(SCI_INDICSETUNDER, kOldIndicator, 1);
 
     sci(SCI_INDICSETSTYLE, kLinkIndicator, INDIC_PLAIN);
 

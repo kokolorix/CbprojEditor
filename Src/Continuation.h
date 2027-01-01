@@ -24,4 +24,7 @@ claude::Request RequestFor(const Place& place);
 /// @param cutOff  The answer ends anywhere, so its last line does not count.
 std::string CodeOf(std::string_view answer, bool cutOff, std::string_view text, size_t caret);
 
+/// Whole lines at the beginning of a text, as many as fit in that many bytes.
+std::string_view FirstLines(std::string_view text, size_t most);
+
 } // namespace continuation

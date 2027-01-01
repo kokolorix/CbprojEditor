@@ -1292,6 +1292,7 @@ void MainWindow::ApplyTextOptions()
         editor->designer.SetLocked(view_.lockControls);
         editor->file.SetAssistance(view_.suggestions, view_.quickInfo);
         editor->file.SetContinue(view_.claudeContinues);
+        editor->file.SetNextEdit(view_.claudeSuggestsEdits);
     }
     for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
                                  {IDM_VIEW_FORM_GRID, view_.formGrid},
@@ -1300,6 +1301,7 @@ void MainWindow::ApplyTextOptions()
                                  {IDM_VIEW_SUGGESTIONS, view_.suggestions},
                                  {IDM_VIEW_QUICK_INFO, view_.quickInfo},
                                  {IDM_CLAUDE_CONTINUE_AUTO, view_.claudeContinues},
+                                 {IDM_CLAUDE_EDIT_AUTO, view_.claudeSuggestsEdits},
                                  {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
                                  {IDM_SHOW_LINE_ENDS, options.showLineEnds},
                                  {IDM_SHOW_INDENT_GUIDES, options.showIndentGuides}}) {
@@ -1824,6 +1826,9 @@ void MainWindow::OnCommand(int id)
     case IDM_CLAUDE_CONTINUE_AUTO:
         toggle(view_.claudeContinues);
         break;
+    case IDM_CLAUDE_EDIT_AUTO:
+        toggle(view_.claudeSuggestsEdits);
+        break;
     case IDM_VIEW_FORM_GRID:
         toggle(view_.formGrid);
         break;
@@ -1900,6 +1905,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_CLAUDE_CONTINUE:
         editor_->file.Continue();
+        break;
+    case IDM_CLAUDE_EDIT:
+        editor_->file.SuggestEdit();
         break;
     case IDM_EDIT_PARAMETERS:
         editor_->file.ShowParameters();
@@ -5106,6 +5114,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_EDIT_UNCOMMENT_BLOCK, canComment(FileView::CommentCommand::RemoveBlock)},
                                       {IDM_EDIT_SUGGEST, !Designing() && editor_->file.CanSuggest()},
                                       {IDM_CLAUDE_CONTINUE, !Designing() && editor_->file.CanSuggest()},
+                                      {IDM_CLAUDE_EDIT, !Designing() && editor_->file.CanSuggest()},
                                       {IDM_EDIT_PARAMETERS, !Designing() && editor_->file.HasParameters()},
                                       {IDM_EDIT_SAVE_SEARCH, CurrentSearch().has_value()},
                                       {IDM_CHAT_SELECTION, !Designing() && editor_->file.HasText() && editor_->file.HasSelection()},

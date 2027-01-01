@@ -155,6 +155,7 @@
     <ClCompile Include="Src\FileView.cpp" />
     <ClCompile Include="Src\FileViewCompletion.cpp" />
     <ClCompile Include="Src\FileViewContinuation.cpp" />
+    <ClCompile Include="Src\FileViewNextEdit.cpp" />
     <ClCompile Include="Src\FilterBar.cpp" />
     <ClCompile Include="Src\FindBar.cpp" />
     <ClCompile Include="Src\FindSymbolDialog.cpp" />
@@ -190,6 +191,7 @@
     <ClCompile Include="Src\Completion.cpp" />
     <ClCompile Include="Src\CompletionList.cpp" />
     <ClCompile Include="Src\Continuation.cpp" />
+    <ClCompile Include="Src\NextEdit.cpp" />
     <ClCompile Include="Src\ReferenceSearch.cpp" />
     <ClCompile Include="Src\Symbols.cpp" />
     <ClCompile Include="Src\MiniMap.cpp" />
@@ -358,6 +360,7 @@
     <ClInclude Include="Src\Completion.h" />
     <ClInclude Include="Src\CompletionList.h" />
     <ClInclude Include="Src\Continuation.h" />
+    <ClInclude Include="Src\NextEdit.h" />
     <ClInclude Include="Src\CppText.h" />
     <ClInclude Include="Src\StartCode.h" />
     <ClInclude Include="Src\StartDialog.h" />

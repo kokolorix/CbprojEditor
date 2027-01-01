@@ -138,6 +138,7 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return CreateControls() ? 0 : -1;
     case WM_DESTROY:
         claude_.Cancel();
+        editClient_.Cancel();
         list_.Destroy();
         callTip_.Destroy();
         hoverTip_.Destroy();
@@ -155,6 +156,9 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case kContinueMessage:
         OnContinued(wParam);
+        return 0;
+    case kEditMessage:
+        OnEditFound(wParam);
         return 0;
     case kToggleFilterMessage:
         ToggleFilter(static_cast<sptr_t>(wParam));
@@ -174,6 +178,8 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             OnAssistTimer();
         } else if (wParam == kContinueTimer) {
             AskToContinue(false);
+        } else if (wParam == kEditTimer) {
+            AskForEdit(false);
         }
         return 0;
     case WM_CTLCOLORSTATIC: // the message
@@ -403,7 +409,8 @@ void FileView::SetText()
         spaces += line == "  ";
     }
     sci_(SCI_SETUSETABS, tabs >= spaces);
-    file_.text = {};
+    recent_.Reset(std::exchange(file_.text, {}));
+    dismissed_.clear();
     sci_(SCI_SETEOLMODE, file_.lineEnds == LineEnds::Lf   ? SC_EOL_LF
                          : file_.lineEnds == LineEnds::Cr ? SC_EOL_CR
                                                           : SC_EOL_CRLF);
@@ -437,6 +444,7 @@ bool FileView::ReplaceText(const TextFile& file)
     if (difference.before == 0 && difference.after == 0) {
         return true;
     }
+    DropNextEdit();
     const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
     CloseAssistance();
     // Scintilla would put the marks of all lines that are replaced on the first one.
@@ -582,7 +590,8 @@ void FileView::OnTyped(const SCNotification& change)
         Notify(kStepDone);
         step_.reset();
     }
-    changed_ = true;
+    changed_   = true;
+    editStale_ = true;
     if (!note_.empty()) {
         Tell({});
     }
@@ -770,6 +779,7 @@ void FileView::ShowEditMenu(POINT point)
     if (language_ == Language::Cpp) {
         add(IDM_EDIT_SUGGEST, L"Suggestions\tCtrl+Space", CanSuggest());
         add(IDM_CLAUDE_CONTINUE, L"Contin&ue with Claude\tCtrl+Enter", CanSuggest());
+        add(IDM_CLAUDE_EDIT, L"Ne&xt Change with Claude\tCtrl+Shift+Enter", CanSuggest());
         add(IDM_EDIT_PARAMETERS, L"Parameters\tCtrl+Shift+Space", HasParameters());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         add(IDM_GO_TO_SYMBOL, L"&Go to Definition or Declaration\tAlt+G", true);
@@ -816,6 +826,8 @@ void FileView::ShowEditMenu(POINT point)
         Suggest();
     } else if (command == IDM_CLAUDE_CONTINUE) {
         Continue();
+    } else if (command == IDM_CLAUDE_EDIT) {
+        SuggestEdit();
     } else if (command == IDM_EDIT_PARAMETERS) {
         ShowParameters();
     } else if (command == SCI_COPY) {

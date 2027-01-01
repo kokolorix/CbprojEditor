@@ -47,6 +47,9 @@ struct TextOptions {
 
 /// For code that is only suggested, in annotations.
 constexpr int kContinuationStyle = STYLE_MAX;
+/// For the lines of a change that is only suggested, and for the words in them that are new.
+constexpr int kNewStyle     = STYLE_MAX - 1;
+constexpr int kNewWordStyle = STYLE_MAX - 2;
 
 /// Marks the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER;
@@ -54,6 +57,8 @@ constexpr int kWordIndicator = INDICATOR_CONTAINER;
 constexpr int kFindIndicator = INDICATOR_CONTAINER + 1;
 /// Underlines what Ctrl+click goes to.
 constexpr int kLinkIndicator = INDICATOR_CONTAINER + 2;
+/// Marks what a suggested change would replace.
+constexpr int kOldIndicator = INDICATOR_CONTAINER + 3;
 
 /// The margins, from the left. Without a width those of the breakpoints and of the changes are not there.
 constexpr uptr_t kBreakpointMargin = 0;

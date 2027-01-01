@@ -108,6 +108,9 @@
     <ClCompile Include="Src\FileViewContinuation.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\FileViewNextEdit.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FilterBar.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -340,6 +343,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\Continuation.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\NextEdit.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\CppText.cpp">
@@ -857,6 +863,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Continuation.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\NextEdit.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\CppText.h">
