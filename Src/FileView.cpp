@@ -621,8 +621,9 @@ void FileView::OnNewLine()
     const std::string above = TextOf(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line - 1)),
                                      sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line - 1)));
     const std::string indent = above.substr(0, std::min(above.find_first_not_of(" \t"), above.size()));
-    sci_(SCI_REPLACESEL, 0, indent.c_str());
-    SplitBraces(indent);
+    if (!SplitBraces(indent)) {
+        sci_(SCI_REPLACESEL, 0, indent.c_str());
+    }
 }
 
 POINT FileView::MenuPoint() const

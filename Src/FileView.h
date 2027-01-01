@@ -325,7 +325,7 @@ private:
     void CloseTyped(int character);
     bool SkipCloser(WPARAM character);
     bool DeletePair();
-    void SplitBraces(const std::string& indent);
+    bool SplitBraces(const std::string& indent);
     void MovePairs(const SCNotification& change);
     void ForgetPairs();
 

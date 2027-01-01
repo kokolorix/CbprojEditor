@@ -110,7 +110,9 @@ bool FileView::NeedsCloser(sptr_t typed) const
     const sptr_t begin = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
     const sptr_t end   = sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
     if (const sptr_t styled = sci_(SCI_GETENDSTYLED); styled < end) {
-        sci_(SCI_COLOURISE, static_cast<uptr_t>(styled), end);
+        // From the start of a line, as Scintilla does it: within a token the lexers fail.
+        const sptr_t from = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(styled));
+        sci_(SCI_COLOURISE, static_cast<uptr_t>(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(from))), end);
     }
     const auto part = [this](sptr_t position) { return PartOf(language_, sci_(SCI_GETSTYLEINDEXAT, static_cast<uptr_t>(position))); };
     const Part here = part(typed);
@@ -243,22 +245,26 @@ bool FileView::DeletePair()
 
 /// Enter between two braces: the closing one gets a line of its own, and the caret one between them.
 ///
-/// @param indent  Of the line with the opening one. It is there already before the caret.
-void FileView::SplitBraces(const std::string& indent)
+/// @param indent  Of the line with the opening one.
+/// @return Whether it did; then the indentation is there as well.
+bool FileView::SplitBraces(const std::string& indent)
 {
     if (pairs_.empty() || !CanClose()) {
-        return;
+        return false;
     }
     const sptr_t caret = sci_(SCI_GETCURRENTPOS);
     const auto [open, close] = pairs_.back();
     if (caret != close || sci_(SCI_GETCHARAT, static_cast<uptr_t>(close)) != '}' || !IsBlank(TextOf(open + 1, caret))) {
-        return;
+        return false;
     }
-    const std::string step = sci_(SCI_GETUSETABS) ? "\t" : std::string(static_cast<size_t>(sci_(SCI_GETTABWIDTH)), ' ');
-    sci_(SCI_REPLACESEL, 0, step.c_str());
+    const std::string inner = indent + (sci_(SCI_GETUSETABS) ? "\t" : std::string(static_cast<size_t>(sci_(SCI_GETTABWIDTH)), ' '));
     const sptr_t mode     = sci_(SCI_GETEOLMODE);
-    const std::string end = (mode == SC_EOL_LF ? "\n" : mode == SC_EOL_CR ? "\r" : "\r\n") + indent;
-    sci_(SCI_INSERTTEXT, static_cast<uptr_t>(sci_(SCI_GETCURRENTPOS)), end.c_str());
+    const std::string text = inner + (mode == SC_EOL_LF ? "\n" : mode == SC_EOL_CR ? "\r" : "\r\n") + indent;
+    sci_(SCI_INSERTTEXT, static_cast<uptr_t>(caret), text.c_str()); // at once, for fewer steps to undo
+    sci_(SCI_SETEMPTYSELECTION, static_cast<uptr_t>(caret) + inner.size());
+    sci_(SCI_CHOOSECARETX);
+    sci_(SCI_SCROLLCARET);
+    return true;
 }
 
 /// The text has changed, and the pairs move along.
