@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cwchar>
 #include <format>
@@ -489,6 +490,71 @@ std::vector<PropertySection> ConfigurationSections(const std::wstring& key, cons
     AddSections(sections, L"All platforms", settings, key);
     for (const std::wstring& platform : platforms) {
         AddSections(sections, PlatformDisplayName(platform), settings, key + L'_' + platform);
+    }
+    return sections;
+}
+
+/// Whether the project is linked with runtime packages for what is active and where that is set, then the levels that
+/// set something about it.
+std::vector<PropertySection> PackageSections(const Settings& settings, const std::vector<ConfigurationItem>& items,
+                                             const std::vector<std::wstring>& platforms,
+                                             const std::wstring& activeConfiguration, const std::wstring& activePlatform,
+                                             const Values& values)
+{
+    const bool linked = EqualNoCase(ValueOf(values, L"UsePackages"), L"true");
+    const auto levelText = [](const ConfigurationItem& item, const std::wstring& platform) {
+        return (item.name == L"Base" ? L"All configurations" : item.name) + L", " +
+               (platform.empty() ? L"all platforms" : PlatformDisplayName(platform));
+    };
+    const auto sets = [](const std::vector<Property>& properties) {
+        return std::ranges::any_of(properties, [](const Property& property) { return EqualNoCase(property.name, L"UsePackages"); });
+    };
+    std::wstring source = L"Nowhere"; // the last one in the order of Evaluate() wins
+    std::wstring active;
+    const std::vector<ConfigurationItem> chain = WithParents(items, activeConfiguration);
+    for (auto item = chain.rbegin(); item != chain.rend(); ++item) {
+        for (const std::wstring& platform : {std::wstring(), activePlatform}) {
+            active = platform.empty() ? item->key : item->key + L'_' + platform;
+            if (const auto found = settings.optionSets.find(active); found != settings.optionSets.end()) {
+                for (const OptionSet& set : found->second) {
+                    for (const PropertySection& options : set.options) {
+                        if (options.title.empty() && sets(options.properties)) {
+                            source = levelText(*item, platform) + L" \u2013 from " + set.name;
+                        }
+                    }
+                }
+            }
+            if (const auto own = settings.properties.find(active); own != settings.properties.end() && sets(own->second)) {
+                source = levelText(*item, platform);
+            }
+        }
+    }
+    std::vector<PropertySection> sections{{L"Runtime packages for " + activeConfiguration + L", " + PlatformDisplayName(activePlatform),
+                                           {{L"Link with runtime packages", linked ? L"true" : L"false"}, {L"Set for", source}}}};
+    const std::wstring framework = ValueOf(values, L"FrameworkType");
+    if (linked && (EqualNoCase(framework, L"VCL") || EqualNoCase(framework, L"FMX")) &&
+        SplitList(ValueOf(values, L"LinkPackageImports")).empty()) { // see references::CompleteLists()
+        sections.front().properties.push_back(
+            {L"Missing", L"LinkPackageImports is empty, so only rtl.bpi is linked. Switch Link with Runtime Packages off and "
+                         L"on again to fill it."});
+    }
+    for (const ConfigurationItem& item : items) {
+        std::vector<std::wstring> all{std::wstring()};
+        all.insert(all.end(), platforms.begin(), platforms.end());
+        for (const std::wstring& platform : all) {
+            const std::wstring key = platform.empty() ? item.key : item.key + L'_' + platform;
+            PropertySection section{levelText(item, platform), {}, key};
+            if (const auto own = settings.properties.find(key); own != settings.properties.end()) {
+                std::ranges::copy_if(own->second, std::back_inserter(section.properties), [](const Property& property) {
+                    return std::ranges::any_of(
+                        std::array{L"UsePackages", L"PackageImports", L"LinkPackageImports", L"LinkPackageStatics", L"AllPackageLibs"},
+                        [&property](const wchar_t* name) { return EqualNoCase(property.name, name); });
+                });
+            }
+            if (!section.properties.empty() || key == active) { // a property can be added to the active one
+                sections.push_back(std::move(section));
+            }
+        }
     }
     return sections;
 }
@@ -1110,6 +1176,12 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
                         configuration.name == L"Base" ? std::wstring(L"All configurations") : configuration.name,
                         settings, configuration.key + L'_' + platform.name);
         }
+    }
+
+    if (extension != L".bpl" && extension != L".lib") {
+        project.runtimePackages = EqualNoCase(ValueOf(values, L"UsePackages"), L"true");
+        project.packageSections = PackageSections(settings, configurations, allPlatforms, project.activeConfiguration,
+                                                  activePlatform, values);
     }
 
     // "Base" is the root that Debug and Release derive from, not a configuration one can build.

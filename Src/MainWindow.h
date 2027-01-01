@@ -377,6 +377,8 @@ private:
     void AddFiles();
     bool CanAddReference() const;
     void AddReference();
+    bool CanLinkWithPackages() const;
+    void LinkWithPackages();
     void AddNewProject();
     void AddNew(std::optional<unit::Kind> kind);
     void AddFolder();

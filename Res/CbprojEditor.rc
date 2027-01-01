@@ -162,6 +162,7 @@ BEGIN
         BEGIN
             MENUITEM "(none)",            IDM_PLATFORM_FIRST
         END
+        MENUITEM "Lin&k with Runtime Packages", IDM_RUNTIME_PACKAGES // the text names what is active
         MENUITEM "O&ptions...\tCtrl+Shift+F11",      IDM_PROJECT_OPTIONS
     END
     POPUP "&Debug" // the keys of those without an accelerator only work while a program is being debugged
@@ -992,6 +993,10 @@ BEGIN
     PUSHBUTTON    "Delete Variable", IDC_OPTIONS_ENV_DELETE, 176, 215, 60, 14
     LTEXT         "Include the system variables", IDC_OPTIONS_SYSVARS_TEXT, 124, 235, 200, 9, SS_NOTIFY
     AUTOCHECKBOX  "", IDC_OPTIONS_SYSVARS, 112, 235, 10, 10
+    LTEXT         "&Link with runtime packages", IDC_OPTIONS_PACKAGES_TEXT, 124, 30, 200, 9, SS_NOTIFY
+    AUTOCHECKBOX  "", IDC_OPTIONS_PACKAGES, 112, 30, 10, 10
+    LTEXT         "Runtime package import libraries, one on each line", IDC_OPTIONS_IMPORTS_LABEL, 112, 48, 300, 9
+    EDITTEXT      IDC_OPTIONS_IMPORTS, 112, 59, 340, 184, ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN | WS_VSCROLL
     LTEXT         "", IDC_OPTIONS_NOTE, 112, 251, 340, 52, SS_NOPREFIX
     PUSHBUTTON    "&Reset Page", IDC_OPTIONS_RESET, 8, 307, 60, 14
     DEFPUSHBUTTON "OK", IDOK, 346, 307, 50, 14

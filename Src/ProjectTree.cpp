@@ -284,6 +284,7 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
     nodes.push_back(MakeContained(project));
     nodes.push_back(MakeFiles(L"Requires", project.references));
     nodes.back().references = true;
+    nodes.back().sections   = &project.packageSections;
     return nodes;
 }
 

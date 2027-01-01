@@ -257,7 +257,7 @@ std::wstring DefaultOf(std::wstring_view name)
         return L"true";
     }
     for (const wchar_t* other : {L"AppExecutionLevelUIAccess", L"Debugger_UseLauncher",
-                                 L"Debugger_LoadUnspecifiedSymbols", L"Debugger_IncludeSystemVars"}) {
+                                 L"Debugger_LoadUnspecifiedSymbols", L"Debugger_IncludeSystemVars", L"UsePackages"}) {
         if (EqualNoCase(name, other)) {
             return L"false";
         }
