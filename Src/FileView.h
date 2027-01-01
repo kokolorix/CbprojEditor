@@ -75,7 +75,8 @@ public:
     void Show(const std::wstring& path);
     /// Shows a text of the file that is not saved yet. If the file is shown already, only what differs
     /// is replaced, and the place in it stays; with the focus the caret goes to the change.
-    void Show(const std::wstring& path, const std::string& bytes);
+    /// Returns whether it was shown already, so that the breakpoints have followed their lines.
+    bool Show(const std::wstring& path, const std::string& bytes);
     /// Whether the file can be changed at all; false for one in an archive.
     void SetEditable(bool editable);
     /// For a while, such as during loading.

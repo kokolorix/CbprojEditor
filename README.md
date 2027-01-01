@@ -263,10 +263,11 @@ with their members, functions, variables and directives in the order of the text
 are below a node of their own, such as *TForm1 methods*. The item at the caret is bold. A click goes to the item, Enter or a
 double click moves the focus there as well, and the field above filters the items.
 
-Dragging a method moves it in the file; a line shows where it will go. Alt+Up and Alt+Down do the same with the keyboard. What
-belongs to it moves along: the comment directly above it, the line of dashes above that, as C++Builder writes it, and its
-breakpoints. The comment is gray behind the name. The line of dashes at the end of the file stays there, and the empty lines
-between the methods stay as they are. It is one step for Ctrl+Z. Variables, types, classes and whole namespaces can be moved as well.
+Dragging a method moves it in the file; a line shows where it will go. Alt+Up and Alt+Down do the same with the keyboard, but
+do not go past an #include or another directive of that kind. What belongs to it moves along: the comment directly above it,
+the line of dashes above that, as C++Builder writes it, and its breakpoints. The comment is gray behind the name. The line of
+dashes at the end of the file stays there, and the empty lines between the methods stay as they are. It is one step for
+Ctrl+Z. Variables, types, classes and whole namespaces can be moved as well.
 
 An item stays in its namespace or class and on its side of an `#if`, and what is in `__published` stays there, since the form
 looks for it there. What shares a line with something else cannot be moved, and nothing can while the brackets of the file do not

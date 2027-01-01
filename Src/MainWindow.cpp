@@ -3545,7 +3545,9 @@ void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, boo
         edited_.Refresh(path);
     }
     if (const std::string* text = edited_.Text(path)) {
-        editor.file.Show(path.native(), *text);
+        if (editor.file.Show(path.native(), *text)) {
+            KeepBreakpoints(editor); // they may be in other lines now
+        }
     } else {
         editor.file.Show(path.native());
     }

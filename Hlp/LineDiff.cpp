@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -186,4 +187,86 @@ std::vector<LineChange> CompareLines(std::string_view before, std::string_view a
     const std::vector<uint32_t> old = linesOf(before);
     const std::vector<uint32_t> now = linesOf(after);
     return Comparison(old, now).Run();
+}
+
+std::vector<size_t> FollowLines(std::string_view before, std::string_view after, const std::vector<size_t>& lines)
+{
+    const auto split = [](std::string_view text) {
+        std::vector<std::string_view> result;
+        for (size_t start = 0;;) {
+            const size_t end = text.find_first_of("\r\n", start);
+            result.push_back(text.substr(start, end - start));
+            if (end == std::string_view::npos) {
+                return result;
+            }
+            start = end + (text.substr(end, 2) == "\r\n" ? 2 : 1);
+        }
+    };
+    const std::vector<std::string_view> old = split(before);
+    const std::vector<std::string_view> now = split(after);
+    struct Place {
+        size_t old = 0;
+        size_t now = 0;
+        size_t oldCount = 0;
+        size_t nowCount = 0;
+    };
+    std::unordered_map<std::string_view, Place> places;
+    for (size_t i = 0; i < old.size(); ++i) {
+        Place& place = places[old[i]];
+        place.old = i;
+        ++place.oldCount;
+    }
+    for (size_t i = 0; i < now.size(); ++i) {
+        if (const auto it = places.find(now[i]); it != places.end()) {
+            it->second.now = i;
+            ++it->second.nowCount;
+        }
+    }
+    const size_t most = std::min(old.size(), now.size());
+    size_t begin = 0;
+    while (begin < most && old[begin] == now[begin]) {
+        ++begin;
+    }
+    size_t end = 0;
+    while (end < most - begin && old[old.size() - 1 - end] == now[now.size() - 1 - end]) {
+        ++end;
+    }
+
+    // The closest line that is there only once tells where the others around it are, such as the head of a method. That
+    // comes first: if two methods with the same last lines change places, those lines only seem to have stayed.
+    const auto follow = [&](size_t line, bool up) -> std::optional<size_t> {
+        for (size_t i = line;; up ? --i : ++i) {
+            if (i >= old.size()) { // also above the first one
+                return std::nullopt;
+            }
+            const Place& place = places.find(old[i])->second;
+            if (place.oldCount != 1 || place.nowCount != 1) {
+                continue;
+            }
+            const size_t first = std::min(i, line);
+            const size_t count = std::max(i, line) - first + 1;
+            if (up ? now.size() - place.now < count : place.now + 1 < count) {
+                return std::nullopt;
+            }
+            const size_t other = up ? place.now : place.now + 1 - count;
+            return std::equal(old.begin() + first, old.begin() + first + count, now.begin() + other)
+                       ? std::optional(other + line - first)
+                       : std::nullopt;
+        }
+    };
+    std::vector<size_t> result;
+    for (const size_t line : lines) {
+        if (line >= old.size()) {
+            result.push_back(now.size() - 1);
+        } else if (const std::optional<size_t> above = follow(line, true)) {
+            result.push_back(*above);
+        } else if (const std::optional<size_t> below = follow(line, false)) {
+            result.push_back(*below);
+        } else if (line >= old.size() - end) {
+            result.push_back(line + now.size() - old.size());
+        } else {
+            result.push_back(line < begin ? line : std::min(line, now.size() - std::max<size_t>(end, 1)));
+        }
+    }
+    return result;
 }

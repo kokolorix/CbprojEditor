@@ -847,6 +847,13 @@ size_t RegionOf(const Outline& outline, const Siblings& siblings, const Slot& sl
     return 0;
 }
 
+/// Whether the directive only divides the text, such as #if or #pragma region.
+bool Structures(std::string_view directive)
+{
+    return directive.starts_with("#if") || directive.starts_with("#el") || directive.starts_with("#endif") ||
+           directive.starts_with("#pragma region") || directive.starts_with("#pragma endregion");
+}
+
 } // namespace
 
 Outline Read(std::string_view text, const symbols::FileSymbols& file)
@@ -908,7 +915,11 @@ size_t Neighbor(const Outline& outline, size_t item, bool down)
     const Siblings siblings(outline, item);
     for (size_t i = siblings.place; down ? ++i < siblings.items.size() : i-- > 0;) {
         const size_t other = siblings.items[i];
-        if (outline.items[other].kind != Kind::Comment && Problem(outline, item, other, down).empty() &&
+        const Item& next   = outline.items[other];
+        if (next.kind == Kind::Directive && !Structures(next.text)) {
+            break; // such as the #include at the top, which only the mouse goes past
+        }
+        if (next.kind != Kind::Comment && Problem(outline, item, other, down).empty() &&
             !FindSlot(outline, siblings, other, down).same) {
             return other;
         }
