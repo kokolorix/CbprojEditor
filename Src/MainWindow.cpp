@@ -3545,8 +3545,12 @@ void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, boo
         edited_.Refresh(path);
     }
     if (const std::string* text = edited_.Text(path)) {
+        const auto follow = path.native() == editor.file.Path() ? FollowSelectedBreakpoint(editor) : nullptr;
         if (editor.file.Show(path.native(), *text)) {
             KeepBreakpoints(editor); // they may be in other lines now
+            if (follow) {
+                follow();
+            }
         }
     } else {
         editor.file.Show(path.native());
@@ -4632,6 +4636,10 @@ void MainWindow::OnFileCommand(int code, Editor& editor)
         RecordPlace(); // for the way back
         RevealInFile(editor.file.ChosenSymbol());
         break;
+    case FileView::kSettled:
+        KeepBreakpoints(editor);
+        ListBreakpoints();
+        break;
     case FileView::kSymbolsRead:
         if (&editor == editor_) {
             UpdateOutline();
@@ -4664,9 +4672,7 @@ void MainWindow::CommitText()
             continue;
         }
         KeepBreakpoints(*editor);
-        if (!debugger_.Active()) { // the program that runs still has the old lines
-            ListBreakpoints();
-        }
+        ListBreakpoints();
         const std::filesystem::path file = editor->file.Path();
         std::vector<EditedFiles::Edit> edits;
         edits.push_back({file, std::move(edit->before), std::move(edit->after)});

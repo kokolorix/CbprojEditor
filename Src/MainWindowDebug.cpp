@@ -397,6 +397,23 @@ void MainWindow::ListBreakpoints()
     debugView_.ShowBreakpoints(std::move(rows));
 }
 
+/// To call when the text of the editor has been replaced and its breakpoints are kept: lists them, and the one that is
+/// selected in the list stays selected, even if their order is another one.
+std::function<void()> MainWindow::FollowSelectedBreakpoint(const Editor& editor)
+{
+    KeepBreakpoints(editor); // the selection is in the lines as they are now
+    ListBreakpoints();
+    std::optional<debug::Breakpoint> selected = debugView_.SelectedBreakpoint();
+    if (!selected || !editor.file.HasText() || !EqualNoCase(selected->file, editor.file.Path())) {
+        return [this] { ListBreakpoints(); };
+    }
+    return [this, &editor, place = std::move(*selected), before = editor.file.Text()]() mutable {
+        place.line = FollowLines(before, editor.file.Text(), {place.line - 1}).front() + 1;
+        ListBreakpoints();
+        debugView_.SelectBreakpoint(place);
+    };
+}
+
 void MainWindow::RemoveBreakpoint(const debug::Breakpoint& breakpoint)
 {
     std::vector<size_t> lines = debugFile_.Lines(breakpoint.file);

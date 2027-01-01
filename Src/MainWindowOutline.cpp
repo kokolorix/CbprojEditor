@@ -96,10 +96,12 @@ void MainWindow::OnMoveOutlineItem(size_t item, size_t target, bool after)
     ShowUsualStatus();
     CommitText(); // what was typed before is a step of its own
     RecordPlace();
+    const std::function<void()> follow = FollowSelectedBreakpoint(*editor_);
     if (!editor_->file.Rearrange(change)) {
         return;
     }
     CommitText();
+    follow();
     UpdateOutline();
     outlineView_.SetCaret(change.at, true);
 }

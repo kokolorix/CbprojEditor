@@ -167,6 +167,7 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
         } else if (wParam == kSymbolTimer) {
             UpdateSymbols();
+            Notify(kSettled);
         } else if (wParam == kChangeTimer) {
             UpdateChanges();
         } else if (wParam == kAssistTimer) {

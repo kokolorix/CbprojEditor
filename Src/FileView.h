@@ -54,6 +54,8 @@ public:
     static constexpr int kBreakpoint = 10;
     /// The symbols were read again, as the text is another one.
     static constexpr int kSymbolsRead = 11;
+    /// The text has changed, and nothing for a moment since. The step to undo may still go on.
+    static constexpr int kSettled = 12;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.

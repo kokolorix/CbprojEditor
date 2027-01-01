@@ -445,6 +445,7 @@ private:
     void RemoveBreakpoints();
     void RemoveBreakpoint(const debug::Breakpoint& breakpoint);
     void ListBreakpoints();
+    std::function<void()> FollowSelectedBreakpoint(const Editor& editor);
     std::vector<debug::Visualizer> ReadVisualizers(const Project& project);
     void OnDebugCommand(int id);
     void OnDebugView(int code);

@@ -60,6 +60,8 @@ public:
     /// Nothing for a thread of which the user has chosen no call.
     std::optional<size_t> SelectedFrame() const { return anyFrame_ ? std::nullopt : std::optional(frame_); }
     std::optional<debug::Breakpoint> SelectedBreakpoint() const;
+    /// Selects nothing if it is not in the list.
+    void SelectBreakpoint(const debug::Breakpoint& breakpoint);
     size_t Expanding() const { return expanding_; }
     unsigned Generation() const { return generation_; }
     const std::vector<std::wstring>& Watches() const { return watches_; }
