@@ -1,6 +1,7 @@
 #include "Documents.h"
 
 #include <algorithm>
+#include <functional>
 #include <numeric>
 #include <utility>
 
@@ -28,13 +29,14 @@ void Documents::Open(Document document)
         Activate(index);
         return;
     }
-    const auto preview = std::ranges::find_if(documents_, &Document::preview);
-    if (document.preview && preview != documents_.end()) {
-        *preview = std::move(document);
-        Activate(static_cast<size_t>(preview - documents_.begin()));
+    const bool hasPreview = !documents_.empty() && documents_.back().preview;
+    if (document.preview && hasPreview) {
+        documents_.back() = std::move(document);
+        Activate(documents_.size() - 1);
         return;
     }
-    const size_t index = active_ == kNone ? documents_.size() : active_ + 1;
+    const size_t kept  = documents_.size() - (hasPreview ? 1 : 0);
+    const size_t index = document.preview || active_ == kNone ? kept : std::min(active_ + 1, kept);
     documents_.insert(documents_.begin() + static_cast<std::ptrdiff_t>(index), std::move(document));
     Activate(index);
 }
@@ -75,6 +77,10 @@ void Documents::Clear()
 void Documents::Restore(std::vector<Document> documents)
 {
     documents_ = std::move(documents);
+    std::ranges::stable_partition(documents_, std::logical_not(), &Document::preview);
+    for (size_t i = 0; i + 1 < documents_.size(); ++i) {
+        documents_[i].preview = false;
+    }
     const std::vector<size_t> order = ByUse();
     active_ = order.empty() ? kNone : order.front();
     clock_  = order.empty() ? 0 : documents_[active_].used;

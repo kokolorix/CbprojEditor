@@ -421,8 +421,8 @@
 #define IDM_DOCUMENT_CLOSE_ALL 41303
 #define IDM_DOCUMENT_NEXT     41304
 #define IDM_DOCUMENT_PREVIOUS 41305
-#define IDM_DOCUMENT_KEEP     41306 // this and the next two only in the context menu of a document
-#define IDM_DOCUMENT_COPY_PATH 41307
+#define IDM_DOCUMENT_KEEP     41306
+#define IDM_DOCUMENT_COPY_PATH 41307 // this and the next one only in the context menu of a document
 #define IDM_DOCUMENT_SHOW_FOLDER 41308
 #define IDM_PANE_NEXT         41309
 #define IDM_PANE_PREVIOUS     41310

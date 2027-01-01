@@ -209,8 +209,9 @@ line and column, with all files that were open in it, see *Open files*.
 
 ## Open files
 Several files can be open at once, each with a tab above the text. A file that is only selected in the tree
-or in the filesystem is a preview: its tab is italic, and the next selected file takes its place. It stays open once it is
-edited, or after a double click on the node or on the tab. Results of a search for units and places from messages
+or in the filesystem is a preview: its tab is italic and on the right, apart from the others, and the next selected file takes
+its place. The arrow on the tab, or Ctrl+Alt+Home, moves it to the files that stay open. So does dragging it there, a change of
+its text, or a double click on the node or on the tab. Results of a search for units and places from messages
 stay open as well. Every file keeps its caret, its scroll position and its folded parts.
 
 Ctrl+Tab goes to the file that was used before, and further back while Ctrl is held; Ctrl+Shift+Tab goes the other way.
