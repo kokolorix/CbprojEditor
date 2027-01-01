@@ -24,6 +24,7 @@ using tools::Values;
 
 constexpr wchar_t kArguments[]  = L"DebuggerArgs"; // the only value that is a list of arguments
 constexpr wchar_t kPrefix[]     = L"CBP_";         // of the environment variables
+constexpr wchar_t kPowerShell[] = L"WindowsPowerShell\\v1.0\\powershell.exe"; // in the system folder
 constexpr size_t kMaxVariable   = 32000;           // likewise Windows for a variable, about
 constexpr size_t kMaxCmdLine    = 8000;            // cmd.exe takes 8191 characters
 
@@ -328,6 +329,24 @@ std::wstring FindProgram(const std::wstring& name)
     return {};
 }
 
+/// A program that Windows only finds because it is registered, such as "chrome"; otherwise empty.
+std::wstring RegisteredProgram(const std::wstring& name)
+{
+    if (name.empty() || name.find_first_of(L"\\/") != std::wstring::npos) {
+        return {};
+    }
+    const std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + name +
+                             (std::filesystem::path(name).has_extension() ? L"" : L".exe");
+    for (const HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        wchar_t path[MAX_PATH]{};
+        DWORD size = sizeof(path);
+        if (RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS) {
+            return WithoutQuotes(path);
+        }
+    }
+    return {};
+}
+
 std::wstring SystemProgram(const wchar_t* name)
 {
     wchar_t folder[MAX_PATH]{};
@@ -432,7 +451,7 @@ void PreparePowerShell(const Tool& tool, const Values& values, Call& call)
         command = L"-Command \"" + Escape(PowerShellLine(tool, values, &call), L"\\\"", true) + L'"';
     }
     call.console = true;
-    call.program = SystemProgram(L"WindowsPowerShell\\v1.0\\powershell.exe");
+    call.program = SystemProgram(kPowerShell);
     call.parameters = std::wstring(L"-NoLogo -ExecutionPolicy Bypass ") +
                       (tool.window == Tool::Window::KeepOpen ? L"-NoExit " : L"") + command;
 }
@@ -539,6 +558,38 @@ Call Prepare(const Tool& tool, const Values& values)
         }
     }
     return call;
+}
+
+std::vector<std::wstring> IconPlaces(const Tool& tool, const Values& values)
+{
+    std::vector<std::wstring> places;
+    const auto add = [&](const std::wstring& source, bool program) {
+        try {
+            std::wstring place = Trimmed(FillPlain(source, values));
+            if (program) {
+                place = WithoutQuotes(place);
+                for (const std::wstring& found : {FindProgram(place), RegisteredProgram(place)}) {
+                    if (!found.empty()) {
+                        place = found;
+                        break;
+                    }
+                }
+            }
+            if (!place.empty()) {
+                places.push_back(std::move(place));
+            }
+        } catch (const std::wstring&) { // the value of a placeholder is missing
+        }
+    };
+    add(tool.icon, false);
+    if (tool.kind == Tool::Kind::PowerShell) {
+        places.push_back(SystemProgram(kPowerShell));
+    } else if (tool.kind == Tool::Kind::Cmd) {
+        places.push_back(SystemProgram(L"cmd.exe"));
+    } else {
+        add(tool.command, true);
+    }
+    return places;
 }
 
 Call PrepareRun(const Project& project, const std::vector<Property>& evaluated)

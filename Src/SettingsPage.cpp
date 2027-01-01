@@ -80,7 +80,7 @@ const std::vector<Card>& Cards()
         {nullptr, Kind::Toggles, L'\xE700', L"Toolbars",
          L"For this computer and the resolution of this monitor. Drag them by the dots at their left end.",
          {IDM_TOOLBAR_FIRST, IDM_TOOLBAR_FIRST + 1, IDM_TOOLBAR_FIRST + 2, IDM_TOOLBAR_FIRST + 3, IDM_TOOLBAR_FIRST + 4,
-          IDM_TOOLBAR_LAST}},
+          IDM_TOOLBAR_FIRST + 5, IDM_TOOLBAR_LAST}},
         {nullptr, Kind::Toggles, L'\xE90C', L"Panels around the file",
          L"The left side, the bottom and the right side (Ctrl+B, Ctrl+J, Ctrl+Alt+B)",
          {IDM_VIEW_LEFT, IDM_VIEW_BOTTOM, IDM_VIEW_RIGHT}},
