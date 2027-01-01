@@ -41,7 +41,8 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
 std::string UpdateBuildEvents(const std::filesystem::path& project, std::string_view before, std::string_view after,
                               const UnsavedText& unsaved = {});
 
-/// Adds a build configuration without settings of its own.
+/// Adds a build configuration. It has no settings of its own, except that one which derives from "Base" gets the compiler
+/// and the packages of the configurations next to it, without which it could not be built.
 ///
 /// @param parent  The name of the one that it derives from, such as "Base".
 std::string AddConfiguration(std::string_view text, const std::filesystem::path& project, const std::wstring& parent,

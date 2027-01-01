@@ -351,7 +351,8 @@ change. Without a change the file is not written at all.
   in the tree. A change is saved in that file and applies to all projects that
   import it. Among the properties of a configuration its options are only shown.
 - **Configurations:** *New Configuration* in the context menu of *Build Configurations* adds one that derives from
-  all configurations (`Base`), on a configuration one that derives from that. It has no settings of its own at first.
+  all configurations (`Base`), on a configuration one that derives from that. It has no settings of its own at first,
+  but one that derives from `Base` takes the compiler for Win32 and the packages to link from the configurations next to it.
 - **Applying option sets:** in the same menus *New Option Set* makes an empty `.optset` that the configuration
   imports, and *Apply Option Set* takes a file that is there already. The configuration refers to it, or gets a copy of
   its values, which replace its own ones or only complete them. What the configuration sets itself wins over an

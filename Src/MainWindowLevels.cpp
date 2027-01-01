@@ -171,6 +171,7 @@ void MainWindow::AddPlatform()
     if (!choice || !project || !SamePath(project->path, path)) {
         return;
     }
+    const std::wstring before = project->activePlatform;
     if (!Edit(path, project->hash, [&](const std::string& text) {
             return ProjectEdit::AddPlatform(text, path, choice->platform,
                                             [this](const std::filesystem::path& file) { return edited_.Text(file); });
@@ -179,8 +180,11 @@ void MainWindow::AddPlatform()
     }
     ShowEdited(path);
     tree_.SelectPlatform(choice->platform);
-    if (project = tree_.SelectedProject(); choice->activate && project && !EqualNoCase(project->activePlatform, choice->platform)) {
-        Activate({project}, nullptr, &choice->platform);
+    // The platform can be active at once if it was chosen before it was deleted, or before adding it was undone.
+    const std::wstring& wanted = choice->activate ? choice->platform : before;
+    if (project = tree_.SelectedProject();
+        project && !EqualNoCase(project->activePlatform, wanted) && FindName(PlatformNames(*project), wanted)) {
+        Activate({project}, nullptr, &wanted);
     }
     SetStatus(L"Added the platform " + PlatformDisplayName(choice->platform) + L" to " + path.filename().wstring() +
               L" (Ctrl+Z undoes it)");

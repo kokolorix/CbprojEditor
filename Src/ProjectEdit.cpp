@@ -689,14 +689,35 @@ newproject::Kind KindOf(const xml::Node& root)
                                                     : Kind::WinApi;
 }
 
-/// Sets what C++Builder sets for a platform of Windows that is new to the project.
-void SetDefaults(options::Editor& editor, const xml::Node& root, const std::wstring& platform)
+/// A value to set, by the key of its level.
+struct Setting {
+    std::wstring level;
+    std::wstring name;
+    std::wstring value;
+};
+
+std::string ApplySettings(std::string text, const std::vector<Setting>& settings)
+{
+    for (const Setting& setting : settings) {
+        text = ProjectEdit::SetProperty(text, setting.level, setting.name, setting.value);
+    }
+    return text;
+}
+
+/// What C++Builder sets for a platform of Windows that is new to the project, in its order.
+std::vector<Setting> PlatformSettings(const options::Editor& editor, const xml::Node& root, const std::wstring& platform)
 {
     using Level = options::Editor::Level;
+    std::vector<Setting> result;
+    const auto set = [&](const Level& level, const std::wstring& name, const std::wstring& value) {
+        if (editor.Inherited(level, name) != value) {
+            result.push_back({level.Key(), name, value});
+        }
+    };
     const ProjectLevels& levels = editor.Levels();
     const auto base = std::ranges::find_if(levels.configurations, [](const auto& other) { return other.parent.empty(); });
     if (base == levels.configurations.end()) {
-        return;
+        return result;
     }
     std::wstring header;
     for (const xml::Node& items : root.children) {
@@ -710,48 +731,81 @@ void SetDefaults(options::Editor& editor, const xml::Node& root, const std::wstr
     const auto framework = std::ranges::find(levels.general, L"FrameworkType", &Property::name);
     const bool vcl = framework != levels.general.end() && EqualNoCase(framework->value, L"VCL");
     const bool fmx = framework != levels.general.end() && EqualNoCase(framework->value, L"FMX");
-    // The two older compilers need the same folders; those of the project are better than the usual ones.
-    const std::wstring sibling = platform == L"Win32" ? L"Win64" : platform == L"Win64" ? L"Win32" : L"";
+    const bool win32 = platform == L"Win32";
+    // The two older platforms need the same folders; those of the project are better than the usual ones.
+    const std::wstring sibling = win32 ? L"Win64" : platform == L"Win64" ? L"Win32" : L"";
     std::wstring include = sibling.empty() ? std::wstring()
                                            : editor.Own({base->key, sibling}, L"IncludePath").value_or(std::wstring());
-    for (const auto& [name, value] : newproject::PlatformDefaults(kind, platform, header)) {
-        if (name != L"IncludePath") {
-            editor.Set({base->key, platform}, name, value);
-        }
-    }
     if (include.empty() && !sibling.empty() && (vcl || fmx)) {
         include = std::wstring(L"$(BDSINCLUDE)\\windows\\") + (vcl ? L"vcl" : L"fmx") + L";$(IncludePath)";
     }
+    const Level all{base->key, platform};
     if (!include.empty()) {
-        editor.Set({base->key, platform}, L"IncludePath", include);
+        set(all, L"IncludePath", include);
     }
-    if (kind != newproject::Kind::Vcl && !fmx) {
-        return;
+    for (const auto& [name, value] : newproject::PlatformDefaults(kind, platform, header)) {
+        if (name != L"IncludePath") {
+            set(all, name, value);
+        }
     }
     for (const ProjectLevels::Configuration& configuration : levels.configurations) {
-        const Level level{configuration.key, platform};
         if (configuration.parent != base->key) {
-            continue;
+            continue; // the others inherit it
         }
+        const Level level{configuration.key, platform};
         if (kind == newproject::Kind::Vcl) {
-            editor.Set(level, L"AppDPIAwarenessMode", L"PerMonitorV2");
+            set(level, L"AppDPIAwarenessMode", L"PerMonitorV2");
         }
         // The IDE would complete the list of packages, but MSBuild links only "rtl" without one.
         constexpr const wchar_t* kImports = L"LinkPackageImports";
-        if (!EqualNoCase(editor.Get(level, L"UsePackages"), L"true") || !msbuild::SplitList(editor.Get(level, kImports)).empty()) {
-            continue;
+        if ((kind == newproject::Kind::Vcl || fmx) && EqualNoCase(editor.Get(level, L"UsePackages"), L"true") &&
+            msbuild::SplitList(editor.Get(level, kImports)).empty()) {
+            std::wstring imports = vcl ? L"rtl.bpi;vcl.bpi" : L"rtl.bpi;fmx.bpi";
+            for (const ProjectLevels::Platform& other : levels.platforms) {
+                const std::wstring present = other.name.starts_with(L"Win") ? editor.Get({configuration.key, other.name}, kImports)
+                                                                            : std::wstring();
+                if (!msbuild::SplitList(present).empty()) {
+                    imports = present;
+                    break;
+                }
+            }
+            set(level, kImports, imports);
         }
-        std::wstring imports = vcl ? L"rtl.bpi;vcl.bpi" : L"rtl.bpi;fmx.bpi";
-        for (const ProjectLevels::Platform& other : levels.platforms) {
-            const std::wstring present = other.name.starts_with(L"Win") ? editor.Get({configuration.key, other.name}, kImports)
-                                                                        : std::wstring();
-            if (!msbuild::SplitList(present).empty()) {
-                imports = present;
-                break;
+        if (win32) { // without it MSBuild takes the classic compiler, which does not know modern C++
+            set(level, L"BCC_UseClassicCompiler", L"false");
+            if (editor.Own({configuration.key, {}}, L"ILINK_LibraryPath").value_or(std::wstring()).find(L"$(BDSLIB)\\$(PLATFORM)\\debug") !=
+                std::wstring::npos) {
+                set(level, L"ILINK_LibraryPath", L"$(BDSLIB)\\$(PLATFORM)$(CC_SUFFIX)\\debug;$(ILINK_LibraryPath)");
             }
         }
-        editor.Set(level, kImports, imports);
     }
+    return result;
+}
+
+/// What a new configuration that derives from "Base" needs to be built like the others, although C++Builder keeps it with
+/// each of them: the compiler for Win32 and the packages to link.
+std::vector<Setting> ConfigurationSettings(const options::Editor& editor, const std::wstring& key)
+{
+    std::vector<Setting> result;
+    const ProjectLevels& levels = editor.Levels();
+    const auto self = std::ranges::find(levels.configurations, key, &ProjectLevels::Configuration::key);
+    for (const ProjectLevels::Platform& platform : levels.platforms) {
+        for (const wchar_t* name : {L"AppDPIAwarenessMode", L"LinkPackageImports", L"LinkPackageStatics", L"BCC_UseClassicCompiler"}) {
+            if (!editor.Get({key, platform.name}, name).empty()) {
+                continue;
+            }
+            for (const ProjectLevels::Configuration& other : levels.configurations) {
+                const std::wstring value = other.key != key && other.parent == self->parent
+                                               ? editor.Get({other.key, platform.name}, name)
+                                               : std::wstring();
+                if (!value.empty()) {
+                    result.push_back({key + L'_' + platform.name, name, value});
+                    break;
+                }
+            }
+        }
+    }
+    return result;
 }
 
 } // namespace
@@ -959,9 +1013,12 @@ std::string AddConfiguration(std::string_view text, const fs::path& project, con
     // its parent have to come later.
     const xml::Node& behind = above.parent.empty() ? *last : *parentSwitch;
     const xml::NewElement item{L"BuildConfiguration", {{L"Include", name}}, {}, {{L"Key", {}, key}, {L"CfgParent", {}, above.key}}};
-    const std::string result = ApplyChecked(
+    std::string result = ApplyChecked(
         text, {xml::InsertAfter(text, behind, MakeSwitch(key, L"'$(Config)'=='" + name + L"'", Chain(configurations, above.key))),
                xml::InsertAfter(text, *lastItem, item)});
+    if (above.parent.empty()) { // another one has all that from its parent
+        result = ApplySettings(result, ConfigurationSettings(options::Editor(project, result, unsaved), key));
+    }
     return AddMissingEvents(project, result, unsaved);
 }
 
@@ -1095,9 +1152,7 @@ std::string AddPlatform(std::string_view text, const fs::path& project, const st
     });
     const bool windows = std::ranges::any_of(kWindowsPlatforms, [&platform](const auto& other) { return platform == other.first; });
     if (!known && windows) {
-        options::Editor editor(project, result, unsaved);
-        SetDefaults(editor, root, platform);
-        result = editor.Apply(result, unsaved);
+        result = ApplySettings(result, PlatformSettings(options::Editor(project, result, unsaved), root, platform));
     }
     return AddMissingEvents(project, result, unsaved);
 }
