@@ -17,6 +17,7 @@
 #include "FindBar.h"
 #include "LineDiff.h"
 #include "MiniMap.h"
+#include "Outline.h"
 #include "SymbolBar.h"
 #include "TextFile.h"
 #include "TextSearch.h"
@@ -51,6 +52,8 @@ public:
     static constexpr int kSymbolChosen = 9;
     /// A click beside a line, for a breakpoint there. The caret is in it now.
     static constexpr int kBreakpoint = 10;
+    /// The symbols were read again, as the text is another one.
+    static constexpr int kSymbolsRead = 11;
 
     static constexpr int kMinMiniMapWidth = 30; ///< At 96 DPI, as all widths of the minimap.
     static constexpr int kMaxMiniMapWidth = 300; ///< There the text is about as large as in the editor.
@@ -93,6 +96,11 @@ public:
     void ShowProblem(const std::wstring& title, const std::wstring& problem);
     /// Selects the place and scrolls to it.
     void Reveal(const TextPosition& position);
+    /// Likewise, in bytes from the start of the text.
+    void Reveal(size_t begin, size_t end);
+    /// Moves a declaration as one step to undo, along with its breakpoints, and goes there. Returns false if the text cannot
+    /// be changed.
+    bool Rearrange(const outline::Change& change);
     /// Where the user is in the text, for coming back to the file.
     struct State {
         sptr_t anchor = 0;
@@ -226,6 +234,8 @@ public:
     bool FindVisible() const { return findVisible_; }
     /// Whether the file has symbols and thus the bar for them.
     bool SymbolsVisible() const { return symbolsVisible_; }
+    /// Whether the text has changed since they were read.
+    bool SymbolsStale() const { return symbolsStale_; }
     /// Opens the list in the bar.
     void ShowSymbols();
     /// Closes it and everything else that is in front of the text, such as after the window has moved.

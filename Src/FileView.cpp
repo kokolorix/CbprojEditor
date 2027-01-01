@@ -1035,6 +1035,49 @@ void FileView::Reveal(const TextPosition& position)
     sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
 }
 
+void FileView::Reveal(size_t begin, size_t end)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (linesFiltered_) { // the line may be hidden
+        filterPaused_ = true;
+        UpdateLineFilter();
+        UpdateFindStatus();
+    }
+    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, begin)));
+    sci_(SCI_SETSEL, end, static_cast<sptr_t>(begin));
+    sci_(SCI_SCROLLRANGE, end, static_cast<sptr_t>(begin));
+}
+
+bool FileView::Rearrange(const outline::Change& change)
+{
+    if (!HasText() || sci_(SCI_GETREADONLY)) {
+        Notify(kReadOnly);
+        return false;
+    }
+    // Scintilla would leave them where the text was replaced.
+    std::vector<std::pair<int, size_t>> markers; // with the place where the line begins then
+    for (const int marker : {kBreakpointMarker, kUnboundMarker}) {
+        for (sptr_t line = sci_(SCI_MARKERNEXT, 0, 1 << marker); line >= 0;
+             line = sci_(SCI_MARKERNEXT, static_cast<uptr_t>(line) + 1, 1 << marker)) {
+            markers.emplace_back(marker, change.Moved(static_cast<size_t>(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)))));
+        }
+    }
+    sci_(SCI_BEGINUNDOACTION);
+    sci_(SCI_SETTARGETRANGE, change.begin, static_cast<sptr_t>(change.end));
+    sci_(SCI_REPLACETARGET, change.text.size(), change.text.data());
+    sci_(SCI_ENDUNDOACTION);
+    for (const int marker : {kBreakpointMarker, kUnboundMarker}) {
+        sci_(SCI_MARKERDELETEALL, static_cast<uptr_t>(marker));
+    }
+    for (const auto& [marker, place] : markers) {
+        sci_(SCI_MARKERADD, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, place)), marker);
+    }
+    Reveal(change.at, change.at);
+    return true;
+}
+
 FileView::State FileView::GetState() const
 {
     State state;
@@ -1525,6 +1568,7 @@ void FileView::UpdateSymbols()
         ShowWindow(symbolBar_.Handle(), show ? SW_SHOWNA : SW_HIDE);
         Layout();
     }
+    Notify(kSymbolsRead);
 }
 
 /// After a change of the text this waits until the symbols are read again.

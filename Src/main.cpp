@@ -27,6 +27,7 @@ using std::min;
 #include "FloatingPanel.h"
 #include "FormDesigner.h"
 #include "MainWindow.h"
+#include "OutlineView.h"
 #include "PanelTitle.h"
 #include "Settings.h"
 #include "StartedPrograms.h"
@@ -117,6 +118,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
     const bool registered = FileView::Register(hInstance) && FilterBar::Register(hInstance) &&
                             ExplorerView::Register(hInstance) && TabStrip::Register(hInstance) &&
                             DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
+                            OutlineView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
                             ReferencesView::Register(hInstance) && DebugView::Register(hInstance) && ParallelStacks::Register(hInstance) &&

@@ -21,8 +21,8 @@ constexpr int kFloatShift  = 32;  // from where the panel was
 const wchar_t* MainWindow::PanelCaption(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects",       L"Working Files", L"Pending Changes", L"Filesystem",
-                                             L"Saved Searches", L"Properties",    L"Claude",          L"Output",
-                                             L"References",     L"Debug",         L"Parallel Stacks"};
+                                             L"Saved Searches", L"Properties",    L"Claude",          L"Outline",
+                                             L"Output",         L"References",    L"Debug",           L"Parallel Stacks"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -121,6 +121,8 @@ std::vector<HWND> MainWindow::PanelWindows(Panel panel) const
     }
     case Panel::Chat:
         return {chat_.Handle()};
+    case Panel::Outline:
+        return {outlineView_.Handle()};
     case Panel::Output:
         return {monitor_.Handle(), output_.Handle()};
     case Panel::References:
@@ -161,6 +163,9 @@ void MainWindow::SetPanelFont(Panel panel, HFONT font, UINT dpi)
         break;
     case Panel::Chat:
         chat_.SetFont(font, dpi);
+        break;
+    case Panel::Outline:
+        outlineView_.SetFont(font, dpi);
         break;
     case Panel::Output:
         output_.SetFont(font, dpi);
@@ -209,6 +214,9 @@ void MainWindow::MovePanel(Panel panel, RECT area)
         break;
     case Panel::Chat:
         chat_.Move(area);
+        break;
+    case Panel::Outline:
+        outlineView_.Move(area);
         break;
     case Panel::Output: {
         const RECT splitter = MonitorVisible() ? MonitorSplitterIn(area) : RECT{};

@@ -34,6 +34,7 @@
 #include "Loader.h"
 #include "NavigationHistory.h"
 #include "PanelTitle.h"
+#include "OutlineView.h"
 #include "ParallelStacks.h"
 #include "Places.h"
 #include "ProjectTree.h"
@@ -67,6 +68,7 @@ class MainWindow : private FilterBar::Owner,
                    private SearchesView::Owner,
                    private DocumentTabs::Owner,
                    private WorkingFilesView::Owner,
+                   private OutlineView::Owner,
                    private ChangesView::Owner,
                    private ChatView::Owner,
                    private FormDesigner::Owner,
@@ -120,7 +122,9 @@ public:
     static bool HandOver(const CommandLine& line);
 
 private:
-    /// See OnReferencesFound(). The other messages are in MainWindow.cpp.
+    /// After a double click, as the tree takes the focus once more. The other messages are in MainWindow.cpp.
+    static constexpr UINT kToFileMessage = WM_APP + 10;
+    /// See OnReferencesFound().
     static constexpr UINT kReferencesMessage = WM_APP + 11;
     static constexpr UINT kClosedMessage = WM_APP + 12; ///< See UpdateEditors().
     static constexpr UINT kStatusMessage   = WM_APP + 13; ///< See OnStatusRead().
@@ -152,6 +156,11 @@ private:
     void OnWorkingFile(const std::filesystem::path& path, bool focus) override;
     void OnCloseWorkingFile(const std::filesystem::path& path) override;
     void OnWorkingFileMenu(const std::filesystem::path& path, POINT point) override;
+    void OnOutlineItem(size_t item, bool focus) override;
+    void OnSelectOutlineItem(size_t item) override;
+    void OnMoveOutlineItem(size_t item, size_t target, bool after) override;
+    void OnOutlineNote(const std::wstring& text) override;
+    void OnOutlineComments(bool show) override;
     void OnChange(const std::filesystem::path& path) override;
     void OnChangesCommand(int id) override;
     bool CanRunChangesCommand(int id) const override;
@@ -282,6 +291,9 @@ private:
     bool PageFocused(Page page) const;
     void OnPageTabs(bool right, int code);
     void FocusPage(Page page);
+    void UpdateOutline();
+    void UpdateOutlineCaret();
+    bool OutlineCurrent();
     bool SourceVisible() const { return view_.pages.Visible(view_.filesystem ? Page::Filesystem : Page::Projects); }
     bool SearchesMeant() const;
 
@@ -635,6 +647,9 @@ private:
     WorkingFilesView working_;
     ChangesView changes_;
     ChatView chat_;
+    OutlineView outlineView_;
+    std::string outlineText_; ///< What its outline was read from.
+    std::wstring outlineFile_;
     ExplorerView explorer_;
     SearchesView searches_;
     TabStrip tabs_;         ///< Below the pages on the left.

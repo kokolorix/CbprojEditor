@@ -438,6 +438,8 @@
 #define IDM_RIGHT_CHANGES     41320
 #define IDM_VIEW_CHAT         41321
 #define IDM_RIGHT_CHAT        41322
+#define IDM_VIEW_OUTLINE      41326
+#define IDM_RIGHT_OUTLINE     41327
 #define IDM_CHAT_SELECTION    41323 // this and the next two put code into the message for Claude
 #define IDM_CHAT_FUNCTION     41324
 #define IDM_CHAT_FILE         41325
