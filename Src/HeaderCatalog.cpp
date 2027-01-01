@@ -19,6 +19,7 @@ namespace {
 
 constexpr uintmax_t kMaxFileSize = 16 * 1024 * 1024; // as for the index
 constexpr size_t kMaxFiles = 4000;                    // of a folder
+constexpr size_t kMaxThreads = 8;
 
 /// Returns nullptr if it was stopped.
 std::shared_ptr<const HeaderFolder> ReadFolder(const HeaderCatalog::Folder& from, const std::function<bool()>& stop)
@@ -27,8 +28,7 @@ std::shared_ptr<const HeaderFolder> ReadFolder(const HeaderCatalog::Folder& from
     folder->path   = from.path;
     folder->system = from.system;
     std::error_code error;
-    size_t count = 0;
-    for (fs::directory_iterator it(from.path, error), end; !error && it != end && count < kMaxFiles; it.increment(error)) {
+    for (fs::directory_iterator it(from.path, error), end; !error && it != end && folder->files.size() < kMaxFiles; it.increment(error)) {
         if (stop()) {
             return nullptr;
         }
@@ -39,13 +39,34 @@ std::shared_ptr<const HeaderFolder> ReadFolder(const HeaderCatalog::Folder& from
         if (!header || !it->is_regular_file(unknown) || it->file_size(unknown) > kMaxFileSize || unknown) {
             continue;
         }
-        ++count;
-        try {
-            if (const TextFile text = ReadTextFile(path); text.error.empty()) {
-                AddHeader(*folder, path.filename(), *Parse(path, text.text));
+        folder->files.push_back(path.filename());
+    }
+    std::ranges::sort(folder->files);
+    std::atomic<size_t> next = 0;
+    std::mutex mutex;
+    const auto run = [&] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        for (size_t i = next++; i < folder->files.size() && !stop(); i = next++) {
+            try {
+                const fs::path path = from.path / folder->files[i];
+                if (const TextFile text = ReadTextFile(path); text.error.empty()) {
+                    const std::shared_ptr<FileSymbols> symbols = Parse(path, text.text);
+                    const std::lock_guard lock(mutex);
+                    AddHeader(*folder, static_cast<uint32_t>(i), *symbols);
+                }
+            } catch (const std::exception&) { // such as no memory; then the file is missing
             }
-        } catch (const std::exception&) { // such as no memory; then the file is missing
         }
+    };
+    {
+        std::vector<std::jthread> threads; // the first time most of it is waiting for the disk
+        for (size_t i = 1; i < std::min(folder->files.size(), kMaxThreads); ++i) {
+            threads.emplace_back(run);
+        }
+        run();
+    }
+    if (stop()) {
+        return nullptr;
     }
     SortEntries(*folder);
     return folder;
@@ -53,7 +74,7 @@ std::shared_ptr<const HeaderFolder> ReadFolder(const HeaderCatalog::Folder& from
 
 } // namespace
 
-void AddHeader(HeaderFolder& folder, const fs::path& name, const FileSymbols& symbols)
+void AddHeader(HeaderFolder& folder, uint32_t file, const FileSymbols& symbols)
 {
     using Kind = Symbol::Kind;
     std::unordered_set<std::string> types; // what is in them does not count
@@ -65,8 +86,6 @@ void AddHeader(HeaderFolder& folder, const fs::path& name, const FileSymbols& sy
     const auto keep = [&folder](std::string_view text) {
         return text.empty() ? std::string_view() : std::string_view(*folder.texts.emplace(text).first);
     };
-    const auto file = static_cast<uint32_t>(folder.files.size());
-    folder.files.push_back(name);
     for (const Symbol& symbol : symbols.symbols) {
         if ((symbol.kind == Kind::Class && !symbol.definition) || types.contains(std::string(symbol.scope)) ||
             !IsName(symbol.name)) {

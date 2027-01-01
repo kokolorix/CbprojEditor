@@ -38,12 +38,14 @@ struct HeaderFolder {
 };
 
 /// Adds what a header declares; the entries are sorted later. A class that is only announced does not count.
-void AddHeader(HeaderFolder& folder, const std::filesystem::path& name, const FileSymbols& symbols);
+///
+/// @param file  In folder.files.
+void AddHeader(HeaderFolder& folder, uint32_t file, const FileSymbols& symbols);
 void SortEntries(HeaderFolder& folder);
 
 using HeaderFolders = std::vector<std::shared_ptr<const HeaderFolder>>;
 
-/// Reads the headers that are directly in some folders, each folder once, on a thread of its own and with a low priority.
+/// Reads the headers that are directly in some folders, each folder once, on threads of its own and with a low priority.
 class HeaderCatalog {
 public:
     struct Folder {
@@ -59,7 +61,7 @@ public:
 
     /// Returns at once.
     void Update(std::vector<Folder> folders);
-    /// Waits for the file that is being read at the moment.
+    /// Waits for the files that are being read at the moment.
     void Stop();
 
     /// Those that have been read so far.

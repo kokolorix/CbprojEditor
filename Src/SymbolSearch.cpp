@@ -1854,6 +1854,15 @@ private:
         std::unordered_set<std::wstring> names; ///< In lower case without the folder, also of those that were not found.
     };
 
+    /// Whether a file of the projects or this one defines the macro. What only the options of a project define is not known.
+    bool IsSet(std::string_view macro) const
+    {
+        return std::ranges::any_of(OfKind(Lookup(macro), {Kind::Macro}), [this](const Entry& entry) {
+            const Snapshot::File* file = FileOf(entry.file);
+            return entry.file == file_.get() || (file && !file->projects.empty());
+        });
+    }
+
     Reached Includes() const
     {
         Reached reached;
@@ -1869,8 +1878,12 @@ private:
         while (!next.empty()) {
             const auto [file, symbols] = next.front();
             next.pop_front();
-            const bool changed = !file || file->symbols.get() != symbols;
+            const auto leftOut = [this](const Include& include) { return !include.needs.empty() && !IsSet(include.needs); };
+            const bool changed = !file || file->symbols.get() != symbols || std::ranges::any_of(symbols->includes, leftOut);
             for (const Include& include : symbols->includes) {
+                if (leftOut(include)) {
+                    continue;
+                }
                 const fs::path name = fs::path(FromUtf8(include.name)).lexically_normal().make_preferred();
                 reached.names.insert(ToLower(name.filename().native()));
                 if (!changed) {
@@ -2021,7 +2034,8 @@ public:
         const bool vcl = reaches(L"vcl.h", L"vcl.");
         const bool fmx = reaches(L"fmx.h", L"fmx.");
         for (const auto& folder : known) {
-            if (!folder->system && std::ranges::none_of(folders, [&folder](const fs::path& other) {
+            const bool beside = KeyOf(folder->path) == KeyOf(file_->path.parent_path());
+            if (!folder->system && !beside && std::ranges::none_of(folders, [&folder](const fs::path& other) {
                     return KeyOf(other) == KeyOf(folder->path);
                 })) {
                 continue;
@@ -2032,14 +2046,17 @@ public:
                     continue;
                 }
                 if (!folder->system) {
+                    if (snapshot_.FindFile(folder->path / file)) { // the index has its present state
+                        continue;
+                    }
                     if (std::optional<Header> header = Spell(folder->path / file, folders)) {
                         add(header->system ? 2 : 1, std::move(*header));
                     }
                     continue;
                 }
                 const std::wstring name = ToLower(file.native());
-                const bool ofVcl = name.starts_with(L"vcl.");
-                const bool ofFmx = name.starts_with(L"fmx.");
+                const bool ofVcl = name.starts_with(L"vcl"); // also VCLTee
+                const bool ofFmx = name.starts_with(L"fmx");
                 if ((ofVcl && fmx && !vcl) || (ofFmx && !fmx)) {
                     continue;
                 }

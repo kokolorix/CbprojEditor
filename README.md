@@ -185,8 +185,8 @@ among overloads, and Edit → Parameters (Ctrl+Shift+Space) brings them back. A 
 View → Suggestions While Typing and Quick Info under the Mouse switch both off; the keys still work then.
 
 If no header is included for the name at the caret, its context menu begins with `Add #include <System.IniFiles.hpp>`, with one
-entry for each header that declares it. That covers the units of C++Builder, the headers of the projects and of the folders in
-their include path, and the standard library behind `std::`, but not the Windows SDK. The line goes behind the last `#include` of
+entry for each header that declares it. That covers the units of C++Builder, the headers of the projects, those beside their
+files and in their include path, and the standard library behind `std::`, but not the Windows SDK. The line goes behind the last `#include` of
 its kind, and always behind `#pragma hdrstop`; the caret stays, and Ctrl+Z takes it back. What comes in through another header
 counts as included.
 

@@ -103,12 +103,16 @@ void MainWindow::UpdateSymbolSources()
         folders.push_back({sources.systemFolders[i], true});
     }
     const std::wstring system = sources.systemFolders.empty() ? std::wstring() : symbols::KeyOf(sources.systemFolders.front());
+    const auto add = [&](const std::filesystem::path& folder) {
+        const std::wstring key = symbols::KeyOf(folder);
+        if ((system.empty() || (key != system && !key.starts_with(system + L'\\'))) && known.insert(key).second) {
+            folders.push_back({folder, false});
+        }
+    };
     for (const symbols::Sources::Project& project : sources.projects) {
-        for (const std::filesystem::path& folder : project.includeFolders) {
-            const std::wstring key = symbols::KeyOf(folder);
-            if ((system.empty() || (key != system && !key.starts_with(system + L'\\'))) && known.insert(key).second) {
-                folders.push_back({folder, false});
-            }
+        std::ranges::for_each(project.includeFolders, add);
+        for (const std::filesystem::path& file : project.files) { // a header beside it is found as well
+            add(file.parent_path());
         }
     }
     headers_.Update(std::move(folders));
