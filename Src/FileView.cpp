@@ -14,6 +14,8 @@
 #include "CommentCode.h"
 #include "SymbolSearch.h"
 #include "Theme.h"
+#include "UnitCode.h"
+#include "Xml.h"
 #include "resource.h"
 
 namespace {
@@ -40,6 +42,12 @@ constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
 constexpr sptr_t kMaxWordSearch = 8 * 1024 * 1024; // the selected word is not marked in larger files
 constexpr int kMaxWordMatches   = 5000;
+
+/// The line that includes a header.
+std::wstring IncludeText(const symbols::Header& header)
+{
+    return L"#include " + (header.system ? L"<" + FromUtf8(header.name) + L">" : L"\"" + FromUtf8(header.name) + L"\"");
+}
 
 /// The bytes that are different: where they begin and how many there are in each text. It does not
 /// split a character.
@@ -762,6 +770,27 @@ void FileView::Comment(CommentCommand command)
     }
 }
 
+/// Inserts the line as one step to undo. The caret and what is to be seen stay.
+void FileView::AddInclude(const symbols::Header& header)
+{
+    code::Insertion line;
+    try {
+        line = code::IncludeFor(Text(), CaretPosition(), header.name, header.system);
+    } catch (const xml::Error& error) {
+        Tell(error.Message());
+        return;
+    }
+    const sptr_t top    = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(sci_(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(sci_(SCI_GETFIRSTVISIBLELINE)))));
+    const sptr_t before = sci_(SCI_GETLINECOUNT);
+    sci_(SCI_BEGINUNDOACTION);
+    sci_(SCI_INSERTTEXT, line.at, line.text.c_str());
+    sci_(SCI_ENDUNDOACTION);
+    if (static_cast<sptr_t>(line.at) <= top && top > 0) {
+        sci_(SCI_LINESCROLL, 0, sci_(SCI_GETLINECOUNT) - before);
+    }
+    Tell(L"Added " + IncludeText(header));
+}
+
 void FileView::ShowEditMenu(POINT point)
 {
     if (point.x == -1 && point.y == -1) { // opened with the keyboard
@@ -773,6 +802,20 @@ void FileView::ShowEditMenu(POINT point)
     const auto add = [menu](UINT id, const wchar_t* text, bool enabled) {
         AppendMenuW(menu, MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, text);
     };
+    constexpr UINT kAddInclude = 50000; // and following, for this menu only
+    symbols::MissingHeaders missing;
+    if (language_ == Language::Cpp && writable && knowledge_.missing) {
+        missing = knowledge_.missing(CaretPosition());
+        for (size_t i = 0; i < missing.headers.size(); ++i) {
+            add(kAddInclude + static_cast<UINT>(i), (L"Add " + IncludeText(missing.headers[i])).c_str(), true);
+        }
+        if (!missing.unknown.empty()) {
+            add(0, (L"Still looking for the header of " + FromUtf8(missing.unknown)).c_str(), false);
+        }
+        if (!missing.headers.empty() || !missing.unknown.empty()) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+    }
     add(IDM_EDIT_UNDO, L"&Undo\tCtrl+Z", writable);
     add(IDM_EDIT_REDO, L"&Redo\tCtrl+Y", writable);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -824,7 +867,9 @@ void FileView::ShowEditMenu(POINT point)
     const auto command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
     DestroyMenu(menu);
-    if (command == IDM_DEBUG_RUN_TO || command == IDM_DEBUG_WATCH || command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
+    if (command >= kAddInclude && command - kAddInclude < missing.headers.size()) {
+        AddInclude(missing.headers[command - kAddInclude]);
+    } else if (command == IDM_DEBUG_RUN_TO || command == IDM_DEBUG_WATCH || command == IDM_EDIT_UNDO || command == IDM_EDIT_REDO || command == IDM_HELP_TOPIC ||
         command == IDM_GO_TO_SYMBOL || command == IDM_FIND_REFERENCES || command == IDM_GO_TO_OTHER_FILE ||
         command == IDM_GO_TO_FORM || command == IDM_CHAT_SELECTION || command == IDM_CHAT_FUNCTION ||
         command == IDM_CHAT_FILE || (command >= IDM_REFACTOR_RENAME && command <= IDM_DOCUMENT_CODE)) {

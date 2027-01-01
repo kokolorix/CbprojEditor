@@ -93,6 +93,19 @@ std::string Rename(const std::string& text, std::string_view className, std::str
 std::string RenameForm(const std::string& text, std::string_view className, std::string_view variable,
                        std::string_view newClass, std::string_view newVariable);
 
+/// Lines to insert into a text.
+struct Insertion {
+    size_t at = 0;
+    std::string text;
+};
+
+/// An #include behind the last one of its kind at the start of a header or a source, in no #if but that of the include
+/// guard, and behind "#pragma hdrstop" so that the precompiled header stays the same.
+///
+/// @param use   A place that has to come after it.
+/// @param name  Such as "System.IniFiles.hpp".
+Insertion IncludeFor(const std::string& text, size_t use, std::string_view name, bool system);
+
 /// Whether a text has a word in its code.
 bool HasWord(std::string_view text, std::string_view word);
 /// Whether it has the word anywhere but in a comment.

@@ -485,6 +485,7 @@ private:
     // From name to name in the C++ files, see MainWindowSymbols.cpp
     void UpdateSymbolProjects();
     void UpdateSymbolSources();
+    symbols::MissingHeaders MissingHeadersAt(const FileView& view, size_t position) const;
     void GoToSymbol(bool exact = false);
     std::optional<std::pair<size_t, size_t>> OperatorAt(size_t position) const;
     void FindSymbol();
@@ -753,6 +754,7 @@ private:
     symbols::Sources symbolSources_; ///< Only the projects.
     /// The changed files that UnsavedSymbols() has read, by their path, with the hash of their bytes.
     mutable std::unordered_map<std::wstring, std::pair<size_t, std::shared_ptr<const symbols::FileSymbols>>> parsed_;
+    symbols::HeaderCatalog headers_; ///< Also those that no file includes yet.
     std::unordered_set<std::wstring> symbolFiles_; ///< Their files, see symbols::KeyOf().
     ReferenceSearch referenceSearch_;
     bool referencesComplete_ = true; ///< The index had read all files when the search began.

@@ -831,6 +831,68 @@ std::string AddIncludes(const std::string& header, std::string_view className, c
     return InsertLines(header, GapBehind(header, masked, behind->end), lines, lineEnd);
 }
 
+Insertion IncludeFor(const std::string& text, size_t use, std::string_view name, bool system)
+{
+    CheckEncoding(text);
+    const std::string masked = cpp::Masked(text);
+    const std::vector<Directive> directives = Directives(text);
+    const auto word = [](const std::string& rest) {
+        const size_t begin = std::min(rest.find_first_not_of(" \t"), rest.size());
+        return rest.substr(begin, rest.find_first_of(" \t(/", begin) - begin); // npos - begin is large as well
+    };
+    std::vector<size_t> guard;
+    if (directives.size() > 1 && directives[0].word == "ifndef" && directives[1].word == "define" &&
+        word(directives[0].rest) == word(directives[1].rest)) {
+        guard.push_back(directives[0].begin);
+    }
+    const Directive* same  = nullptr; // the last one in the same brackets
+    const Directive* last  = nullptr;
+    const Directive* start = nullptr; // what else has to stay before it
+    const size_t code = std::min(masked.find_first_not_of(" \t\r\n"), masked.size());
+    for (const size_t end : {std::min(code, use), use}) { // only if there is none before the code, then later
+        for (const Directive& directive : directives) {
+            if (directive.begin >= end || directive.conditions != guard) {
+                continue;
+            }
+            if (directive.word == "include") {
+                const size_t bracket = directive.rest.find_first_of("<\"");
+                last = &directive;
+                same = bracket != std::string::npos && (directive.rest[bracket] == '<') == system ? &directive : same;
+            } else if (directive.word == "pragma" && word(directive.rest) == "hdrstop") {
+                start = &directive;
+                last = same = nullptr;
+            } else if (!last && (directive.word == "define" || directive.word == "pragma")) {
+                start = &directive;
+            }
+        }
+        if (last || start) {
+            break;
+        }
+    }
+    const std::string lineEnd = LineEndOf(text);
+    std::string line = std::string("#include ") + (system ? "<" : "\"") + std::string(name) + (system ? ">" : "\"") + lineEnd;
+    Gap gap;
+    if (const Directive* behind = same ? same : last ? last : start) {
+        gap = GapBehind(text, masked, behind->end);
+    } else { // behind the comment with which the file begins
+        size_t end = 0;
+        bool first = true;
+        cpp::ForEachPart(text, [&](cpp::Part part, std::string_view piece) {
+            const size_t begin = static_cast<size_t>(piece.data() - text.data());
+            if (part == cpp::Part::Comment && first) {
+                end = begin + piece.size();
+            } else if (part != cpp::Part::Code || piece.find_first_not_of(" \t\r\n") != std::string_view::npos ||
+                       std::ranges::count(piece, '\n') > 1) {
+                first = false; // the next comment is about something else
+            }
+        });
+        gap = end > 0 ? GapBehind(text, masked, end) : Gap();
+        line += lineEnd;
+    }
+    const bool open = gap.newLine || (gap.at > 0 && text[gap.at - 1] != '\n');
+    return {gap.at, (open ? lineEnd : std::string()) + line};
+}
+
 std::string AddMethod(const std::string& header, std::string_view className, const Handler& handler)
 {
     CheckEncoding(header);
