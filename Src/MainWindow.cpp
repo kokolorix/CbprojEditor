@@ -1078,6 +1078,7 @@ bool MainWindow::CreateControls()
         tabs->AllowDoubleClicks();
     }
     output_.SetColors(Settings::LoadOutputColors());
+    debugView_.ShowExternalCode(view_.externalCode);
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
@@ -1761,6 +1762,7 @@ void MainWindow::OnCommand(int id)
     case IDM_DEBUG_REMOVE_ALL:
     case IDM_DEBUG_WATCH:
     case IDM_DEBUG_EXCEPTIONS:
+    case IDM_DEBUG_EXTERNAL:
         OnDebugCommand(id);
         break;
     case IDM_REFACTOR_RENAME:

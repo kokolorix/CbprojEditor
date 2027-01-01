@@ -21,7 +21,23 @@ struct Object {
     std::vector<std::byte> bytes; ///< In place of the address, for a value that is in a register.
     int bitPosition = -1;         ///< Of a bit field.
     ULONG bits = 0;
+
+    /// What is not in the .pdb files has type information of Delphi, which lies in the program.
+    enum class Kind {
+        Typed,
+        Properties, ///< Those of the Delphi object at the address.
+        Delphi,     ///< A value with that type information.
+        Getter      ///< Likewise, but only the code tells it; the address is that of the object.
+    };
+    Kind kind = Kind::Typed;
+    ULONG64 info = 0;          ///< TTypeInfo.
+    ULONG64 code = 0;          ///< For Kind::Getter.
+    std::optional<int> index;  ///< Its parameter, if it has one.
+    bool raw = false;          ///< Without a visualizer.
 };
+
+/// The readable name of a function of Delphi; others stay as they are.
+std::wstring FunctionName(std::wstring name);
 
 /// As it is shown.
 struct Description {
@@ -52,6 +68,16 @@ public:
     std::optional<Object> Find(const Object& object, const std::wstring& name) const;
     std::optional<Object> Element(const Object& object, long long index) const;
     std::optional<long long> Integer(const Object& object) const;
+    /// The object of a class, also that which a pointer points to.
+    std::optional<Object> Instance(const Object& object) const;
+    /// That object as the one of its class and of each base class, with their names.
+    std::vector<Member> Classes(const Object& instance) const;
+    /// The function that a method pointer or a getter calls.
+    std::wstring SymbolName(ULONG64 address) const;
+
+    /// Where a function of Delphi returns a value of this type.
+    enum class ResultPlace { Rax, Xmm, Memory, None };
+    ResultPlace DelphiResultPlace(ULONG64 info) const;
 
     /// Of a class of Delphi and its message, if the address is that of an exception object. Otherwise empty.
     std::wstring DelphiClass(ULONG64 object) const;
@@ -94,6 +120,20 @@ private:
     };
     std::optional<Range> Elements(const Object& object, const std::wstring& name) const;
     void AddMembers(const Object& object, std::vector<Member>& members) const;
+    std::optional<std::wstring> SetElements(const Object& object, const std::wstring& name) const;
+
+    // See DebugProperties.cpp
+    ULONG64 DelphiSelf(ULONG64 object) const;
+    ULONG64 DelphiClassInfo(ULONG64 object) const;
+    std::wstring DelphiName(ULONG64 address) const;
+    ULONG64 DelphiTypeData(ULONG64 info) const;
+    std::optional<size_t> DelphiSize(ULONG64 info) const;
+    std::wstring DelphiEnumerator(ULONG64 info, long long value) const;
+    std::optional<Member> DelphiProperty(ULONG64 object, ULONG64 property) const;
+    std::vector<Member> DelphiProperties(ULONG64 object) const;
+    Description DescribeDelphi(const Object& object) const;
+    ULONG64 DelphiTarget(const Object& object) const;
+    std::optional<long long> DelphiInteger(const Object& object) const;
 
     HANDLE process_ = nullptr;
     ReadMemory read_;

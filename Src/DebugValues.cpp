@@ -326,6 +326,9 @@ std::wstring Values::Text(ULONG64 address, size_t unit, std::optional<size_t> le
 
 std::optional<long long> Values::Integer(const Object& original) const
 {
+    if (original.kind != Object::Kind::Typed) {
+        return DelphiInteger(original);
+    }
     const Object object = Resolved(original);
     const ULONG tag = Tag(object);
     const size_t size = Size(object);
@@ -532,6 +535,56 @@ std::optional<Values::Range> Values::Elements(const Object& object, const std::w
     return range;
 }
 
+/// Of a System::Set, by their names. Nothing for other classes.
+std::optional<std::wstring> Values::SetElements(const Object& object, const std::wstring& name) const
+{
+    constexpr std::wstring_view kSet = L"System::Set<";
+    const size_t size  = Size(object);
+    const size_t comma = name.find(L',');
+    if (!name.starts_with(kSet) || comma == name.npos || size == 0 || size > 32) {
+        return std::nullopt;
+    }
+    std::wstring element = name.substr(kSet.size(), comma - kSet.size());
+    if (element.starts_with(L"enum ")) {
+        element.erase(0, 5);
+    }
+    // The least element is the next parameter, such as "(System::Classes::TComponentStateItem)0".
+    const size_t digits = name.find_first_of(L"0123456789", name.find(L')', comma) == name.npos ? comma : name.find(L')', comma));
+    const long long least = digits == name.npos ? 0 : std::wcstoll(name.c_str() + digits, nullptr, 10) / 8 * 8;
+    std::vector<BYTE> bytes(size);
+    if (!Read(object, 0, bytes.data(), size)) {
+        return std::nullopt;
+    }
+    const HMODULE library = GetModuleHandleW(L"dbghelp.dll");
+    static const auto find = library ? reinterpret_cast<decltype(&SymGetTypeFromNameW)>(
+                                           reinterpret_cast<void*>(GetProcAddress(library, "SymGetTypeFromNameW")))
+                                     : nullptr;
+    alignas(SYMBOL_INFOW) BYTE buffer[sizeof(SYMBOL_INFOW) + 2 * MAX_SYM_NAME]{};
+    auto* symbol         = reinterpret_cast<SYMBOL_INFOW*>(buffer);
+    symbol->SizeOfStruct = sizeof(SYMBOL_INFOW);
+    symbol->MaxNameLen   = MAX_SYM_NAME;
+    std::vector<std::pair<long long, std::wstring>> names;
+    if (find && find(process_, object.module, element.c_str(), symbol)) {
+        for (const ULONG child : ChildIds(object.module, symbol->TypeIndex)) {
+            VARIANT variant{};
+            VARIANT wide{};
+            if (TypeInfo(process_, object.module, child, TI_GET_VALUE, &variant) &&
+                SUCCEEDED(VariantChangeType(&wide, &variant, 0, VT_I8))) {
+                names.emplace_back(wide.llVal, Name(object.module, child));
+            }
+        }
+    }
+    std::wstring text;
+    for (size_t i = 0; i < 8 * size; ++i) {
+        if (bytes[i / 8] >> (i % 8) & 1) {
+            const long long value = static_cast<long long>(i) + least;
+            const auto found = std::ranges::find(names, value, &std::pair<long long, std::wstring>::first);
+            text += (text.empty() ? L"" : L", ") + (found == names.end() ? std::to_wstring(value) : found->second);
+        }
+    }
+    return L"{" + text + L"}";
+}
+
 /// The first members that have no others inside.
 std::wstring Values::Summary(const Object& object) const
 {
@@ -564,6 +617,9 @@ std::wstring Values::Summary(const Object& object) const
 
 Description Values::Describe(const Object& original) const
 {
+    if (original.kind != Object::Kind::Typed) {
+        return DescribeDelphi(original);
+    }
     Description result;
     result.type = Short(TypeName(original.module, original.type));
     const Object object = Resolved(original);
@@ -603,6 +659,8 @@ Description Values::Describe(const Object& original) const
             result.value = L"<cannot be read>";
         } else if (const std::optional<std::wstring> text = StringClass(object, name)) {
             result.value = *text;
+        } else if (const std::optional<std::wstring> elements = SetElements(object, name)) {
+            result.value = *elements;
         } else if (const std::optional<Range> range = Elements(object, name)) {
             result.value      = std::format(L"{{size={}}}", range->count);
             result.expandable = range->count > 0;
@@ -668,6 +726,9 @@ void Values::AddMembers(const Object& object, std::vector<Member>& members) cons
 
 std::optional<Object> Values::Dereference(const Object& original) const
 {
+    if (original.kind != Object::Kind::Typed) {
+        return std::nullopt;
+    }
     const Object object = Resolved(original);
     const ULONG tag = Tag(object);
     const std::optional<DWORD> below = Info<DWORD>(object.module, object.type, TI_GET_TYPEID);
@@ -681,6 +742,9 @@ std::optional<Object> Values::Dereference(const Object& original) const
 
 std::optional<Object> Values::Element(const Object& original, long long index) const
 {
+    if (original.kind != Object::Kind::Typed) {
+        return std::nullopt;
+    }
     const Object object = Resolved(original);
     if (Tag(object) == kTagUdt) {
         const std::optional<Range> range = Elements(object, TypeName(object.module, object.type));
@@ -703,6 +767,14 @@ std::optional<Object> Values::Element(const Object& original, long long index) c
 
 std::optional<Object> Values::Find(const Object& original, const std::wstring& name) const
 {
+    const auto property = [this, &name](ULONG64 address) -> std::optional<Object> {
+        const std::vector<Member> properties = DelphiProperties(address);
+        const auto found = std::ranges::find(properties, name, &Member::name);
+        return found == properties.end() ? std::nullopt : std::optional(found->object);
+    };
+    if (original.kind != Object::Kind::Typed) {
+        return property(DelphiTarget(original));
+    }
     Object object = Resolved(original);
     if (Tag(object) == kTagPointer) {
         const std::optional<Object> target = Dereference(object);
@@ -718,11 +790,48 @@ std::optional<Object> Values::Find(const Object& original, const std::wstring& n
     AddMembers(object, members);
     // That of the class itself hides the one of a base class.
     const auto found = std::find_if(members.rbegin(), members.rend(), [&name](const Member& member) { return member.name == name; });
-    return found == members.rend() ? std::nullopt : std::optional(found->object);
+    return found != members.rend() ? std::optional(found->object) : property(object.address);
+}
+
+std::optional<Object> Values::Instance(const Object& original) const
+{
+    if (original.kind != Object::Kind::Typed) {
+        return std::nullopt;
+    }
+    Object object = Resolved(original);
+    if (Tag(object) == kTagPointer) {
+        const std::optional<Object> target = Dereference(object);
+        if (!target) {
+            return std::nullopt;
+        }
+        object = Resolved(*target);
+    }
+    return Tag(object) == kTagUdt ? std::optional(std::move(object)) : std::nullopt;
+}
+
+std::vector<Member> Values::Classes(const Object& instance) const
+{
+    std::vector<Member> classes{{TypeName(instance.module, instance.type), instance}};
+    for (size_t i = 0; i < classes.size() && classes.size() < 100; ++i) {
+        const Object object = classes[i].object;
+        for (const ULONG child : ChildIds(object.module, object.type)) {
+            const DWORD type   = Info<DWORD>(object.module, child, TI_GET_TYPEID).value_or(0);
+            const auto offset = Info<DWORD>(object.module, child, TI_GET_OFFSET);
+            if (Info<DWORD>(object.module, child, TI_GET_SYMTAG) != kTagBaseClass || type == 0 || !offset || object.address == 0) {
+                continue;
+            }
+            classes.push_back({TypeName(object.module, type),
+                               Object{.module = object.module, .type = type, .address = object.address + *offset}});
+        }
+    }
+    return classes;
 }
 
 std::vector<Member> Values::Children(const Object& original) const
 {
+    if (original.kind != Object::Kind::Typed) {
+        return DelphiProperties(DelphiTarget(original));
+    }
     Object object = Resolved(original);
     std::vector<Member> children;
     if (Tag(object) == kTagPointer) {
@@ -756,6 +865,9 @@ std::vector<Member> Values::Children(const Object& original) const
         return children;
     }
     if (tag == kTagUdt) {
+        if (DelphiClassInfo(object.address) >= 0x10000) {
+            children.push_back({L"Properties", Object{.address = object.address, .kind = Object::Kind::Properties}});
+        }
         AddMembers(object, children);
     }
     return children;
@@ -765,28 +877,28 @@ std::vector<Member> Values::Children(const Object& original) const
 
 /// An object of Delphi begins with the address of its class, which has a pointer to itself at a negative offset. The name is
 /// eight pointers after that. The offset depends on the version, so it is looked for.
+ULONG64 Values::DelphiClassInfo(ULONG64 object) const
+{
+    const ULONG64 self = DelphiSelf(object);
+    return self == 0 ? 0 : At<ULONG64>(self + 32).value_or(0);
+}
+
 std::wstring Values::DelphiClass(ULONG64 object) const
 {
+    const ULONG64 self = DelphiSelf(object);
+    return self == 0 ? std::wstring() : DelphiName(At<ULONG64>(self + 64).value_or(0));
+}
+
+/// Where the class has the pointer to itself; 0 if the object is none of Delphi.
+ULONG64 Values::DelphiSelf(ULONG64 object) const
+{
     const ULONG64 type = object == 0 ? 0 : At<ULONG64>(object).value_or(0);
-    if (type < 0x10000) {
-        return {};
-    }
     for (const ULONG64 offset : {176u, 200u, 184u, 192u, 208u}) {
-        if (At<ULONG64>(type - offset) != type) {
-            continue;
+        if (type >= 0x10000 && At<ULONG64>(type - offset) == type) {
+            return type - offset;
         }
-        const ULONG64 name = At<ULONG64>(type - offset + 64).value_or(0); // a ShortString
-        const BYTE length  = name == 0 ? BYTE{0} : At<BYTE>(name).value_or(0);
-        std::string text(length, '\0');
-        if (length == 0 || read_(name + 1, text.data(), length) != length ||
-            !std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) > ' '; })) {
-            return {};
-        }
-        std::wstring wide(length, L'\0');
-        wide.resize(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, text.data(), length, wide.data(), length)));
-        return wide;
     }
-    return {};
+    return 0;
 }
 
 /// The message is the first field.

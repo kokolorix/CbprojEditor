@@ -574,16 +574,50 @@ Breakpoints can be changed while the program runs.
 When the program stops, the file opens at that line, which has a yellow arrow. The pane *Debug* below the file (View → Debug)
 shows
 
-- the **threads** of the program and the **calls** that led there. Those without source are gray. Selecting another call shows
-  its line, with a green arrow, and its variables.
+- the **threads** of the program and, with the tab *Call Stack*, the **calls** that led there. Those without source, or with
+  one of C++Builder, are gray. The button *External Code*, also Debug → Show External Code, turns them into one line for
+  those that follow each other. Selecting another call shows its line, with a green arrow, and its variables.
+- with the tab *Parallel Stacks* the calls of **all threads** in one picture. What several threads have in common is in one
+  box, and above it is how each goes on. A click selects a call, a double click goes to its source, and the context menu has
+  the threads of a box. Ctrl and the mouse wheel change the size, dragging the background moves the picture.
+- with the tab *Breakpoints* a list of them, also without a program. A double click goes to the source, Del removes one.
 - the **variables** of the call: parameters, local ones and `this`. What has changed since the last stop is red. Strings of
-  C++Builder and of the standard library are shown as text, `std::vector` and `DynamicArray` with their elements, and an
-  object of Delphi with the name of its class.
+  C++Builder and of the standard library are shown as text, `std::vector` and `DynamicArray` with their elements, `Set` with
+  the names of what is in it, and an object of Delphi with the name of its class.
 - the **watches**: expressions that stay there. Enter in the field at the top adds one, Debug → Add Watch the name at the
   caret, and Del removes one.
 
+The **filter** above the variables leaves only those with the text in their name, value or type. It looks into the objects at
+the top level, such as `this`, and below that into what was expanded before.
+
+Objects of Delphi, such as those of the VCL, have a node **Properties** with the published and public properties of their real
+class, also if the variable is only a `TObject*`. Many are read from a field. Others, such as `Caption`, have a function for
+that, which is only called when the property is expanded. The whole program runs for that moment, for two seconds at most.
+This is possible in the thread that has stopped at a breakpoint or after a step.
+
 The value of a variable under the mouse appears in the file, also of a selected expression. An expression can have
-members (`.` and `->`), elements (`[2]`, `[i]`) and `*`, but no calculations and no calls.
+members and properties (`.` and `->`), elements (`[2]`, `[i]`) and `*`, but no calculations and no calls.
+
+**Visualizers** tell how the objects of a class are shown. They are `.natvis` files as for Visual Studio, in the folder of the
+project or for all projects in the folder `Visualizers` beside the settings, and are read when a program is started:
+
+```xml
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+  <Type Name="Invoice">
+    <DisplayString Condition="paid">{number} (paid)</DisplayString>
+    <DisplayString>{number}: {total}</DisplayString>
+    <Expand>
+      <Item Name="Customer">customer-&gt;name</Item>
+      <ArrayItems><Size>count</Size><ValuePointer>items</ValuePointer></ArrayItems>
+    </Expand>
+  </Type>
+</AutoVisualizer>
+```
+
+They can have `DisplayString`, `Item`, `ArrayItems`, `IndexListItems`, `LinkedListItems` and `ExpandedItem`. The expressions are
+those of above; a `Condition` can also compare two of them and join comparisons with `&&` and `||`. A class without a
+visualizer uses that of its base class. *[Raw View]* has the fields themselves. `TStringList` and `TList` have a visualizer
+already.
 
 *Step into* passes over functions without source, such as those of the VCL. A step at the end of an event handler lets the
 program run on until something else stops it.

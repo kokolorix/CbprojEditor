@@ -375,6 +375,15 @@
     <ClCompile Include="Src\DebugFile.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\DebugProperties.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ParallelStacks.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Visualizers.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\DebugValues.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -863,6 +872,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\DebugFile.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\ParallelStacks.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Visualizers.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\DebugValues.h">
