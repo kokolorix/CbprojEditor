@@ -201,6 +201,7 @@ void FileView::ShowNextEdit()
         if (sci_(SCI_POINTXFROMPOSITION, 0, end) + sci_(SCI_TEXTWIDTH, kNewStyle, beside.c_str()) < client.right) {
             sci_(SCI_EOLANNOTATIONSETTEXT, edit.line, beside.c_str());
             sci_(SCI_EOLANNOTATIONSETSTYLE, edit.line, kNewStyle);
+            sci_(SCI_SETCARETLINEFRAME, static_cast<uptr_t>(std::max(Scale(1), 1))); // filled, it would hide the color of the new line
             return;
         }
     }
@@ -219,16 +220,21 @@ void FileView::ClearNextEdit()
         sci_(SCI_SETINDICATORCURRENT, static_cast<uptr_t>(indicator));
         sci_(SCI_EOLANNOTATIONCLEARALL);
         sci_(SCI_ANNOTATIONCLEARALL);
+        sci_(SCI_SETCARETLINEFRAME, 0);
     }
 }
 
-/// Also what Claude is still asked for.
+/// Also what Claude is still asked for, and what the status bar tells about it.
 void FileView::DropNextEdit()
 {
     KillTimer(hwnd_, kEditTimer);
+    const bool told = nextEdit_ || (editClient_.Running() && editAsked_);
     editClient_.Cancel();
     nextEdit_.reset();
     ClearNextEdit();
+    if (told) {
+        Tell({});
+    }
 }
 
 /// The user does not want it. It does not come again by itself.
@@ -241,7 +247,6 @@ void FileView::DismissNextEdit()
         dismissed_.push_back(DismissalOf(*nextEdit_));
     }
     DropNextEdit();
-    Tell({});
 }
 
 /// The caret or the text has changed.
@@ -252,11 +257,7 @@ void FileView::UpdateNextEdit()
         const sptr_t caret = sci_(SCI_GETCURRENTPOS);
         if (typed || !sci_(SCI_GETSELECTIONEMPTY) ||
             sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret)) != sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(editCaret_))) {
-            const bool told = nextEdit_ || editAsked_;
             DropNextEdit();
-            if (told) {
-                Tell({});
-            }
         }
     }
     if (typed) {
@@ -289,5 +290,4 @@ void FileView::TakeNextEdit()
     sci_(SCI_SETEMPTYSELECTION, change.caret);
     sci_(SCI_CHOOSECARETX);
     sci_(SCI_SCROLLCARET);
-    Tell({});
 }
