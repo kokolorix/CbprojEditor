@@ -499,8 +499,9 @@ std::vector<PropertySection> ConfigurationSections(const std::wstring& key, cons
 std::vector<PropertySection> PackageSections(const Settings& settings, const std::vector<ConfigurationItem>& items,
                                              const std::vector<std::wstring>& platforms,
                                              const std::wstring& activeConfiguration, const std::wstring& activePlatform,
-                                             bool linked)
+                                             const Values& values)
 {
+    const bool linked = EqualNoCase(ValueOf(values, L"UsePackages"), L"true");
     const auto levelText = [](const ConfigurationItem& item, const std::wstring& platform) {
         return (item.name == L"Base" ? L"All configurations" : item.name) + L", " +
                (platform.empty() ? L"all platforms" : PlatformDisplayName(platform));
@@ -530,6 +531,13 @@ std::vector<PropertySection> PackageSections(const Settings& settings, const std
     }
     std::vector<PropertySection> sections{{L"Runtime packages for " + activeConfiguration + L", " + PlatformDisplayName(activePlatform),
                                            {{L"Link with runtime packages", linked ? L"true" : L"false"}, {L"Set for", source}}}};
+    const std::wstring framework = ValueOf(values, L"FrameworkType");
+    if (linked && (EqualNoCase(framework, L"VCL") || EqualNoCase(framework, L"FMX")) &&
+        SplitList(ValueOf(values, L"LinkPackageImports")).empty()) { // see references::CompleteLists()
+        sections.front().properties.push_back(
+            {L"Missing", L"LinkPackageImports is empty, so only rtl.bpi is linked. Switch Link with Runtime Packages off and "
+                         L"on again to fill it."});
+    }
     for (const ConfigurationItem& item : items) {
         std::vector<std::wstring> all{std::wstring()};
         all.insert(all.end(), platforms.begin(), platforms.end());
@@ -1173,7 +1181,7 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
     if (extension != L".bpl" && extension != L".lib") {
         project.runtimePackages = EqualNoCase(ValueOf(values, L"UsePackages"), L"true");
         project.packageSections = PackageSections(settings, configurations, allPlatforms, project.activeConfiguration,
-                                                  activePlatform, project.runtimePackages);
+                                                  activePlatform, values);
     }
 
     // "Base" is the root that Debug and Release derive from, not a configuration one can build.

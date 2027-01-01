@@ -6923,7 +6923,7 @@ void MainWindow::ChangeOptions()
     };
     const std::optional<ProjectOptions> changed =
         EditOptions(hwnd_, path, mainSource, {std::move(*editor), start}, level, values,
-                    packages ? OptionsPage::RuntimePackages : OptionsPage::First);
+                    packages && linkable ? OptionsPage::RuntimePackages : OptionsPage::First);
     if (!changed) {
         return;
     }
