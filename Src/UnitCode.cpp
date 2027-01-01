@@ -1091,7 +1091,10 @@ Uses FindUses(std::string_view text, std::string_view className, std::string_vie
                         scope.owner = tokens[name - 2].text;
                     }
                 }
-                shadows = shadows || (tokens[j].text == member && Declares(tokens, j));
+                // The name of a method with its body in the class is the member itself.
+                const bool itself = scope.kind != Scope::Kind::Function && tokens[j + 1].text == "(" && inside &&
+                                    scopes.back().kind == Scope::Kind::Class && scopes.back().owner == className;
+                shadows = shadows || (tokens[j].text == member && !itself && Declares(tokens, j));
             }
             scope.shadowed = shadows && scope.kind != Scope::Kind::Class;
             scopes.push_back(scope);

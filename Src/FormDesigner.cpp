@@ -841,11 +841,13 @@ void FormDesigner::OnViewEnter()
     }
 }
 
-std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring& value)
+std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring& entered)
 {
     if (!model_) {
         return {};
     }
+    const bool none = tabs_.Active() == kEventsTab && EqualNoCase(entered, L"nil"); // no name for a method
+    const std::wstring value = none ? L"" : entered;
     try {
         if (row.path == L"Name" && selection_.items.empty() && tabs_.Active() == kPropertiesTab) {
             Rename(*Selected().front(), value);
