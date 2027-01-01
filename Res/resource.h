@@ -298,6 +298,18 @@
 #define IDC_CLAUDE_PREVIEW         1834
 #define IDC_CLAUDE_ASK             1835
 
+#define IDD_PLATFORM               140
+#define IDC_PLATFORM_LIST          1841
+#define IDC_PLATFORM_ACTIVE        1842
+
+#define IDD_OPTION_SET             141
+#define IDC_OPTION_SET_FILE        1851
+#define IDC_OPTION_SET_BROWSE      1852
+#define IDC_OPTION_SET_REFERENCE   1853
+#define IDC_OPTION_SET_REPLACE     1854
+#define IDC_OPTION_SET_KEEP        1855
+#define IDC_OPTION_SET_NOTE        1856
+
 #define IDD_UNITS                  134
 #define IDC_UNITS_NAME             1701
 #define IDC_UNITS_LIST             1702
@@ -365,6 +377,11 @@
 #define IDM_COPY_FULL         41108
 #define IDM_REFERENCE_ADD     41109
 #define IDM_RUNTIME_PACKAGES  41110
+#define IDM_CONFIGURATION_NEW 41111
+#define IDM_OPTION_SET_NEW    41112
+#define IDM_OPTION_SET_APPLY  41113
+#define IDM_PLATFORM_ADD      41114
+#define IDM_PLATFORM_DELETE   41115
 #define IDM_PROJECT_OPTIONS   41201
 #define IDM_PROJECT_RUN       41202
 #define IDM_BUILD_GROUP       41203

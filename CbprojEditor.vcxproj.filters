@@ -273,6 +273,15 @@
     <ClCompile Include="Src\FolderDialog.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowLevels.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\OptionSetDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\PlatformDialog.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Guidelines.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -755,6 +764,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\FolderDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\OptionSetDialog.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\PlatformDialog.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Guidelines.h">

@@ -216,6 +216,9 @@
     <ClCompile Include="Src\StudioVariables.cpp" />
     <ClCompile Include="Src\DialogText.cpp" />
     <ClCompile Include="Src\FolderDialog.cpp" />
+    <ClCompile Include="Src\MainWindowLevels.cpp" />
+    <ClCompile Include="Src\OptionSetDialog.cpp" />
+    <ClCompile Include="Src\PlatformDialog.cpp" />
     <ClCompile Include="Src\FormEdit.cpp" />
     <ClCompile Include="Src\FormItems.cpp" />
     <ClCompile Include="Src\Guidelines.cpp" />
@@ -359,6 +362,8 @@
     <ClInclude Include="Src\StudioVariables.h" />
     <ClInclude Include="Src\DialogText.h" />
     <ClInclude Include="Src\FolderDialog.h" />
+    <ClInclude Include="Src\OptionSetDialog.h" />
+    <ClInclude Include="Src\PlatformDialog.h" />
     <ClInclude Include="Src\FormEdit.h" />
     <ClInclude Include="Src\FormItems.h" />
     <ClInclude Include="Src\Guidelines.h" />

@@ -350,6 +350,17 @@ change. Without a change the file is not written at all.
 - **Option sets:** the same goes for the options of an `.optset`, on its own node
   in the tree. A change is saved in that file and applies to all projects that
   import it. Among the properties of a configuration its options are only shown.
+- **Configurations:** *New Configuration* in the context menu of *Build Configurations* adds one that derives from
+  all configurations (`Base`), on a configuration one that derives from that. It has no settings of its own at first,
+  but one that derives from `Base` takes the compiler for Win32 and the packages to link from the configurations next to it.
+- **Applying option sets:** in the same menus *New Option Set* makes an empty `.optset` that the configuration
+  imports, and *Apply Option Set* takes a file that is there already. The configuration refers to it, or gets a copy of
+  its values, which replace its own ones or only complete them. What the configuration sets itself wins over an
+  option set that it refers to.
+- **Target platforms:** *Add Platform* in the context menu of *Target Platforms* enables one, and on request makes it
+  the active one. A platform of Windows that is new to the project gets the settings that C++Builder makes for it.
+  *Delete Platform* (Del) on a platform asks, then removes all that is set for it, its build events included. At least one
+  platform stays. The options of single files and the deployment are not touched.
 - **Context menu of the tree:** each node has only the commands for itself, such as *Activate Project*
   on a project, *Add Files* and *Add New* on *Contains* and the virtual folders, *Add Projects* on
   the group and *Add Reference* on *Requires*. The Project menu has all of them for every node.
@@ -426,7 +437,7 @@ change. Without a change the file is not written at all.
   its list of projects, their targets and the calls in `Build`, `Clean` and `Make` in this order.
   Dependencies between projects stay as they are and still come first.
 
-The target platforms cannot be edited in the list, only in the text.
+The target platforms cannot be edited in the list, see *Target platforms* for the commands.
 
 Changes are kept in memory until File → Save (Ctrl+S) writes all changed files.
 Until then the title and the files concerned have a `*`, and the middle shows

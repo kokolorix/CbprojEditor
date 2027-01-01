@@ -15,6 +15,8 @@
 namespace {
 
 constexpr wchar_t kModified[] = L" *";
+constexpr wchar_t kConfigurations[] = L"Configurations"; // the identities of the nodes above all of them
+constexpr wchar_t kPlatforms[]      = L"Platforms";
 constexpr size_t kMaxMatches = 2000; // that a filter shows; nobody looks through more
 
 std::wstring WithActive(const wchar_t* text, const std::wstring& active)
@@ -263,14 +265,14 @@ std::vector<ProjectTree::Node> ProjectTree::MakeContent(const Project& project)
 {
     Node configurations = MakeNode(WithActive(L"Build Configurations", project.activeConfiguration),
                                    Icon::Configurations, {}, &project.baseSections);
-    configurations.identity = L"Configurations";
+    configurations.identity = kConfigurations;
     configurations.children = MakeOptionSets(project.baseOptionSets);
     std::ranges::move(MakeConfigurations(project.configurations, project.activeConfiguration),
                       std::back_inserter(configurations.children));
 
     Node platforms = MakeNode(WithActive(L"Target Platforms", PlatformDisplayName(project.activePlatform)),
                               Icon::Platforms, {}, &project.platformSections);
-    platforms.identity = L"Platforms";
+    platforms.identity = kPlatforms;
     for (const TargetPlatform& platform : project.platforms) {
         platforms.children.push_back(
             MakeNode(PlatformDisplayName(platform.name), Icon::Platform, {}, &platform.sections));
@@ -332,10 +334,10 @@ std::vector<ProjectTree::Node> ProjectTree::MakeLevels(const ProjectGroup& group
         return node;
     };
     std::vector<Node> nodes;
-    nodes.push_back(make(L"Build Configurations", Icon::Configurations, L"Configurations", Icon::Configuration,
+    nodes.push_back(make(L"Build Configurations", Icon::Configurations, kConfigurations, Icon::Configuration,
                          ConfigurationNames, &Project::activeConfiguration, &Node::configuration,
                          [](const std::wstring& name) { return name; }));
-    nodes.push_back(make(L"Target Platforms", Icon::Platforms, L"Platforms", Icon::Platform, PlatformNames,
+    nodes.push_back(make(L"Target Platforms", Icon::Platforms, kPlatforms, Icon::Platform, PlatformNames,
                          &Project::activePlatform, &Node::platform, PlatformDisplayName));
     std::erase_if(nodes, [](const Node& node) { return node.children.empty(); });
     return nodes;
@@ -875,6 +877,18 @@ const std::wstring* ProjectTree::SelectedPlatform() const
     return info ? info->platform : nullptr;
 }
 
+bool ProjectTree::ConfigurationsNodeSelected() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info && info->identity == kConfigurations && SelectedProject();
+}
+
+bool ProjectTree::PlatformsNodeSelected() const
+{
+    const Node* info = Info(TreeView_GetSelection(tree_));
+    return info && info->identity == kPlatforms && SelectedProject();
+}
+
 const Project* ProjectTree::SelectedProject() const
 {
     for (HTREEITEM item = TreeView_GetSelection(tree_); item; item = TreeView_GetParent(tree_, item)) {
@@ -1098,6 +1112,16 @@ bool ProjectTree::Select(const std::filesystem::path& project, const std::filesy
 void ProjectTree::SelectFolder(const std::wstring& id)
 {
     SelectInProject([&id](const Node& node) { return node.folder && EqualNoCase(node.folder->id, id); });
+}
+
+void ProjectTree::SelectConfiguration(const std::wstring& name)
+{
+    SelectInProject([&name](const Node& node) { return node.configuration && EqualNoCase(*node.configuration, name); });
+}
+
+void ProjectTree::SelectPlatform(const std::wstring& name)
+{
+    SelectInProject([&name](const Node& node) { return node.platform && EqualNoCase(*node.platform, name); });
 }
 
 bool ProjectTree::ProjectNodeSelected() const
