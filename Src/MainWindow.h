@@ -149,6 +149,7 @@ private:
     void OnExplorerFocus() override { OnFilterFocus(); }
     void OnTabSelected(size_t index) override { ActivateDocument(TabDocument(index), true); }
     void OnTabClosed(size_t index) override { CloseDocument(TabDocument(index)); }
+    void OnTabKept(size_t index) override { KeepDocument(TabDocument(index)); }
     void OnTabMaximized(size_t index) override;
     void OnTabFloated(size_t index) override { FloatDocument(TabDocument(index)); }
     void OnTabMoved(size_t from, size_t to) override;
