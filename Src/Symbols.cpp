@@ -307,6 +307,20 @@ private:
         }
     }
 
+    /// See Include::needs. Of a condition that can hold without the macro nothing.
+    static std::string_view NeededMacro(std::string_view condition)
+    {
+        if (condition.find('!') != condition.npos || condition.find("||") != condition.npos) {
+            return {};
+        }
+        for (const Token& token : cpp::Tokens(condition)) {
+            if (token.text.starts_with("INC_") && token.text.ends_with("_HEADERS")) {
+                return token.text;
+            }
+        }
+        return {};
+    }
+
     void Directive(std::string_view piece, size_t at)
     {
         size_t begin = piece.find_first_not_of("# \t");
@@ -325,7 +339,9 @@ private:
         if (word == "include" || word == "import") {
             const size_t end = next == piece.npos ? next : piece.find_first_of(piece[next] == '<' ? ">\n" : "\"\n", next + 1);
             if (end != piece.npos && (piece[next] == '<' || piece[next] == '"') && piece[end] != '\n') {
-                file_.includes.push_back({file_.Keep(piece.substr(next + 1, end - next - 1)), at + next + 1});
+                const auto needed = std::ranges::find_if(needs_, [](std::string_view macro) { return !macro.empty(); });
+                file_.includes.push_back({file_.Keep(piece.substr(next + 1, end - next - 1)), at + next + 1,
+                                          needed == needs_.end() ? std::string_view() : file_.Keep(*needed)});
             }
         } else if (word == "define" && next != piece.npos) {
             if (const std::string_view name = wordAt(next); !name.empty()) {
@@ -339,10 +355,17 @@ private:
         } else if (word.starts_with("if")) {
             const bool never = word == "if" && next != piece.npos && wordAt(next) == "0";
             items_.push_back({{piece, at}, never ? Mark::Never : Mark::If});
+            needs_.push_back(word == "ifndef" ? std::string_view() : NeededMacro(piece));
         } else if (word.starts_with("el")) {
+            if (!needs_.empty()) {
+                needs_.back() = word == "else" ? std::string_view() : NeededMacro(piece);
+            }
             items_.push_back({{piece, at}, Mark::Else});
         } else if (word == "endif") {
             items_.push_back({{piece, at}, Mark::End});
+            if (!needs_.empty()) {
+                needs_.pop_back();
+            }
         }
     }
 
@@ -1115,6 +1138,7 @@ private:
     std::string_view text_;
     std::vector<Item> items_;
     State state_;
+    std::vector<std::string_view> needs_; ///< For each open #if, see Include.
     std::vector<Branch> branches_;
     std::optional<Scope> closed_; ///< The class or enumeration that has just ended.
     size_t closedAt_ = 0;

@@ -43,6 +43,9 @@ struct Symbol {
 struct Include {
     std::string_view name; ///< As written, such as "boost\foreach.hpp".
     size_t at = 0;         ///< Of the name in the text.
+    /// The macro without which the headers of C++Builder leave it out, such as "INC_VCLDB_HEADERS" in basepch0.h; empty if
+    /// there is none.
+    std::string_view needs;
 };
 
 /// The symbols of a file. The texts in them belong to it, not to the text it was read from.
