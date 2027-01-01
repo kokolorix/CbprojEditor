@@ -73,7 +73,11 @@ Panel MainWindow::PanelOnTop(Zone zone) const
         return PanelOf(view_.pages.Active(zone == Zone::Right));
     }
     const std::vector<Panel> panels = BottomPanels();
-    return panels.empty() || std::ranges::find(panels, bottomTop_) != panels.end() ? bottomTop_ : panels.front();
+    const auto present = [&panels](Panel panel) { return std::ranges::find(panels, panel) != panels.end(); };
+    if (bottomTop_ == Panel::Stacks && !present(Panel::Stacks) && present(Panel::Debug)) {
+        return Panel::Debug; // that belongs to the picture, which was closed or has got a window of its own
+    }
+    return panels.empty() || present(bottomTop_) ? bottomTop_ : panels.front();
 }
 
 /// Those with a tab below the file.
