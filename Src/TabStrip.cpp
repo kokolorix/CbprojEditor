@@ -4,6 +4,7 @@
 #include <uxtheme.h>
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 #include "Theme.h"
@@ -173,19 +174,35 @@ int TabStrip::Height() const
     return metrics.tmHeight + Scale(10);
 }
 
+int TabStrip::Width() const
+{
+    HDC dc = GetDC(hwnd_);
+    const HGDIOBJ previous = SelectObject(dc, font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));
+    const std::vector<int> widths = TabWidths(dc);
+    SelectObject(dc, previous);
+    ReleaseDC(hwnd_, dc);
+    return std::accumulate(widths.begin(), widths.end(), 0);
+}
+
+/// The font has to be selected.
+std::vector<int> TabStrip::TabWidths(HDC dc) const
+{
+    std::vector<int> widths;
+    for (const std::wstring& caption : captions_) {
+        SIZE size{};
+        GetTextExtentPoint32W(dc, caption.c_str(), static_cast<int>(caption.size()), &size);
+        widths.push_back(size.cx + 2 * Scale(kPadding));
+    }
+    return widths;
+}
+
 /// The font has to be selected.
 std::vector<RECT> TabStrip::TabRects(HDC dc) const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    std::vector<int> widths;
-    int total = 0;
-    for (const std::wstring& caption : captions_) {
-        SIZE size{};
-        GetTextExtentPoint32W(dc, caption.c_str(), static_cast<int>(caption.size()), &size);
-        widths.push_back(size.cx + 2 * Scale(kPadding));
-        total += widths.back();
-    }
+    const std::vector<int> widths = TabWidths(dc);
+    const int total = std::accumulate(widths.begin(), widths.end(), 0);
     std::vector<RECT> rects;
     int x = 0;
     for (int width : widths) {
@@ -209,15 +226,17 @@ int TabStrip::TabAt(POINT point) const
     return tab == rects.end() ? -1 : static_cast<int>(tab - rects.begin());
 }
 
-/// The active tab joins the page above it.
+/// The active tab joins the page above it. A strip above its page needs no line between them.
 void TabStrip::Paint(HDC dc) const
 {
     const Palette& colors = Theme::Colors();
     RECT client{};
     GetClientRect(hwnd_, &client);
     FillRect(dc, &client, Theme::Brush(colors.face));
-    const RECT line{0, 0, client.right, 1};
-    FillRect(dc, &line, Theme::Brush(colors.shadow));
+    if (!above_) {
+        const RECT line{0, 0, client.right, 1};
+        FillRect(dc, &line, Theme::Brush(colors.shadow));
+    }
 
     const int state = SaveDC(dc);
     SelectObject(dc, font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));

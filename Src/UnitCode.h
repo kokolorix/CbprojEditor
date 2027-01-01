@@ -88,6 +88,11 @@ Uses FindUses(std::string_view text, std::string_view className, std::string_vie
 std::string Rename(const std::string& text, std::string_view className, std::string_view variable,
                    std::string_view from, std::string_view to);
 
+/// Renames the class of a form and its variable wherever the code or a directive names them, but not a member of the
+/// same name of something else. Strings, comments and includes stay.
+std::string RenameForm(const std::string& text, std::string_view className, std::string_view variable,
+                       std::string_view newClass, std::string_view newVariable);
+
 /// Whether a text has a word in its code.
 bool HasWord(std::string_view text, std::string_view word);
 /// Whether it has the word anywhere but in a comment.

@@ -22,6 +22,7 @@
 #include "PropertyGrid.h"
 #include "TabStrip.h"
 #include "TextFile.h"
+#include "Unit.h"
 
 /// The designer for form files: the form in the middle and, in a panel on the right, its structure above the
 /// properties and events of what is selected. All of them show one text. A change replaces only the values that
@@ -36,6 +37,12 @@ public:
         std::string after;
     };
 
+    /// What another name of the form means for the projects.
+    struct FormRename {
+        std::vector<FormFile> files;      ///< The projects that have it and their main sources.
+        std::vector<code::FileUses> uses; ///< Where others name it, which stay as they are.
+    };
+
     class Owner {
     public:
         /// All of it is undone in one step. Returns false if the change is not possible; the user knows why then.
@@ -45,6 +52,8 @@ public:
         virtual std::vector<code::FileUses> OnFindUses(const std::filesystem::path& form, const std::string& className,
                                                        const std::string& variable,
                                                        const std::vector<std::string>& members) = 0;
+        /// Throws xml::Error if the form cannot have the name.
+        virtual FormRename OnRenameForm(const std::filesystem::path& form, const unit::Form& from, const unit::Form& to) = 0;
         /// The user wants to go on in the header or the source of the form.
         ///
         /// @param position  In the bytes of the file.
@@ -141,6 +150,7 @@ private:
     };
 
     static LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK FilterProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);
     static LRESULT CALLBACK TreeProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -179,11 +189,16 @@ private:
     };
     // These throw xml::Error with the reason if something is not possible.
     Code ReadCode() const;
-    bool Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source);
+    bool Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source,
+                std::vector<FormFile> others = {});
     form::Taken TakenNames(const Code& code, const form::Component* except = nullptr) const;
     void Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place);
     void Delete(bool ask);
     void Rename(const form::Component& component, const std::wstring& name);
+    /// The form itself, with its class.
+    void RenameForm(const std::wstring& name);
+    bool AskRename(const std::wstring& from, const std::wstring& to, const std::vector<code::FileUses>& other,
+                   const std::vector<code::FileUses>& present) const;
     void RenameMethod(const std::wstring& method, const std::wstring& name);
     /// The header and the source with a new name for a member; nothing if the user does not want it after all.
     std::optional<std::pair<std::string, std::string>> RenameInCode(const Code& code, const std::wstring& from,
@@ -242,6 +257,9 @@ private:
     const Node* NodeOf(HTREEITEM item) const;
     LRESULT OnTreeDraw(NMTVCUSTOMDRAW& draw) const;
     void ShowRows();
+    std::wstring FilterText() const;
+    /// Removes the filter if it hides the row.
+    void NeedRow(const std::wstring& path);
     void ShowStructure();
     void AppendNodes(const form::Component& component, int depth, std::vector<Node>& nodes) const;
     void AppendItems(const form::Selection& owner, const std::vector<const dfm::Owner*>& layers, int depth,
@@ -270,7 +288,8 @@ private:
     PropertyGrid grid_;
     PaletteView palette_; ///< In place of the grid.
     enum Tab { kPropertiesTab, kEventsTab, kPaletteTab };
-    TabStrip tabs_;
+    TabStrip tabs_;         ///< Above the page.
+    HWND filter_ = nullptr; ///< Beside the tabs if there is room, otherwise below them. The palette has its own.
     const vcl::Creation* tool_ = nullptr; ///< What the next click on the form adds.
     bool dropping_ = false;               ///< Components are dragged in the structure.
     static constexpr UINT kJumpMessage = WM_APP + 1;

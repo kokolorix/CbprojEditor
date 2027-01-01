@@ -81,6 +81,7 @@ struct Object : Owner {
     std::wstring name; ///< May be empty.
     std::wstring className;
     Span nameSpan;
+    Span classSpan;
     std::vector<std::unique_ptr<Object>> children;
 };
 

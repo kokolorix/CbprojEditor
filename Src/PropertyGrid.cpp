@@ -342,7 +342,7 @@ void PropertyGrid::OnButtonDown(POINT point, bool twice)
 void PropertyGrid::Show(const std::wstring& title, std::vector<form::Row> rows, bool editable)
 {
     CloseEditor(false, true);
-    const bool other = title != title_;
+    const bool other = title != title_ || rows.size() != rows_.size();
     title_    = title;
     rows_     = std::move(rows);
     editable_ = editable;
@@ -362,6 +362,11 @@ void PropertyGrid::Show(const std::wstring& title, std::vector<form::Row> rows, 
 const form::Row* PropertyGrid::Selected() const
 {
     return selected_ >= 0 && selected_ < static_cast<int>(rows_.size()) ? &rows_[static_cast<size_t>(selected_)] : nullptr;
+}
+
+bool PropertyGrid::Has(const std::wstring& path) const
+{
+    return std::ranges::any_of(rows_, [&path](const form::Row& row) { return EqualNoCase(row.path, path); });
 }
 
 void PropertyGrid::Select(const std::wstring& path)

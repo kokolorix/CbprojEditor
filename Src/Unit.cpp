@@ -12,6 +12,7 @@
 #include "CppText.h"
 #include "Project.h"
 #include "TextFile.h"
+#include "UnitCode.h"
 #include "Xml.h"
 
 namespace fs = std::filesystem;
@@ -893,6 +894,20 @@ std::string AddUseForm(const std::string& text, const fs::path& directory, const
     const std::string line = indent + "USEFORM(\"" + path + "\", " + form + ");" + type;
     const bool open = at > 0 && text[at - 1] != '\n'; // the last line of the file, without an end
     return text.substr(0, at) + (open ? end + line : line + end) + text.substr(at);
+}
+
+std::string RenameUseForm(const std::string& text, const fs::path& directory, const fs::path& source, const Form& from,
+                          const Form& to)
+{
+    if (text.find("USEFORM") == std::string::npos) {
+        return text;
+    }
+    CheckEditable(directory, text);
+    const UINT codePage = CodePageOf(text);
+    const bool used = std::ranges::any_of(FindUseForms(text), [&](const UseForm& use) {
+        return use.form == from.name && Stands(use, directory, source, codePage);
+    });
+    return used ? code::RenameForm(text, from.className, from.name, to.className, to.name) : text;
 }
 
 std::string RemoveUseForm(const std::string& text, const fs::path& directory, const fs::path& source)

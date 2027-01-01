@@ -77,6 +77,8 @@ std::vector<Row> Rows(const Model& model, const Target& target, bool events, con
 std::vector<Row> CommonRows(const Model& model, const Components& components, bool events, const std::set<std::wstring>& expanded);
 /// The row for the same property among other ones, or nullptr.
 const Row* FindRow(const std::vector<Row>& rows, const Row& like);
+/// The rows whose name contains the text, in any letter case, with those above and below them. An empty text keeps all.
+std::vector<Row> Filtered(std::vector<Row> rows, const std::wstring& text);
 /// Of a list of strings.
 std::vector<std::wstring> StringsOf(const Target& target, const Row& row);
 

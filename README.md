@@ -776,6 +776,10 @@ forms above are looked up through the headers of the project.
 - **Delete, rename, copy:** Del deletes, F2 or the property *Name* renames, and
   Ctrl+X, Ctrl+C and Ctrl+V use the text format of C++Builder. In the tree a
   component can be dragged into another parent.
+- **Rename the form:** F2 or the property *Name* does so for the form itself, too. As in C++Builder, its
+  class is then `T` with the new name. The header, the source, the `.cbproj` files of the open projects that have the
+  form and their main sources (`USEFORM`, `CreateForm`) change along, in one step to undo. The files keep their
+  names. Where other files name the form or its class, CbprojEditor lists the places before and does not change them.
 - **Menus, actions and lists:** the context menu adds what C++Builder has editors
   of its own for, in the tree and on the form. *Add Item*, *Insert Item Before*, *Add
   Submenu Item* and *Add Separator* are for menus; the caption is entered next, and
@@ -829,7 +833,8 @@ forms above are looked up through the headers of the project.
   that the form does not set. Bold values are in this file, colored ones come
   from a form above. A click or F2 edits a value, with a list, a check box, the
   color dialog or a dialog for several lines where that fits. Del resets a
-  property to its default or to the inherited value.
+  property to its default or to the inherited value. The field beside the tabs filters both
+  lists by a part of the name; it stays for the next component, and Escape or the cross clears it.
 - **Event handlers:** a double click on an event creates its method in the header
   and the source and goes there, or goes to the present one; so does a double
   click on a component, for its most usual event. A name that is typed into an empty
@@ -881,8 +886,7 @@ a data module takes no controls. What is within an item from a form above, such 
 the buttons of a category, can only be changed there. Standard actions come without the
 pictures that C++Builder has for them, and columns and rows of a grid panel can only be deleted when
 they are empty. The images of other components than `TImageList`, such as
-`TImageCollection`, are edited in C++Builder. The form itself cannot be renamed here, and a
-cool bar takes new controls only in C++Builder. If a component comes from
+`TImageCollection`, are edited in C++Builder. A cool bar takes new controls only in C++Builder. If a component comes from
 a package that the project does not require yet, such as `adortl`, it has to be
 added under *Requires* for the linker.
 

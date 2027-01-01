@@ -3658,6 +3658,11 @@ bool MainWindow::OnFormEdit(const std::filesystem::path& file, const std::string
         ShowDesigner();
     }
     ShowOtherEditors(); // the unit may be in one of them
+    for (const FormDesigner::FormFile& other : others) {
+        if (AffectsTree(other.path)) { // a project, if the form has another name
+            ShowEdited(other.path);
+        }
+    }
     if (Document* document = documents_.At(documents_.Find(file))) {
         document->preview = false;
     }
@@ -3693,6 +3698,57 @@ std::vector<code::FileUses> MainWindow::OnFindUses(const std::filesystem::path& 
     return code::FindInFiles(files,
                              [this](const std::filesystem::path& file, std::string& bytes) { return OnReadForm(file, bytes); },
                              className, variable, members);
+}
+
+FormDesigner::FormRename MainWindow::OnRenameForm(const std::filesystem::path& form, const unit::Form& from,
+                                                  const unit::Form& to)
+{
+    FormDesigner::FormRename result;
+    const auto add = [&result](const std::filesystem::path& file, std::string before, std::string after) {
+        const bool present = std::ranges::any_of(
+            result.files, [&file](const FormDesigner::FormFile& other) { return SamePath(other.path, file); });
+        if (after != before && !present) {
+            result.files.push_back({file, std::move(before), std::move(after)});
+        }
+    };
+    const std::filesystem::path source = std::filesystem::path(form).replace_extension(L".cpp");
+    std::set<std::wstring> known; // the files of the projects with the form
+    for (const Project& project : tree_.Content().projects) {
+        const auto item = std::ranges::find_if(project.files, [&form](const SourceFile& file) { return SameUnit(file.path, form); });
+        if (item == project.files.end()) {
+            continue;
+        }
+        const TakenNames taken = NamesIn(project);
+        for (const std::wstring& name : taken.forms) {
+            if (EqualNoCase(name, FromUtf8(to.name)) && !EqualNoCase(name, FromUtf8(from.name))) {
+                throw xml::Error(project.path.filename().wstring() + L" already has a form of this name.");
+            }
+        }
+        known.insert(taken.files.begin(), taken.files.end());
+        std::string before = edited_.Open(project.path, project.hash);
+        std::string after  = ProjectEdit::RenameForm(before, ItemsOf(*item), FromUtf8(from.name), FromUtf8(to.name));
+        add(project.path, std::move(before), std::move(after));
+        for (EditedFiles::Edit& edit : EditMainSource(MainSource(project), [&](const std::string& text) {
+                 return unit::RenameUseForm(text, project.path.parent_path(), source, from, to);
+             })) {
+            add(edit.path, std::move(*edit.before), std::move(edit.after));
+        }
+    }
+    std::vector<std::filesystem::path> files = ProjectFiles();
+    std::erase_if(files, [&form](const std::filesystem::path& file) { return SameUnit(file, form); });
+    result.uses = code::FindForm(
+        files, [&known](const std::filesystem::path& file) { return known.contains(Lower(file.wstring())); },
+        [this, &result](const std::filesystem::path& file, std::string& bytes) { // with what changes anyway
+            for (const FormDesigner::FormFile& other : result.files) {
+                if (SamePath(other.path, file)) {
+                    bytes = other.after;
+                    return true;
+                }
+            }
+            return OnReadForm(file, bytes);
+        },
+        std::filesystem::path(form).replace_extension(L".h").filename().wstring(), from.className, from.name);
+    return result;
 }
 
 /// Shows a file of the project at a place, with the caret in it.

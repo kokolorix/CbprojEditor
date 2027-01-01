@@ -269,10 +269,12 @@ private:
         const Span first  = token_;
         object->className = ExpectName(L"The name of the component");
         object->nameSpan  = {first.begin, first.begin};
+        object->classSpan = first;
         if (IsSymbol(':')) {
             Next();
             object->name      = std::exchange(object->className, {});
             object->nameSpan  = first;
+            object->classSpan = token_;
             object->className = ExpectName(L"The class of the component");
         }
         ReadIndex(*object);

@@ -872,6 +872,42 @@ std::vector<Row> CommonRows(const Model& model, const Components& components, bo
     return common;
 }
 
+std::vector<Row> Filtered(std::vector<Row> rows, const std::wstring& text)
+{
+    if (text.empty()) {
+        return rows;
+    }
+    std::vector<bool> keep(rows.size());
+    std::vector<size_t> above;  // the rows that the present one is below
+    std::optional<int> matched; // the level of the one among them that has the text
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const int level = rows[i].level;
+        while (!above.empty() && rows[above.back()].level >= level) {
+            above.pop_back();
+        }
+        if (matched && *matched >= level) {
+            matched.reset();
+        }
+        const std::wstring& name = rows[i].name;
+        if (FindStringOrdinal(FIND_FROMSTART, name.c_str(), static_cast<int>(name.size()), text.c_str(),
+                              static_cast<int>(text.size()), TRUE) >= 0) {
+            for (const size_t row : above) {
+                keep[row] = true;
+            }
+            matched = matched.value_or(level);
+        }
+        keep[i] = matched.has_value();
+        above.push_back(i);
+    }
+    std::vector<Row> result;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (keep[i]) {
+            result.push_back(std::move(rows[i]));
+        }
+    }
+    return result;
+}
+
 std::vector<std::wstring> StringsOf(const Target& target, const Row& row)
 {
     std::vector<std::wstring> lines;

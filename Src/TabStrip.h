@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-/// Tabs below a pane, drawn as in Visual Studio and ClipWatch. The parent gets WM_COMMAND with the
+/// Tabs below or above a pane, drawn as in Visual Studio and ClipWatch. The parent gets WM_COMMAND with the
 /// code kChanged after a click on another tab; it then shows the page.
 class TabStrip {
 public:
@@ -24,6 +24,8 @@ public:
 
     /// Keeps the active one, if it is still there, by its index.
     void SetCaptions(std::vector<std::wstring> captions);
+    /// The strip is above its page, not below it.
+    void PlaceAbove() { above_ = true; }
     /// Lets the user drag a tab out of the strip.
     void AllowDragging() { draggable_ = true; }
     void AllowDoubleClicks() { doubleClicks_ = true; }
@@ -38,11 +40,14 @@ public:
     void ApplyTheme() { InvalidateRect(hwnd_, nullptr, TRUE); }
     /// For the current font, in pixels.
     int Height() const;
+    /// What all captions need, in pixels.
+    int Width() const;
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     void Paint(HDC dc) const;
+    std::vector<int> TabWidths(HDC dc) const;
     std::vector<RECT> TabRects(HDC dc) const;
     int TabAt(POINT point) const;
     void SetHot(int index);
@@ -56,6 +61,7 @@ private:
     int active_ = 0;
     int hot_ = -1; ///< Under the mouse, or -1.
     int pressed_ = -1;
+    bool above_ = false;
     bool draggable_ = false;
     bool doubleClicks_ = false;
     bool dragging_ = false; ///< The mouse has left the strip with a tab.

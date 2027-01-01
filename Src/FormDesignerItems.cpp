@@ -119,6 +119,7 @@ void FormDesigner::AddMenuItem(const form::Component& host, size_t place, bool s
         tabs_.SetActive(kPropertiesTab);
         ShowPage();
         SetFocus(grid_.Handle());
+        NeedRow(L"Caption");
         grid_.Edit(L"Caption");
     }
 }

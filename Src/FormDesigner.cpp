@@ -7,6 +7,7 @@
 #include <iterator>
 #include <utility>
 
+#include "ClearButton.h"
 #include "DfmEdit.h"
 #include "Project.h"
 #include "StringsDialog.h"
@@ -20,6 +21,8 @@ constexpr int kTreeId     = 1;
 constexpr int kGridId     = 2;
 constexpr int kTabsId     = 3;
 constexpr int kPaletteId  = 4;
+constexpr int kFilterId   = 5;
+constexpr int kMinFilter  = 110; // at 96 DPI; with less room it goes below the tabs
 constexpr int kSplitter   = 5;   // at 96 DPI
 constexpr size_t kMaxOpen = 400; // rows; a larger structure opens with the form alone
 
@@ -96,6 +99,15 @@ bool FormDesigner::Create(HWND parent, int viewId, int panelId, Owner& owner)
     }
     TreeView_SetExtendedStyle(tree_, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     SetWindowSubclass(tree_, TreeProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    filter_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0,
+                              0, panel_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFilterId)), instance, nullptr);
+    if (!filter_) {
+        return false;
+    }
+    SendMessageW(filter_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Filter"));
+    SetWindowSubclass(filter_, FilterProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    AddClearButton(filter_);
+    tabs_.PlaceAbove();
     if (!grid_.Create(panel_, kGridId, *this) || !palette_.Create(panel_, kPaletteId, *this) ||
         !tabs_.Create(panel_, kTabsId, {L"Properties", L"Events", L"Palette"})) {
         return false;
@@ -113,6 +125,34 @@ LRESULT CALLBACK FormDesigner::PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     }
     auto* self = reinterpret_cast<FormDesigner*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     return self ? self->HandleMessage(msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK FormDesigner::FilterProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR self)
+{
+    auto* designer = reinterpret_cast<FormDesigner*>(self);
+    const bool leaves = wParam == VK_ESCAPE || wParam == VK_RETURN;
+    if (msg == WM_GETDLGCODE) { // IsDialogMessageW would take Escape and Enter
+        const auto* message = reinterpret_cast<const MSG*>(lParam);
+        const bool wanted = message && (message->wParam == VK_ESCAPE || message->wParam == VK_RETURN);
+        return DefSubclassProc(hwnd, msg, wParam, lParam) | (wanted ? DLGC_WANTMESSAGE : 0);
+    }
+    if (msg == WM_KEYDOWN && (leaves || wParam == VK_DOWN)) {
+        if (wParam != VK_ESCAPE) {
+            SetFocus(designer->grid_.Handle());
+        } else if (GetWindowTextLengthW(hwnd) > 0) {
+            SetWindowTextW(hwnd, L"");
+        } else {
+            designer->OnGridLeave();
+        }
+        return 0;
+    }
+    if (msg == WM_CHAR && leaves) {
+        return 0; // no beep
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, FilterProc, id);
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 /// A tree view has only one selected item. The others are drawn by OnTreeDraw().
@@ -189,8 +229,12 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_COMMAND:
         if (LOWORD(wParam) == kTabsId) {
             ShowPage();
+        } else if (LOWORD(wParam) == kFilterId && HIWORD(wParam) == EN_CHANGE) {
+            ShowRows();
         }
         return 0;
+    case WM_CTLCOLOREDIT:
+        return Theme::ColorText(wParam);
     case kJumpMessage:
         owner_->OnShowCode(jump_.first, jump_.second);
         return 0;
@@ -208,6 +252,7 @@ LRESULT FormDesigner::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 if (!node.collection.empty()) {
                     tabs_.SetActive(kPropertiesTab);
                     ShowPage();
+                    NeedRow(node.collection);
                     grid_.Select(node.collection);
                 }
                 updating_ = false;
@@ -520,6 +565,27 @@ void FormDesigner::ShowPage()
     }
     ShowWindow(palette_.Handle(), palette ? SW_SHOWNA : SW_HIDE);
     ShowWindow(grid_.Handle(), palette ? SW_HIDE : SW_SHOWNA);
+    if (palette && GetFocus() == filter_) {
+        SetFocus(tree_);
+    }
+    ShowWindow(filter_, palette ? SW_HIDE : SW_SHOWNA);
+    LayoutPanel();
+}
+
+/// Without spaces at the ends.
+std::wstring FormDesigner::FilterText() const
+{
+    std::wstring text(static_cast<size_t>(GetWindowTextLengthW(filter_)) + 1, L'\0');
+    text.resize(static_cast<size_t>(GetWindowTextW(filter_, text.data(), static_cast<int>(text.size()))));
+    const size_t begin = text.find_first_not_of(L' ');
+    return begin == std::wstring::npos ? std::wstring() : text.substr(begin, text.find_last_not_of(L' ') + 1 - begin);
+}
+
+void FormDesigner::NeedRow(const std::wstring& path)
+{
+    if (!grid_.Has(path) && GetWindowTextLengthW(filter_) > 0) {
+        SetWindowTextW(filter_, L""); // shows the rows again
+    }
 }
 
 void FormDesigner::ShowRows()
@@ -534,7 +600,8 @@ void FormDesigner::ShowRows()
     if (Several()) {
         const form::Components components = Selected();
         grid_.Show(std::format(L"{} components", components.size()),
-                   form::CommonRows(*model_, components, tabs_.Active() == kEventsTab, expanded_), editable_);
+                   form::Filtered(form::CommonRows(*model_, components, tabs_.Active() == kEventsTab, expanded_), FilterText()),
+                   editable_);
         return;
     }
     if (!otherItems_.empty()) {
@@ -552,14 +619,14 @@ void FormDesigner::ShowRows()
     // An item of an ancestor can only be changed there.
     const bool editable = editable_ && (!target.shown || target.own);
     std::vector<form::Row> rows = form::Rows(*model_, target, tabs_.Active() == kEventsTab, expanded_);
-    if (selection_.items.empty() && tabs_.Active() == kPropertiesTab && form::Introduced(*target.component)) {
+    if (selection_.items.empty() && tabs_.Active() == kPropertiesTab && form::WhyNotRenamed(*target.component).empty()) {
         const auto name = std::ranges::find(rows, L"Name", &form::Row::path);
         if (name != rows.end()) {
             name->readOnly = false;
             name->editor   = form::Row::Editor::Text;
         }
     }
-    grid_.Show(title, std::move(rows), editable);
+    grid_.Show(title, form::Filtered(std::move(rows), FilterText()), editable);
 }
 
 // --- Structure ---
@@ -1019,7 +1086,7 @@ void FormDesigner::ShowMenu(POINT point, bool property)
         append(kCopy, real, L"&Copy\tCtrl+C");
         append(kPaste, component && editable_ && !items && form::CanPaste(ClipboardText()), L"&Paste\tCtrl+V");
         append(kDelete, mine || (items && editable_), L"&Delete\tDel");
-        append(kRename, mine && !Several(), L"Re&name\tF2");
+        append(kRename, component && !items && editable_ && !Several() && form::WhyNotRenamed(*component).empty(), L"Re&name\tF2");
         separate();
         if (SelectedImages()) {
             append(kImages, true, L"&Edit Images...");
@@ -1263,11 +1330,23 @@ void FormDesigner::LayoutPanel()
     RECT client{};
     GetClientRect(panel_, &client);
     const RECT splitter = SplitterRect();
-    const int bottom = std::max<int>(splitter.bottom, client.bottom - tabs_.Height());
+    const int row     = tabs_.Height();
+    const int tabs    = tabs_.Width();
+    const int space   = Scale(1);
+    const bool filter = tabs_.Active() != kPaletteTab;
+    const bool beside = client.right - tabs >= Scale(kMinFilter);
+    int top = splitter.bottom;
+    MoveWindow(tabs_.Handle(), 0, top, beside ? tabs : client.right, row, TRUE);
+    if (filter) {
+        const int left = beside ? tabs + Scale(6) : Scale(4);
+        top += beside ? 0 : row;
+        MoveWindow(filter_, left, top + space, std::max(0L, client.right - left - Scale(4)), row - 2 * space, TRUE);
+    }
+    top += row;
+    const int height = std::max(0L, client.bottom - top);
     MoveWindow(tree_, 0, 0, client.right, splitter.top, TRUE);
-    MoveWindow(grid_.Handle(), 0, splitter.bottom, client.right, bottom - splitter.bottom, TRUE);
-    MoveWindow(palette_.Handle(), 0, splitter.bottom, client.right, bottom - splitter.bottom, TRUE);
-    MoveWindow(tabs_.Handle(), 0, bottom, client.right, client.bottom - bottom, TRUE);
+    MoveWindow(grid_.Handle(), 0, top, client.right, height, TRUE);
+    MoveWindow(palette_.Handle(), 0, top, client.right, height, TRUE);
     InvalidateRect(panel_, nullptr, TRUE);
 }
 
@@ -1276,6 +1355,7 @@ void FormDesigner::SetPanelFont(HFONT font, UINT dpi)
     dpi_ = dpi;
     SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     TreeView_SetItemHeight(tree_, Scale(20));
+    SendMessageW(filter_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     grid_.SetFont(font, dpi);
     palette_.SetFont(font, dpi);
     tabs_.SetFont(font, dpi);
@@ -1286,6 +1366,7 @@ void FormDesigner::ApplyTheme()
 {
     view_.ApplyTheme();
     Theme::ApplyToControl(tree_);
+    Theme::ApplyToControl(filter_);
     grid_.ApplyTheme();
     palette_.ApplyTheme();
     tabs_.ApplyTheme();

@@ -1,12 +1,14 @@
 #include "ProjectUses.h"
 
 #include <algorithm>
+#include <cctype>
 #include <execution>
 #include <mutex>
 #include <set>
 
 #include "CppText.h"
 #include "Project.h"
+#include "TextFile.h"
 #include "Unit.h"
 
 namespace code {
@@ -216,6 +218,59 @@ std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& file
         }
     }
     return result;
+}
+
+std::vector<FileUses> FindForm(const std::vector<std::filesystem::path>& files,
+                               const std::function<bool(const std::filesystem::path& file)>& inProject, const ReadSource& read,
+                               const std::wstring& header, const std::string& className, const std::string& variable)
+{
+    std::vector<FileUses> all(files.size());
+    std::ranges::transform(files, all.begin(), [](const std::filesystem::path& file) { return FileUses{file, {}}; });
+    const std::string name = ToUtf8(header);
+    const auto includes = [&name](const std::string& bytes) {
+        bool found = false;
+        cpp::ForEachPart(bytes, [&](cpp::Part part, std::string_view piece) {
+            found = found || (part == cpp::Part::Directive && piece.find("include") != std::string_view::npos &&
+                              !std::ranges::search(piece, name, [](char a, char b) {
+                                   return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                               }).empty());
+        });
+        return found;
+    };
+    std::for_each(std::execution::par, all.begin(), all.end(), [&](FileUses& file) {
+        const Kind kind = KindOf(file.path);
+        std::string bytes;
+        if (kind == Kind::Other || !read(file.path, bytes) || (!HasWord(bytes, className) && !HasWord(bytes, variable))) {
+            return;
+        }
+        if (!inProject(file.path)) {
+            std::string beside;
+            const bool known = includes(bytes) ||
+                               (read(std::filesystem::path(file.path).replace_extension(L".h"), beside) && includes(beside));
+            if (!known) {
+                return;
+            }
+        }
+        if (kind == Kind::Code) {
+            file.uses = FindWord(bytes, className);
+            std::ranges::move(FindWord(bytes, variable), std::back_inserter(file.uses));
+        } else {
+            for (size_t at = 0; at < bytes.size();) {
+                const size_t end = std::min(bytes.find('\n', at), bytes.size());
+                const std::string_view line = std::string_view(bytes).substr(at, end - at);
+                const std::string_view plain = line.substr(0, line.find('\'')); // without a text
+                if (HasWord(plain, className) || HasWord(plain, variable)) {
+                    file.uses.push_back(LineAt(bytes, at));
+                }
+                at = end + 1;
+            }
+        }
+        std::ranges::sort(file.uses, {}, &Use::line);
+        const auto same = std::ranges::unique(file.uses, {}, &Use::line);
+        file.uses.erase(same.begin(), same.end());
+    });
+    std::erase_if(all, [](const FileUses& file) { return file.uses.empty(); });
+    return all;
 }
 
 std::vector<std::string> FindUsedMethods(const std::vector<std::filesystem::path>& files, const ReadSource& read,
