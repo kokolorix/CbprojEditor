@@ -242,7 +242,9 @@ TextFile DecodeTextFile(std::string bytes, UINT codePage)
         bytes.erase(0, mark.size());
     }
 
-    file.text = file.codePage == CP_UTF8 && IsUtf8(bytes) ? std::move(bytes) : ToUtf8(Decode(bytes, file.codePage));
+    // After a byte order mark the bytes stay as they are, even if some of them are invalid.
+    const bool same = codePage == CP_UTF8 && (file.byteOrderMark || IsUtf8(bytes));
+    file.text = same ? std::move(bytes) : ToUtf8(Decode(bytes, codePage));
     if (file.text.find('\0') != std::string::npos) {
         file.text.clear();
         file.error = kBinary;

@@ -122,7 +122,8 @@ A click on the encoding in the status bar opens a menu with two commands, as in 
 the same bytes in another encoding and changes nothing in the file; CbprojEditor remembers it until it is closed, and
 *Detect Automatically* forgets it. *Save with Encoding* writes the text in another encoding, with or without a byte order
 mark, along with all other changed files as *Save* does. If the encoding does not have all characters of the text,
-it asks first. Undo brings the old encoding back. Projects, groups and option sets can only be saved as UTF-8, and forms
+it asks first. Undo brings the old encoding back, unless the
+bytes are the same in both; then there is nothing to undo, and *Detect Automatically* does it. Projects, groups and option sets can only be saved as UTF-8, and forms
 as UTF-8 with a byte order mark or in the ANSI code page of Windows, as C++Builder does not read others; these files cannot be reopened with
 another encoding.
 
