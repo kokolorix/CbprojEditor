@@ -4664,6 +4664,9 @@ void MainWindow::CommitText()
             continue;
         }
         KeepBreakpoints(*editor);
+        if (!debugger_.Active()) { // the program that runs still has the old lines
+            ListBreakpoints();
+        }
         const std::filesystem::path file = editor->file.Path();
         std::vector<EditedFiles::Edit> edits;
         edits.push_back({file, std::move(edit->before), std::move(edit->after)});
