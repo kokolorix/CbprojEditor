@@ -1055,6 +1055,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         referenceSearch_.Cancel();
         statusReader_.Cancel();
         symbols_.Stop();
+        headers_.Stop();
         RemoveBuildSolution();
         Updater::Stop();
         PostQuitMessage(0);

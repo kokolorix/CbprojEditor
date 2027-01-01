@@ -198,6 +198,8 @@ public:
         std::function<symbols::Completions(size_t position, bool asked)> complete;
         std::function<symbols::Call(size_t position)> call;
         std::function<symbols::Meaning(size_t position)> meaning;
+        /// The headers to include for the name at a place.
+        std::function<symbols::MissingHeaders(size_t position)> missing;
         /// Of a declaration in any file.
         std::function<symbols::Description(const std::filesystem::path& path, size_t at, const std::string& name)> describe;
         /// Whether files are still being read, so that something may be missing.
@@ -281,6 +283,7 @@ private:
     void SetChord(bool begun);
     void Tell(const std::wstring& note);
     void ShowEditMenu(POINT point);
+    void AddInclude(const symbols::Header& header);
     struct Range {
         sptr_t start = 0;
         sptr_t end = 0;
