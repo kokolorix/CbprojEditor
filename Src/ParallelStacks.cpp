@@ -510,6 +510,11 @@ void ParallelStacks::ShowCurrent()
 
 // --- Appearance ---
 
+void ParallelStacks::Move(const RECT& area)
+{
+    MoveWindow(hwnd_, area.left, area.top, std::max(0L, area.right - area.left), std::max(0L, area.bottom - area.top), TRUE);
+}
+
 void ParallelStacks::SetFont(HFONT font, UINT dpi)
 {
     font_ = font;

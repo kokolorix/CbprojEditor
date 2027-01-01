@@ -11,8 +11,9 @@ enum class Page { Projects, WorkingFiles, Changes, Filesystem, Searches, Propert
 constexpr size_t kPages = 7;
 
 /// All that can be around the file, or in a window of its own: the pages, in their order, and what is below the file.
-enum class Panel { Projects, WorkingFiles, Changes, Filesystem, Searches, Properties, Chat, Output, References, Debug };
-constexpr size_t kPanels = 10;
+enum class Panel { Projects, WorkingFiles, Changes, Filesystem, Searches, Properties, Chat, Output, References, Debug,
+                   Stacks };
+constexpr size_t kPanels = 11;
 
 constexpr Panel PanelOf(Page page) { return static_cast<Panel>(page); }
 constexpr bool IsPage(Panel panel) { return static_cast<size_t>(panel) < kPages; }

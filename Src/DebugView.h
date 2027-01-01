@@ -12,11 +12,10 @@
 #include <vector>
 
 #include "Debugger.h"
-#include "ParallelStacks.h"
 #include "TabStrip.h"
 
-/// The pane of the debugger: on the left the calls that led to where the program is stopped, those of all threads in one
-/// picture or the breakpoints, on the right the variables there and the expressions that the user watches.
+/// The pane of the debugger: on the left the calls that led to where the program is stopped or the
+/// breakpoints, on the right the variables there and the expressions that the user watches.
 ///
 /// The parent gets the commands below in HIWORD(wParam) of WM_COMMAND, with the ID of the control.
 class DebugView {
@@ -27,10 +26,9 @@ public:
     static constexpr int kWatches = 4; ///< The user has changed Watches().
     static constexpr int kClose   = 5;
     static constexpr int kExternal = 6;         ///< The user wants the other value of ShowExternalCode().
-    static constexpr int kStacks   = 7;         ///< ShowStacks() is wanted.
-    static constexpr int kGoBreakpoint = 8;     ///< To SelectedBreakpoint(), and likewise the next one.
-    static constexpr int kRemoveBreakpoint = 9;
-    static constexpr int kRemoveBreakpoints = 10;
+    static constexpr int kGoBreakpoint = 7;     ///< To SelectedBreakpoint(), and likewise the next one.
+    static constexpr int kRemoveBreakpoint = 8;
+    static constexpr int kRemoveBreakpoints = 9;
 
     /// In the list of them.
     struct BreakpointRow {
@@ -50,9 +48,6 @@ public:
 
     void ShowPaused(const debug::Paused& paused);
     void ShowChildren(const debug::Children& children);
-    void ShowStacks(debug::Stacks stacks);
-    /// Whether the stacks of all threads are to be seen.
-    bool WantsStacks() const;
     void ShowBreakpoints(std::vector<BreakpointRow> breakpoints);
     /// Otherwise there is one line for all calls without source that follow each other.
     void ShowExternalCode(bool show);
@@ -74,8 +69,8 @@ public:
 
 private:
     enum Id { kThreads = 100, kExternalButton, kStatus, kFilter, kWatch, kCloseButton, kFrames, kBreakpoints, kVariables,
-              kPages, kPicture };
-    enum Page { kCallPage, kStackPage, kBreakpointPage, kPageCount };
+              kPages };
+    enum Page { kCallPage, kBreakpointPage, kPageCount };
 
     /// In the tree.
     struct Node {
@@ -137,14 +132,12 @@ private:
     HWND frames_ = nullptr;
     HWND breakpoints_ = nullptr;
     TabStrip pages_;
-    ParallelStacks picture_;
     HWND variables_ = nullptr;
     HWND tips_ = nullptr;
     HFONT font_ = nullptr; ///< Belongs to the main window.
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
 
     std::vector<std::wstring> watches_;
-    std::vector<debug::Thread> threadData_;
     std::vector<debug::Frame> stack_;
     std::vector<std::pair<size_t, size_t>> rows_; ///< The first and the last call in each line.
     bool showExternal_ = true;
@@ -168,6 +161,6 @@ private:
     bool running_ = false;
     bool filling_ = false;              ///< The controls are changed here, not by the user.
     bool problem_ = false;
-    std::array<int, kPageCount> shares_{40, 65, 40}; ///< Of the left side, in percent of the width.
+    std::array<int, kPageCount> shares_{40, 40}; ///< Of the left side, in percent of the width.
     bool dragging_ = false;
 };

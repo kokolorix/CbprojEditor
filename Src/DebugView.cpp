@@ -221,7 +221,7 @@ bool DebugView::CreateControls()
     frames_    = control(WC_LISTVIEWW, L"Call Stack", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, kFrames);
     breakpoints_ = control(WC_LISTVIEWW, L"Breakpoints",
                            WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, kBreakpoints);
-    if (!picture_.Create(hwnd_, kPicture) || !pages_.Create(hwnd_, kPages, {L"Call Stack", L"Parallel Stacks", L"Breakpoints"})) {
+    if (!pages_.Create(hwnd_, kPages, {L"Call Stack", L"Breakpoints"})) {
         return false;
     }
     variables_ = control(WC_TREEVIEWW, L"Variables",
@@ -361,14 +361,6 @@ void DebugView::OnCommand(int id, int code)
         SetTimer(hwnd_, kFilterTimer, kFilterDelay, nullptr);
     } else if (id == kPages && code == TabStrip::kChanged) {
         ShowPage();
-        if (pages_.Active() == kStackPage) {
-            Notify(kStacks);
-        }
-    } else if (id == kPicture) {
-        thread_   = picture_.SelectedThread();
-        frame_    = picture_.SelectedFrame();
-        anyFrame_ = false;
-        code == ParallelStacks::kGo ? static_cast<void>(PostMessageW(hwnd_, kGoMessage, 0, 0)) : Notify(kSelect);
     }
 }
 
@@ -376,14 +368,8 @@ void DebugView::ShowPage()
 {
     const int page = pages_.Active();
     ShowWindow(frames_, page == kCallPage ? SW_SHOW : SW_HIDE);
-    ShowWindow(picture_.Handle(), page == kStackPage ? SW_SHOW : SW_HIDE);
     ShowWindow(breakpoints_, page == kBreakpointPage ? SW_SHOW : SW_HIDE);
     Layout();
-}
-
-bool DebugView::WantsStacks() const
-{
-    return pages_.Active() == kStackPage && IsWindowVisible(hwnd_);
 }
 
 LRESULT DebugView::OnNotify(NMHDR& header)
@@ -726,17 +712,10 @@ void DebugView::ShowBreakpoints(std::vector<BreakpointRow> breakpoints)
     InvalidateRect(breakpoints_, nullptr, TRUE);
 }
 
-void DebugView::ShowStacks(debug::Stacks stacks)
-{
-    picture_.SetCurrent(thread_, frame_);
-    picture_.Show(threadData_, std::move(stacks.frames));
-}
-
 void DebugView::ShowExternalCode(bool show)
 {
     showExternal_ = show;
     CheckDlgButton(hwnd_, kExternalButton, show ? BST_CHECKED : BST_UNCHECKED);
-    picture_.ShowExternalCode(show);
     FillFrames();
 }
 
@@ -788,7 +767,6 @@ void DebugView::ShowPaused(const debug::Paused& paused)
     thread_     = paused.thread;
     frame_      = paused.frame;
     anyFrame_   = false;
-    threadData_ = paused.threads;
     filling_    = true;
     SendMessageW(threads_, WM_SETREDRAW, FALSE, 0);
     ComboBox_ResetContent(threads_);
@@ -803,11 +781,6 @@ void DebugView::ShowPaused(const debug::Paused& paused)
 
     filling_ = false;
     FillFrames();
-    if (paused.moved) {
-        picture_.Clear(); // the stacks of this stop come after it
-    }
-    picture_.SetRunning(false);
-    picture_.SetCurrent(thread_, frame_);
 
     // Red is what has changed in the same function since the last time.
     const std::wstring function = frame_ < stack_.size() ? stack_[frame_].function : std::wstring();
@@ -1020,7 +993,6 @@ void DebugView::ShowRunning()
     EnableWindow(threads_, FALSE);
     InvalidateRect(frames_, nullptr, FALSE);
     InvalidateRect(variables_, nullptr, FALSE);
-    picture_.SetRunning(true);
     SetStatus(L"Running", false);
 }
 
@@ -1035,9 +1007,7 @@ void DebugView::ShowEnded(const std::wstring& text, bool problem)
     added_.clear();
     ComboBox_ResetContent(threads_);
     EnableWindow(threads_, FALSE);
-    threadData_.clear();
     FillFrames();
-    picture_.Clear();
     ClearVariables();
     std::vector<debug::Variable> variables;
     for (const std::wstring& watch : watches_) {
@@ -1069,7 +1039,6 @@ void DebugView::SetFont(HFONT font, UINT dpi)
         SendDlgItemMessageW(hwnd_, id, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     }
     pages_.SetFont(font, dpi);
-    picture_.SetFont(font, dpi);
     TreeView_SetItemHeight(variables_, std::max(Scale(kItemHeight), RowHeight() - Scale(4)));
     Layout();
 }
@@ -1081,7 +1050,6 @@ void DebugView::ApplyTheme()
     }
     Theme::ApplyToControl(tips_);
     pages_.ApplyTheme();
-    picture_.ApplyTheme();
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -1141,7 +1109,7 @@ void DebugView::Layout()
     MoveWindow(GetDlgItem(hwnd_, kCloseButton), close, pad, height, height, TRUE);
     const int below = std::max<int>(0, client.bottom - splitter.top);
     const int tabs  = std::min(pages_.Height(), below);
-    for (const HWND page : {frames_, breakpoints_, picture_.Handle()}) {
+    for (const HWND page : {frames_, breakpoints_}) {
         MoveWindow(page, 0, splitter.top, splitter.left, below - tabs, TRUE);
     }
     MoveWindow(pages_.Handle(), 0, client.bottom - tabs, splitter.left, tabs, TRUE);

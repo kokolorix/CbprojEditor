@@ -58,8 +58,9 @@ the projects on one side and the filesystem on the other, the commands and the p
 focus last.
 
 Three buttons in the toolbar, also in the View menu, hide and show what is around the file: the left side (Ctrl+B), the
-bottom with the output, the references and the debugger (Ctrl+J), and the right side (Ctrl+Alt+B). A side that is hidden stays hidden when
-a project is opened or you go to another file; only a command for one of its pages shows it again.
+bottom with the output, the references, the debugger and its parallel stacks (Ctrl+J), and the right side (Ctrl+Alt+B). A side
+that is hidden stays hidden when a project is opened or you go to another file; only a command for one of its pages shows it
+again.
 
 A double click on a tab of these panels maximizes the panel over everything between the toolbar and the status bar. Another
 one on the title above it, or on the tab, docks it again, and so does going to a file. Ctrl and a double click on the tab put
@@ -570,11 +571,15 @@ build first; the program starts by itself after that.
 The last six, as in C++Builder, are only for the debugger while a program is being debugged. Otherwise they keep their usual
 meanings, such as F9 for *Run*. Their buttons are only in the toolbar during that time.
 
-**Breakpoints** are set with a click on the left edge of a C++ file as well. They move along with the text and are kept for
-the next start. While a program is being debugged, a hollow circle is one where the program does not stop: the DLL with it is
-not loaded yet, the file does not belong to the program, or there is no code. In a line without code the program stops at the
-next one that has some, and at the beginning of a function where its parameters have their values, mostly the first statement.
-Breakpoints can be changed while the program runs.
+**Breakpoints** are set with a click on the left edge of a C++ file as well. They move along with the text and are kept
+with the project, see *Files next to a project*. A file that several open projects have keeps them in each of these. Only those
+of the open projects are there, so a `MainFm.cpp` of another project has its own. What is set while no project is open goes
+to the project with that file as soon as it is opened.
+
+While a program is being debugged, a hollow circle is one where the program does not stop: the DLL with it is not loaded yet,
+the file does not belong to the program, or there is no code. In a line without code the program stops at the next one that
+has some, and at the beginning of a function where its parameters have their values, mostly the first statement. Breakpoints
+can be changed while the program runs.
 
 When the program stops, the file opens at that line, which has a yellow arrow. The pane *Debug* below the file (View → Debug)
 shows
@@ -582,15 +587,19 @@ shows
 - the **threads** of the program and, with the tab *Call Stack*, the **calls** that led there. Those without source, or with
   one of C++Builder, are gray. The button *External Code*, also Debug → Show External Code, turns them into one line for
   those that follow each other. Selecting another call shows its line, with a green arrow, and its variables.
-- with the tab *Parallel Stacks* the calls of **all threads** in one picture. What several threads have in common is in one
-  box, and above it is how each goes on. A click selects a call, a double click goes to its source, and the context menu has
-  the threads of a box. Ctrl and the mouse wheel change the size, dragging the background moves the picture.
 - with the tab *Breakpoints* a list of them, also without a program. A double click goes to the source, Del removes one.
 - the **variables** of the call: parameters, local ones and `this`. What has changed since the last stop is red. Strings of
   C++Builder and of the standard library are shown as text, `std::vector` and `DynamicArray` with their elements, `Set` with
   the names of what is in it, and an object of Delphi with the name of its class.
 - the **watches**: expressions that stay there. Enter in the field at the top adds one, Debug → Add Watch the name at the
   caret, and Del removes one.
+
+**Parallel Stacks** is a tab of its own beside *Debug* (View → Parallel Stacks), so it can be put into its own window to see it
+together with the calls and the variables. It has the calls of **all threads** in one picture. What several threads have in
+common is in one box, and above it is how each goes on. A click selects a call, also in the pane *Debug*, a double click goes
+to its source, and the context menu has the threads of a box. Ctrl and the mouse wheel change the size, dragging the
+background moves the picture. The tab comes with the debugger; once it is closed with Escape or in the View menu, it stays
+away until that menu brings it back.
 
 The **filter** above the variables leaves only those with the text in their name, value or type. It looks into the objects at
 the top level, such as `this`, and below that into what was expanded before.
@@ -913,6 +922,9 @@ all are chosen. The inherited commands are not part of the trial.
 platform, if they are others than in the project, and the tools that are only for it. The file is there only if there
 is something in it. Add it to the version control to share the tools, or ignore it like `.cbproj.local`.
 
+`Sample.cbproj.editor.local` has the breakpoints of the project, with paths relative to its folder. It is there only if there
+are some, and it is for one user, so leave it out of the version control.
+
 | Example | Type | Command | Arguments |
 | --- | --- | --- | --- |
 | Visual Studio Code at the caret | Program | `code` | `-g $(File):$(Line):$(Column)` |
@@ -1075,7 +1087,7 @@ parameters that each project had, `CbprojEditor.searches` the saved
 searches as XML with the folders nested as in the tab, `History.txt` the visited places
 and `LastPlaces.txt` the last one in each project or group, see
 `Src/NavigationHistory.h`, `WorkingFiles.txt` the files that were open in each of them,
-see `Src/WorkingFiles.h`, and `Debug.txt` the breakpoints and the watches.
+see `Src/WorkingFiles.h`, and `Debug.txt` the watches and the breakpoints that were set without a project.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in

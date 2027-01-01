@@ -117,6 +117,8 @@ void MainWindow::StartDebugging(bool ask)
     debugger_.SetVisualizers(ReadVisualizers(*project));
     debugger_.Start(hwnd_, kDebugMessage, call, debugFile_.Breakpoints(), view_.stopAtExceptions);
     debugView_.ShowRunning();
+    stacksView_.Clear();
+    stacks_ = stacks_ || view_.parallelStacks; // as a tab beside
     ShowDebug(true);
     ShowAllDebugMarks();
     UpdateDebugCommands();
@@ -164,12 +166,15 @@ void MainWindow::OnDebugNews()
         } else if (std::holds_alternative<debug::Running>(event)) {
             paused_.reset();
             debugView_.ShowRunning();
+            stacksView_.SetRunning(true);
             ShowAllDebugMarks();
             SetStatus(debugName_ + L" is running");
         } else if (const auto* children = std::get_if<debug::Children>(&event)) {
             debugView_.ShowChildren(*children);
         } else if (auto* stacks = std::get_if<debug::Stacks>(&event)) {
-            debugView_.ShowStacks(std::move(*stacks));
+            if (paused_) {
+                stacksView_.Show(paused_->threads, std::move(stacks->frames));
+            }
         } else if (const auto* output = std::get_if<debug::Output>(&event)) {
             output_.Append(output->text);
         } else if (auto* bound = std::get_if<debug::Bound>(&event)) {
@@ -190,12 +195,16 @@ void MainWindow::OnDebugPaused(debug::Paused paused)
     paused_  = std::move(paused);
     debugGo_ = true;
     debugView_.ShowPaused(*paused_);
+    if (paused_->moved) {
+        stacksView_.Clear(); // the stacks of this stop come after it
+        stacksRead_ = false;
+    }
+    stacksView_.SetRunning(false);
+    stacksView_.SetCurrent(paused_->thread, paused_->frame);
+    ReadParallelStacks();
     ShowAllDebugMarks();
     if (!paused_->moved) {
         return;
-    }
-    if (debugView_.WantsStacks()) {
-        debugger_.ReadStacks();
     }
     const std::wstring place = paused_->frame < paused_->frames.size() ? PlaceText(paused_->frames[paused_->frame]) : std::wstring();
     if (!paused_->reason.empty()) {
@@ -228,6 +237,7 @@ void MainWindow::OnDebugEnded(const debug::Ended& ended)
     output_.Append(text + L"\n");
     SetStatus(text);
     debugView_.ShowEnded(text, !ended.error.empty());
+    stacksView_.Clear();
     ShowAllDebugMarks();
     UpdateToolbars();
 }
@@ -271,7 +281,7 @@ std::filesystem::path MainWindow::DebugSource(const std::wstring& file) const
 void MainWindow::GoToDebugFrame()
 {
     debugGo_ = false;
-    const bool focus = std::exchange(debugFocus_, false) || (paused_->moved && !debugView_.HasFocus());
+    const bool focus = std::exchange(debugFocus_, false) || (paused_->moved && !debugView_.HasFocus() && !stacksView_.HasFocus());
     if (paused_->frame >= paused_->frames.size()) {
         return;
     }
@@ -282,11 +292,56 @@ void MainWindow::GoToDebugFrame()
     }
 }
 
+/// Those of the projects that are open now.
+///
+/// @param again  Also if these are the same ones, as another program can have changed the files.
+void MainWindow::OpenBreakpoints(bool again)
+{
+    std::vector<std::filesystem::path> paths;
+    std::ranges::transform(tree_.Content().projects, std::back_inserter(paths), &Project::path);
+    if (!again && debugFile_.IsOpen(paths)) {
+        return;
+    }
+    std::ranges::for_each(editors_, [this](const Editor* editor) { KeepBreakpoints(*editor); });
+    std::vector<DebugFile::Owner> owners;
+    for (const Project& project : tree_.Content().projects) {
+        DebugFile::Owner& owner = owners.emplace_back();
+        owner.project = project.path;
+        for (const SourceFile& file : project.files) {
+            owner.files.emplace_back(file.path);
+            std::ranges::transform(file.members, std::back_inserter(owner.files), &SourceFile::path);
+        }
+    }
+    debugFile_.Open(owners);
+    std::ranges::for_each(editors_, [this](Editor* editor) { ShowDebugMarks(*editor); });
+    debugger_.SetBreakpoints(debugFile_.Breakpoints());
+    UpdateDebugCommands();
+}
+
+/// They are kept with the projects that have the file, otherwise with the one that Run would start.
+void MainWindow::SetBreakpoints(const std::filesystem::path& file, const std::vector<size_t>& lines)
+{
+    if (lines == debugFile_.Lines(file)) {
+        return;
+    }
+    const auto same = [&file](const SourceFile& other) { return EqualNoCase(other.path, file.native()); };
+    std::vector<std::filesystem::path> owners;
+    for (const Project& project : tree_.Content().projects) {
+        if (std::ranges::any_of(project.files, [&same](const SourceFile& source) {
+                return same(source) || std::ranges::any_of(source.members, same);
+            })) {
+            owners.push_back(project.path);
+        }
+    }
+    const Project* project = StartProject();
+    debugFile_.SetLines(file, lines, owners, project ? project->path : std::filesystem::path());
+}
+
 /// The lines of the breakpoints move while the user types.
 void MainWindow::KeepBreakpoints(const Editor& editor)
 {
     if (editor.file.CanBreak()) {
-        debugFile_.SetLines(editor.file.Path(), editor.file.Breakpoints());
+        SetBreakpoints(editor.file.Path(), editor.file.Breakpoints());
     }
 }
 
@@ -346,7 +401,7 @@ void MainWindow::RemoveBreakpoint(const debug::Breakpoint& breakpoint)
 {
     std::vector<size_t> lines = debugFile_.Lines(breakpoint.file);
     std::erase(lines, breakpoint.line);
-    debugFile_.SetLines(breakpoint.file, lines);
+    SetBreakpoints(breakpoint.file, lines);
     for (Editor* editor : editors_) {
         if (SamePath(editor->file.Path(), breakpoint.file)) {
             ShowDebugMarks(*editor);
@@ -369,7 +424,7 @@ void MainWindow::ToggleBreakpoint(Editor& editor)
         lines.push_back(line);
         std::ranges::sort(lines);
     }
-    debugFile_.SetLines(editor.file.Path(), lines);
+    SetBreakpoints(editor.file.Path(), lines);
     ShowDebugMarks(editor);
     debugger_.SetBreakpoints(debugFile_.Breakpoints());
     UpdateDebugCommands();
@@ -445,6 +500,7 @@ void MainWindow::OnDebugCommand(int id)
     case IDM_DEBUG_EXTERNAL:
         view_.externalCode = !view_.externalCode;
         debugView_.ShowExternalCode(view_.externalCode);
+        stacksView_.ShowExternalCode(view_.externalCode);
         SaveView();
         UpdateDebugCommands();
         break;
@@ -479,9 +535,6 @@ void MainWindow::OnDebugView(int code)
     case DebugView::kExternal:
         OnDebugCommand(IDM_DEBUG_EXTERNAL);
         break;
-    case DebugView::kStacks:
-        debugger_.ReadStacks();
-        break;
     case DebugView::kGoBreakpoint:
     case DebugView::kRemoveBreakpoint:
         for (const Editor* editor : editors_) { // the lines may have moved since the list was filled; the order stays
@@ -501,6 +554,22 @@ void MainWindow::OnDebugView(int code)
         break;
     default:
         break;
+    }
+}
+
+/// What the picture of the calls tells.
+void MainWindow::OnParallelStacks(int code)
+{
+    debugFocus_ = code == ParallelStacks::kGo;
+    debugger_.Select(stacksView_.SelectedThread(), stacksView_.SelectedFrame());
+}
+
+/// That takes a while in a program with many threads, so it is done only if they are to be seen.
+void MainWindow::ReadParallelStacks()
+{
+    if (paused_ && !stacksRead_ && StacksVisible()) {
+        stacksRead_ = true;
+        debugger_.ReadStacks();
     }
 }
 
@@ -569,6 +638,20 @@ void MainWindow::ShowDebug(bool show)
         bottomTop_ = Panel::Debug;
         Uncover(Panel::Debug);
     } else if (debugView_.HasFocus()) {
+        LeaveBottom();
+    }
+    ShowBottom();
+}
+
+/// It comes back with the next start of the debugger, unless the user has closed it.
+void MainWindow::ShowParallelStacks(bool show)
+{
+    stacks_ = show;
+    view_.parallelStacks = show;
+    if (show) {
+        bottomTop_ = Panel::Stacks;
+        Uncover(Panel::Stacks);
+    } else if (stacksView_.HasFocus()) {
         LeaveBottom();
     }
     ShowBottom();

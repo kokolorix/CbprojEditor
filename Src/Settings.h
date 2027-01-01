@@ -174,6 +174,8 @@ struct View {
     bool outputFloats = false;     ///< It is in a window of its own, with the build monitor.
     bool referencesFloat = false;  ///< Likewise the list of references.
     bool debugFloats = false;      ///< Likewise the pane of the debugger.
+    bool stacksFloat = false;      ///< Likewise the picture of the calls of all threads.
+    bool parallelStacks = true;    ///< That one comes with the debugger.
     bool stopAtExceptions = true;  ///< The debugger, also at those that the program handles.
     bool externalCode = true;      ///< It shows the calls without source.
     std::array<RECT, kPanels> floatBounds{}; ///< Of these windows, on the screen; empty if there was none yet.

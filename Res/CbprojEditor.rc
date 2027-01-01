@@ -243,6 +243,7 @@ BEGIN
         MENUITEM "Build Monitor",    IDM_VIEW_MONITOR
         MENUITEM "References",       IDM_VIEW_REFERENCES
         MENUITEM "Debug",            IDM_VIEW_DEBUG
+        MENUITEM "Parallel Stacks",  IDM_VIEW_STACKS
         MENUITEM "Conf&igure Output Colors...", IDM_OUTPUT_COLORS
         MENUITEM SEPARATOR
         MENUITEM "Form &Designer\tAlt+F12", IDM_VIEW_DESIGNER
