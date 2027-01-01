@@ -34,6 +34,7 @@
 #include "Loader.h"
 #include "NavigationHistory.h"
 #include "PanelTitle.h"
+#include "ParallelStacks.h"
 #include "Places.h"
 #include "ProjectTree.h"
 #include "PropertyPanel.h"
@@ -437,6 +438,11 @@ private:
     void OnDebugView(int code);
     void UpdateDebugCommands();
     void ShowDebug(bool show);
+    void ShowParallelStacks(bool show);
+    void ReadParallelStacks();
+    void OnParallelStacks(int code);
+    void OpenBreakpoints(bool again);
+    void SetBreakpoints(const std::filesystem::path& file, const std::vector<size_t>& lines);
 
     // The toolbars and their buttons, see MainWindowToolbar.cpp
     bool CreateToolbars(int id);
@@ -578,7 +584,7 @@ private:
     void ShowMonitor(bool show);
     void ShowReferences(bool show);
     void ShowBottom();
-    /// Below the file there are the output, the list of references and the debugger, as many as are open, with tabs.
+    /// Below the file there are the output, the list of references, the debugger and its picture of all calls, as many as are open, with tabs.
     bool BottomVisible() const { return !BottomPanels().empty(); }
     bool OnTop(Panel panel) const { return BottomVisible() && PanelOnTop(Zone::Bottom) == panel; }
     bool OutputOnTop() const { return OnTop(Panel::Output); }
@@ -586,6 +592,7 @@ private:
     bool OutputVisible() const { return view_.output && (view_.outputFloats || OutputOnTop()); }
     bool ReferencesVisible() const { return references_ && (view_.referencesFloat || OnTop(Panel::References)); }
     bool DebugVisible() const { return debug_ && (view_.debugFloats || OnTop(Panel::Debug)); }
+    bool StacksVisible() const { return stacks_ && (view_.stacksFloat || OnTop(Panel::Stacks)); }
     bool MonitorVisible() const { return OutputVisible() && view_.monitor; }
     void LeaveBottom();
     void GoToMessage();
@@ -648,6 +655,7 @@ private:
         bool output = false;
         bool references = false;
         bool debug = false;
+        bool stacks = false;
         Panel top = Panel::Output;
     };
     HiddenBottom hiddenBottom_;
@@ -671,9 +679,11 @@ private:
     BuildMonitor monitor_; ///< On the left of the output.
     ReferencesView referencesView_; ///< In the place of these two.
     DebugView debugView_;    ///< Likewise.
+    ParallelStacks stacksView_; ///< Likewise.
     TabStrip bottomTabs_;    ///< Below them.
     bool references_ = false; ///< The list of references is open.
     bool debug_ = false;      ///< The pane of the debugger is open.
+    bool stacks_ = false;     ///< Likewise the picture of the calls of all threads.
     Panel bottomTop_ = Panel::Output; ///< The last one of these that was chosen.
     HWND status_ = nullptr;
     HWND progress_ = nullptr; ///< In the status bar, visible while loading or generating.
@@ -756,6 +766,7 @@ private:
     std::vector<debug::Breakpoint> bound_; ///< Those where it stops.
     std::optional<debug::Paused> paused_;  ///< Where it is stopped; nothing while it runs.
     bool debugGo_ = false;       ///< The file with that place is still to be shown.
+    bool stacksRead_ = false;    ///< The calls of all threads were asked for since it has stopped there.
     bool debugFocus_ = false;    ///< Likewise with the focus.
     bool debugAfterBuild_ = false; ///< The user has chosen to build first.
     debug::Debugger debugger_;

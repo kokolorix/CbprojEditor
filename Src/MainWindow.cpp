@@ -72,6 +72,7 @@ constexpr int kTitleId         = 120;
 constexpr int kChangesId       = 121;
 constexpr int kChatId          = 122;
 constexpr int kDebugId         = 123;
+constexpr int kStacksId        = 124;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -697,6 +698,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             OnDebugView(HIWORD(wParam));
             return 0;
         }
+        if (LOWORD(wParam) == kStacksId) {
+            OnParallelStacks(HIWORD(wParam));
+            return 0;
+        }
         if (LOWORD(wParam) == kBottomTabsId) {
             const int code = HIWORD(wParam);
             const std::vector<Panel> panels = BottomPanels();
@@ -1072,7 +1077,7 @@ bool MainWindow::CreateControls()
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
         !referencesView_.Create(hwnd_, kReferencesId, view_.references) ||
-        !debugView_.Create(hwnd_, kDebugId, debugFile_.Watches()) ||
+        !debugView_.Create(hwnd_, kDebugId, debugFile_.Watches()) || !stacksView_.Create(hwnd_, kStacksId) ||
         !bottomTabs_.Create(hwnd_, kBottomTabsId, {}) || !rightTabs_.Create(hwnd_, kRightTabsId, {}) ||
         !title_.Create(hwnd_, kTitleId)) {
         return false;
@@ -1084,6 +1089,7 @@ bool MainWindow::CreateControls()
     }
     output_.SetColors(Settings::LoadOutputColors());
     debugView_.ShowExternalCode(view_.externalCode);
+    stacksView_.ShowExternalCode(view_.externalCode);
     status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
                               WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatusId)), instance_, nullptr);
@@ -1233,6 +1239,7 @@ void MainWindow::ApplyTheme()
     monitor_.ApplyTheme();
     referencesView_.ApplyTheme();
     debugView_.ApplyTheme();
+    stacksView_.ApplyTheme();
     bottomTabs_.ApplyTheme();
     title_.ApplyTheme();
     UpdateIcons();
@@ -1756,6 +1763,10 @@ void MainWindow::OnCommand(int id)
     case IDM_VIEW_DEBUG:
         ShowDebug(!DebugVisible());
         break;
+    case IDM_VIEW_STACKS:
+        ShowParallelStacks(!StacksVisible());
+        SaveView();
+        break;
     case IDM_DEBUG_START:
     case IDM_DEBUG_CONTINUE:
     case IDM_DEBUG_PAUSE:
@@ -2011,6 +2022,9 @@ void MainWindow::OnCommand(int id)
             if (!debugView_.OnEscape()) {
                 ShowDebug(false);
             }
+        } else if (stacksView_.HasFocus()) {
+            ShowParallelStacks(false);
+            SaveView();
         } else if (output_.HasFocus()) {
             if (!output_.OnEscape()) {
                 ShowOutput(false);
@@ -2589,6 +2603,7 @@ void MainWindow::OnLoaded(WPARAM run)
             followedNode_ = tree_.SelectedFile();
         }
     }
+    OpenBreakpoints(true);
     SearchContents(); // the filter applies to what is new as well
 
     std::vector<std::filesystem::path> folders;
@@ -2883,6 +2898,7 @@ void MainWindow::CloseFile()
     RecordPlace();
     SaveWorkingFiles(true);
     contentSearch_.Cancel();
+    std::ranges::for_each(editors_, [this](const Editor* editor) { KeepBreakpoints(*editor); }); // while the projects are there
     loose_.clear();
     documents_.Clear();
     followedNode_.clear();
@@ -2907,6 +2923,7 @@ void MainWindow::ShowUsualStatus()
 /// Title, enabled commands and properties after a file was opened or closed.
 void MainWindow::UpdateState()
 {
+    OpenBreakpoints(false);
     UpdateSymbolProjects();
     ShowSelection();
     UpdateTitle();
@@ -5441,10 +5458,12 @@ void MainWindow::ShowBottom()
     const bool monitor = MonitorVisible();
     const bool references = ReferencesVisible();
     const bool debugger = DebugVisible();
+    const bool stacks = StacksVisible();
     ShowWindow(output_.Handle(), output ? SW_SHOWNA : SW_HIDE);
     ShowWindow(monitor_.Handle(), monitor ? SW_SHOWNA : SW_HIDE);
     ShowWindow(referencesView_.Handle(), references ? SW_SHOWNA : SW_HIDE);
     ShowWindow(debugView_.Handle(), debugger ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(stacksView_.Handle(), stacks ? SW_SHOWNA : SW_HIDE);
     const std::vector<Panel> panels = BottomPanels();
     std::vector<std::wstring> captions;
     std::ranges::transform(panels, std::back_inserter(captions), PanelCaption);
@@ -5456,6 +5475,7 @@ void MainWindow::ShowBottom()
                                     {IDM_VIEW_MONITOR, monitor},
                                     {IDM_VIEW_REFERENCES, references},
                                     {IDM_VIEW_DEBUG, debugger},
+                                    {IDM_VIEW_STACKS, stacks},
                                     {IDM_VIEW_BOTTOM, !panels.empty()}}) {
         CheckMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
     }
@@ -5467,6 +5487,7 @@ void MainWindow::ShowBottom()
     Layout();
     OnFloatLayout(floats_[static_cast<size_t>(Panel::Output)]); // the monitor may have come or gone
     ShowFloats();
+    ReadParallelStacks();
 }
 
 /// To the place that the line with the caret in the output names.

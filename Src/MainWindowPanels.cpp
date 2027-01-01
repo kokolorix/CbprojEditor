@@ -22,7 +22,7 @@ const wchar_t* MainWindow::PanelCaption(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects",       L"Working Files", L"Pending Changes", L"Filesystem",
                                              L"Saved Searches", L"Properties",    L"Claude",          L"Output",
-                                             L"References",     L"Debug"};
+                                             L"References",     L"Debug",         L"Parallel Stacks"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -31,7 +31,8 @@ bool MainWindow::Floating(Panel panel) const
     return IsPage(panel)                ? view_.pages.Floating(static_cast<Page>(panel))
            : panel == Panel::Output     ? view_.outputFloats
            : panel == Panel::References ? view_.referencesFloat
-                                        : view_.debugFloats;
+           : panel == Panel::Debug      ? view_.debugFloats
+                                        : view_.stacksFloat;
 }
 
 /// @param panel  One of those below the file.
@@ -39,7 +40,8 @@ bool& MainWindow::BottomFloats(Panel panel)
 {
     return panel == Panel::Output       ? view_.outputFloats
            : panel == Panel::References ? view_.referencesFloat
-                                        : view_.debugFloats;
+           : panel == Panel::Debug      ? view_.debugFloats
+                                        : view_.stacksFloat;
 }
 
 bool MainWindow::PanelVisible(Panel panel) const
@@ -47,7 +49,8 @@ bool MainWindow::PanelVisible(Panel panel) const
     return IsPage(panel)                ? view_.pages.Visible(static_cast<Page>(panel))
            : panel == Panel::Output     ? OutputVisible()
            : panel == Panel::References ? ReferencesVisible()
-                                        : DebugVisible();
+           : panel == Panel::Debug      ? DebugVisible()
+                                        : StacksVisible();
 }
 
 /// Where the panel is while it has no window of its own.
@@ -70,7 +73,11 @@ Panel MainWindow::PanelOnTop(Zone zone) const
         return PanelOf(view_.pages.Active(zone == Zone::Right));
     }
     const std::vector<Panel> panels = BottomPanels();
-    return panels.empty() || std::ranges::find(panels, bottomTop_) != panels.end() ? bottomTop_ : panels.front();
+    const auto present = [&panels](Panel panel) { return std::ranges::find(panels, panel) != panels.end(); };
+    if (bottomTop_ == Panel::Stacks && !present(Panel::Stacks) && present(Panel::Debug)) {
+        return Panel::Debug; // that belongs to the picture, which was closed or has got a window of its own
+    }
+    return panels.empty() || present(bottomTop_) ? bottomTop_ : panels.front();
 }
 
 /// Those with a tab below the file.
@@ -85,6 +92,9 @@ std::vector<Panel> MainWindow::BottomPanels() const
     }
     if (debug_ && !view_.debugFloats) {
         panels.push_back(Panel::Debug);
+    }
+    if (stacks_ && !view_.stacksFloat) {
+        panels.push_back(Panel::Stacks);
     }
     return panels;
 }
@@ -115,8 +125,10 @@ std::vector<HWND> MainWindow::PanelWindows(Panel panel) const
         return {monitor_.Handle(), output_.Handle()};
     case Panel::References:
         return {referencesView_.Handle()};
-    default:
+    case Panel::Debug:
         return {debugView_.Handle()};
+    default:
+        return {stacksView_.Handle()};
     }
 }
 
@@ -159,6 +171,9 @@ void MainWindow::SetPanelFont(Panel panel, HFONT font, UINT dpi)
         break;
     case Panel::Debug:
         debugView_.SetFont(font, dpi);
+        break;
+    case Panel::Stacks:
+        stacksView_.SetFont(font, dpi);
         break;
     }
 }
@@ -213,6 +228,9 @@ void MainWindow::MovePanel(Panel panel, RECT area)
     case Panel::Debug:
         debugView_.Move(area);
         break;
+    case Panel::Stacks:
+        stacksView_.Move(area);
+        break;
     }
 }
 
@@ -221,7 +239,8 @@ void MainWindow::FocusPanel(Panel panel)
     SetFocus(IsPage(panel)                ? PageHandle(static_cast<Page>(panel))
              : panel == Panel::Output     ? output_.Handle()
              : panel == Panel::References ? referencesView_.Handle()
-                                          : debugView_.Handle());
+             : panel == Panel::Debug      ? debugView_.Handle()
+                                          : stacksView_.Handle());
 }
 
 // --- Hiding ---
@@ -257,6 +276,7 @@ void MainWindow::ShowBottomSide(bool show)
         }
         view_.output = view_.output || hidden.output;
         debug_       = debug_ || hidden.debug;
+        stacks_      = stacks_ || hidden.stacks;
         bottomTop_   = hidden.top;
         view_.output = view_.output || !BottomVisible();
         ShowBottom();
@@ -265,8 +285,9 @@ void MainWindow::ShowBottomSide(bool show)
     const std::vector<Panel> panels = BottomPanels();
     const auto open = [&panels](Panel panel) { return std::ranges::find(panels, panel) != panels.end(); };
     const bool focused = (open(Panel::Output) && (output_.HasFocus() || GetFocus() == monitor_.Handle())) ||
-                         (open(Panel::References) && referencesView_.HasFocus()) || (open(Panel::Debug) && debugView_.HasFocus());
-    hiddenBottom_ = {open(Panel::Output), open(Panel::References), open(Panel::Debug), PanelOnTop(Zone::Bottom)};
+                         (open(Panel::References) && referencesView_.HasFocus()) || (open(Panel::Debug) && debugView_.HasFocus()) ||
+                         (open(Panel::Stacks) && stacksView_.HasFocus());
+    hiddenBottom_ = {open(Panel::Output), open(Panel::References), open(Panel::Debug), open(Panel::Stacks), PanelOnTop(Zone::Bottom)};
     if (hiddenBottom_.output) {
         view_.output = false;
     }
@@ -275,6 +296,9 @@ void MainWindow::ShowBottomSide(bool show)
     }
     if (hiddenBottom_.debug) {
         debug_ = false;
+    }
+    if (hiddenBottom_.stacks) {
+        stacks_ = false;
     }
     ShowBottom();
     if (focused) {
@@ -287,7 +311,8 @@ void MainWindow::ToggleZone(Zone zone)
 {
     const bool show = !ZoneVisible(zone) || (maximized_ && *maximized_ != zone); // behind another one that is maximized
     RestorePanels();
-    if (zone == Zone::Bottom && show && view_.outputFloats && !hiddenBottom_.references && !hiddenBottom_.debug) {
+    if (zone == Zone::Bottom && show && view_.outputFloats && !hiddenBottom_.references && !hiddenBottom_.debug &&
+        !hiddenBottom_.stacks) {
         ShowOutput(!OutputVisible()); // nothing else could be there, so the command is for its window
     } else if (zone == Zone::Bottom) {
         ShowBottomSide(show);
@@ -550,8 +575,10 @@ void MainWindow::OnFloatClosed(FloatingPanel& window)
         ShowOutput(false);
     } else if (panel == Panel::References) {
         ShowReferences(false);
-    } else {
+    } else if (panel == Panel::Debug) {
         ShowDebug(false);
+    } else {
+        ShowParallelStacks(false);
     }
     SaveView();
 }

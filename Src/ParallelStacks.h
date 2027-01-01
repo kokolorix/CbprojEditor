@@ -11,7 +11,7 @@
 /// The calls of all threads in one picture, as in Visual Studio: a box for the calls that several threads have in common, and
 /// above it one for each way in which they go on. What was called last is at the top.
 ///
-/// The parent gets WM_COMMAND with the codes below.
+/// The parent gets WM_COMMAND with the codes below in HIWORD(wParam) and the ID of the control.
 class ParallelStacks {
 public:
     static constexpr int kSelect = 1; ///< The user has chosen SelectedThread() and SelectedFrame().
@@ -20,12 +20,14 @@ public:
     static bool Register(HINSTANCE instance);
     bool Create(HWND parent, int id);
     HWND Handle() const { return hwnd_; }
+    bool HasFocus() const { return GetFocus() == hwnd_; }
+    void Move(const RECT& area);
     void SetFont(HFONT font, UINT dpi);
     void ApplyTheme();
 
     void Show(std::vector<debug::Thread> threads, std::vector<std::vector<debug::Frame>> stacks);
     void Clear();
-    /// What the other lists show, which is marked here.
+    /// What the pane of the debugger shows, which is marked here.
     void SetCurrent(size_t thread, size_t frame);
     /// While the program runs, all is gray and cannot be chosen.
     void SetRunning(bool running);

@@ -1114,7 +1114,8 @@ std::vector<ULONG64> Debugger::Session::AddressesOf(ULONG64 module, const debug:
     if (!enumerateFiles || !enumerateLines || !findSymbol) {
         return {};
     }
-    // The file by its full path, otherwise the only one with its name.
+    // The file by its full path, otherwise the only one with its name, as the compiler can have seen it elsewhere. One that
+    // is there is another file, such as the MainFm.cpp of another project.
     struct Files {
         std::filesystem::path wanted;
         std::wstring exact;
@@ -1127,7 +1128,9 @@ std::vector<ULONG64> Debugger::Session::AddressesOf(ULONG64 module, const debug:
             found.exact = file->FileName;
             return FALSE;
         }
-        if (EqualNoCase(path.filename().native(), found.wanted.filename().native())) {
+        std::error_code error;
+        if (EqualNoCase(path.filename().native(), found.wanted.filename().native()) &&
+            (!path.is_absolute() || !std::filesystem::exists(path, error) || std::filesystem::equivalent(path, found.wanted, error))) {
             found.similar.push_back(file->FileName);
         }
         return TRUE;
