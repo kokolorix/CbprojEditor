@@ -98,6 +98,7 @@ private:
     int scroll_ = 0;
     Hit hot_;
     Hit pressed_;           ///< With the left button.
+    Part clicked_ = Part::Name; ///< Of the last press, for a double click.
     size_t middle_ = kNone; ///< Pressed with the middle button.
     int pressedX_ = 0;
     bool dragging_ = false;

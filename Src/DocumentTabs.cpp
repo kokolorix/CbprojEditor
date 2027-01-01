@@ -112,6 +112,7 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_LBUTTONDOWN: {
         const Hit hit = HitAt(point);
+        clicked_ = hit.part;
         if (hit.tab == kMore) {
             ShowList();
             return 0;
@@ -129,7 +130,11 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_LBUTTONDBLCLK:
-        if (const Hit hit = HitAt(point); hit.tab < tabs_.size() && hit.part == Part::Name) {
+        // After a click on a button another part may have come under the mouse.
+        if (clicked_ == Part::Keep) {
+            return 0;
+        }
+        if (const Hit hit = HitAt(point); hit.tab < tabs_.size() && hit.part == Part::Name && clicked_ == Part::Name) {
             if (wParam & MK_CONTROL) {
                 owner_->OnTabFloated(hit.tab);
             } else {
