@@ -149,6 +149,7 @@ Editor* MainWindow::AddEditor(const Document& document)
     editor->file.SetAssistance(view_.suggestions, view_.quickInfo);
     editor->file.SetCloseBrackets(view_.closeBrackets);
     editor->file.SetContinue(view_.claudeContinues);
+    editor->file.SetNextEdit(view_.claudeSuggestsEdits);
     editor->designer.ShowNonVisual(!iconsHidden_);
     editor->designer.ApplyTheme();
 

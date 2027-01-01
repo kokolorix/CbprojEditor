@@ -59,6 +59,7 @@ struct ReferenceOptions {
 ///     QuickInfo=1
 ///     CloseBrackets=1
 ///     ClaudeContinues=0
+///     ClaudeSuggestsEdits=0
 ///     OutlineComments=1
 ///     WordWrap=0
 ///     TabWidth=4
@@ -122,8 +123,10 @@ struct ReferenceOptions {
 /// that the window was on. Those in the section View are the last ones that were used, with which another resolution
 /// starts.
 /// LockControls is 1 if the designer neither moves nor resizes them. Suggestions is 1 if they open while C++ is typed, and
-/// QuickInfo if a name under the mouse shows its declaration. CloseBrackets is 1 if typing an opening bracket or quote adds the closing one. ClaudeContinues is 1 if Claude is asked for the code that
-/// follows whenever the user pauses. OutlineComments is 1 if the outline shows comments. LeftPage and RightPage are those on top,
+/// QuickInfo if a name under the mouse shows its declaration. CloseBrackets is 1 if typing an opening bracket or quote adds
+/// the closing one. ClaudeContinues is 1 if Claude is asked for the code that follows whenever the user pauses, and
+/// ClaudeSuggestsEdits if it is asked for the next change after each one.
+/// OutlineComments is 1 if the outline shows comments. LeftPage and RightPage are those on top,
 /// LeftSide and RightSide are 1 if the side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
 /// a page that was moved there from one that the version before did not have: until then the properties had a pane of
 /// their own, with Properties and PropertiesWidth. Filesystem is 1 if the commands are for that
@@ -172,6 +175,7 @@ struct View {
     bool quickInfo = true;       ///< The declaration of a name under the mouse.
     bool closeBrackets = true;   ///< Typing an opening bracket or quote adds the closing one.
     bool claudeContinues = false; ///< Claude is asked when the user pauses, which sends code without a command.
+    bool claudeSuggestsEdits = false; ///< Likewise for the next change.
     bool outlineComments = true; ///< The outline shows them, too.
     TextOptions text;
     SidePages pages;

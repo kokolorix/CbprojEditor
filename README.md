@@ -1025,7 +1025,17 @@ takes it, Escape dismisses it, and typing the same keeps the rest of it. Claude 
 below is. It gets up to 16 KB of the code around the caret and as much of the header. With *Continue While Typing*, which
 is off at first, Claude is also asked whenever you pause at the end of a line.
 
-Code goes to Anthropic only when such a command asks for it or while *Continue While Typing* is on. Edit → Claude → Model
+Edit → Claude → Suggest the Next Change (Ctrl+Shift+Enter) looks at what you have changed last and suggests what has to follow:
+after a copied line with `Top`, the same one with `Left`; after a new name for a variable, the next line that still has the old
+one. The words to replace are marked in red. The new line is beside them in green, or below if there is no room or if it
+is more than one. Tab takes the change, and Escape dismisses it for as long as the file is shown. If the place is not on the
+screen, the status bar names its line, and the first Tab goes there. With *Suggest Changes While Typing*, which is off at
+first, Claude is asked whenever you pause after a change, also after one that you took, so that Tab leads from one to the next.
+Claude Haiku 5.5 does that too, with up to 20 KB of the file, 8 KB of the header and the lines as they were before your
+changes. If *Continue While Typing* is on as well, it comes first, and a change is suggested when it has nothing to add.
+
+Code goes to Anthropic only when such a command asks for it or while *Continue While
+Typing* or *Suggest Changes While Typing* is on. Edit → Claude → Model
 chooses who answers the other questions: Claude Opus 5.6 is
 the default and the most capable, Claude Sonnet 5.6 costs half of it, and Claude Haiku 5.5 is the fastest and cheapest.
 Anthropic keeps what is sent to Opus 5.6 for 30 days; an account without data retention cannot use that model. If a model

@@ -332,6 +332,7 @@ View LoadView()
     view.closeBrackets  = ReadInt(kView, L"CloseBrackets", view.closeBrackets, 0, 1) != 0;
     view.outlineComments = ReadInt(kView, L"OutlineComments", view.outlineComments, 0, 1) != 0;
     view.claudeContinues = ReadInt(kView, L"ClaudeContinues", view.claudeContinues, 0, 1) != 0;
+    view.claudeSuggestsEdits = ReadInt(kView, L"ClaudeSuggestsEdits", view.claudeSuggestsEdits, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
     view.pages          = LoadPages(view.filesystem);
@@ -388,6 +389,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"QuickInfo", view.quickInfo);
     WriteInt(kView, L"CloseBrackets", view.closeBrackets);
     WriteInt(kView, L"ClaudeContinues", view.claudeContinues);
+    WriteInt(kView, L"ClaudeSuggestsEdits", view.claudeSuggestsEdits);
     WriteInt(kView, L"OutlineComments", view.outlineComments);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);

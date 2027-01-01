@@ -17,6 +17,7 @@
 #include "FindBar.h"
 #include "LineDiff.h"
 #include "MiniMap.h"
+#include "NextEdit.h"
 #include "Outline.h"
 #include "SymbolBar.h"
 #include "TextFile.h"
@@ -233,6 +234,10 @@ public:
     void Continue();
     /// Whether Claude is asked without that, when the user pauses.
     void SetContinue(bool byItself);
+    /// Asks Claude for the change that follows from what the user has changed.
+    void SuggestEdit();
+    /// Likewise, after each change.
+    void SetNextEdit(bool byItself);
 
     /// Below the caret, in screen coordinates, for a menu.
     POINT MenuPoint() const;
@@ -353,6 +358,21 @@ private:
     void UpdateContinuation();
     void TakeContinuation();
 
+    // The next change that Claude suggests, see FileViewNextEdit.cpp
+    void EditSoon();
+    void AskForEdit(bool asked);
+    continuation::Place EditPlace() const;
+    void OnEditFound(WPARAM run);
+    std::string DismissalOf(const nextedit::Edit& edit) const;
+    bool NextEditVisible() const;
+    void TellNextEdit();
+    void ShowNextEdit();
+    void ClearNextEdit();
+    void DropNextEdit();
+    void DismissNextEdit();
+    void UpdateNextEdit();
+    void TakeNextEdit();
+
     void UpdateMargins();
     void UpdateChanges();
     sptr_t CharactersBefore(sptr_t position) const;
@@ -372,7 +392,9 @@ private:
 
     static constexpr UINT_PTR kAssistTimer = 4; ///< The others are in FileView.cpp.
     static constexpr UINT_PTR kContinueTimer = 5;
+    static constexpr UINT_PTR kEditTimer = 6;
     static constexpr UINT kContinueMessage = WM_APP + 1; ///< See claude::Client.
+    static constexpr UINT kEditMessage = WM_APP + 3;
     static constexpr int kDwellTime = 500;      ///< Of the mouse on a name, in ms.
 
     HWND hwnd_ = nullptr;
@@ -456,6 +478,20 @@ private:
     bool continueAsked_ = false;    ///< By the user.
     bool continueByItself_ = false;
     bool continueFailed_ = false;   ///< The last time by itself.
+
+    claude::Client editClient_;
+    nextedit::Recent recent_;
+    std::optional<nextedit::Edit> nextEdit_; ///< What Claude suggests to change.
+    bool nextEditShown_ = false;
+    std::string editText_;          ///< This and the next ones are what Claude was asked with.
+    std::string editBefore_;
+    std::vector<LineChange> editChanges_;
+    sptr_t editCaret_ = 0;
+    bool editAsked_ = false;        ///< By the user.
+    bool editStale_ = false;        ///< The text has changed since the last UpdateNextEdit().
+    bool editByItself_ = false;
+    int editFailures_ = 0;          ///< One after the other, by itself.
+    std::vector<std::string> dismissed_; ///< In this file, see DismissalOf().
 
     bool findVisible_ = false;
     bool searchStale_ = false;   ///< The text has changed since the last search.

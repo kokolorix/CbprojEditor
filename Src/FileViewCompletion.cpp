@@ -52,6 +52,7 @@ void FileView::CloseAssistance()
     CloseCall();
     hoverTip_.Close();
     DropContinuation();
+    DropNextEdit();
 }
 
 /// The place in the line, as high as this, on the screen.
@@ -121,6 +122,7 @@ void FileView::OnCaretMoved(bool scrolled)
 {
     hoverTip_.Close();
     UpdateContinuation();
+    UpdateNextEdit();
     if (list_.Open()) {
         UpdateSuggestions();
         if (scrolled && list_.Open()) {
@@ -154,9 +156,13 @@ bool FileView::OnAssistKey(WPARAM key)
         }
         return true;
     }
-    if (key == VK_RETURN && control && !shift && language_ == Language::Cpp) {
+    if (key == VK_RETURN && control && language_ == Language::Cpp) {
         list_.Close();
-        Continue();
+        if (shift) {
+            SuggestEdit();
+        } else {
+            Continue();
+        }
         return true;
     }
     if (control || shift) {
@@ -176,6 +182,10 @@ bool FileView::OnAssistKey(WPARAM key)
         Tell({});
         return true;
     }
+    if (key == VK_ESCAPE && (nextEdit_ || (editClient_.Running() && editAsked_))) {
+        DismissNextEdit();
+        return true;
+    }
     if (list_.Open()) {
         if (key == VK_RETURN || key == VK_TAB) {
             return Commit(key == VK_TAB);
@@ -184,6 +194,10 @@ bool FileView::OnAssistKey(WPARAM key)
     }
     if (key == VK_TAB && continuation_) {
         TakeContinuation();
+        return true;
+    }
+    if (key == VK_TAB && nextEdit_ && !editStale_ && sci_(SCI_GETSELECTIONEMPTY)) {
+        TakeNextEdit();
         return true;
     }
     if (callTip_.Open() && call_.signatures.size() > 1 && (key == VK_UP || key == VK_DOWN)) {

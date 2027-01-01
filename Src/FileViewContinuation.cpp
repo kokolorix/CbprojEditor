@@ -59,6 +59,7 @@ void FileView::AskToContinue(bool asked)
         }
     }
     DropContinuation();
+    DropNextEdit();
     const std::string text = Text();
     continuation::Place place{ToUtf8(std::filesystem::path(path_).filename().wstring()), text, static_cast<size_t>(caret), {}, {}};
     if (knowledge_.header) {
@@ -91,6 +92,8 @@ void FileView::OnContinued(WPARAM run)
     if (code.empty()) {
         if (continueAsked_) {
             Tell(L"Claude has nothing to add here");
+        } else {
+            EditSoon();
         }
         return;
     }
