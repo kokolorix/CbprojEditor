@@ -329,6 +329,7 @@ View LoadView()
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.suggestions    = ReadInt(kView, L"Suggestions", view.suggestions, 0, 1) != 0;
     view.quickInfo      = ReadInt(kView, L"QuickInfo", view.quickInfo, 0, 1) != 0;
+    view.closeBrackets  = ReadInt(kView, L"CloseBrackets", view.closeBrackets, 0, 1) != 0;
     view.outlineComments = ReadInt(kView, L"OutlineComments", view.outlineComments, 0, 1) != 0;
     view.claudeContinues = ReadInt(kView, L"ClaudeContinues", view.claudeContinues, 0, 1) != 0;
     view.claudeSuggestsEdits = ReadInt(kView, L"ClaudeSuggestsEdits", view.claudeSuggestsEdits, 0, 1) != 0;
@@ -386,6 +387,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"LockControls", view.lockControls);
     WriteInt(kView, L"Suggestions", view.suggestions);
     WriteInt(kView, L"QuickInfo", view.quickInfo);
+    WriteInt(kView, L"CloseBrackets", view.closeBrackets);
     WriteInt(kView, L"ClaudeContinues", view.claudeContinues);
     WriteInt(kView, L"ClaudeSuggestsEdits", view.claudeSuggestsEdits);
     WriteInt(kView, L"OutlineComments", view.outlineComments);

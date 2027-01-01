@@ -210,6 +210,8 @@ public:
     /// @param suggest    The list and the parameters open while the user types; otherwise only when asked for.
     /// @param quickInfo  A name under the mouse shows its declaration.
     void SetAssistance(bool suggest, bool quickInfo);
+    /// Whether typing an opening bracket or quote in C++, Pascal or PowerShell adds the closing one.
+    void SetCloseBrackets(bool close);
     /// Opens the list of what can be typed at the caret.
     void Suggest();
     bool CanSuggest() const;
@@ -322,6 +324,16 @@ private:
     void UpdateDwellTime();
     RECT PlaceOf(sptr_t position) const;
 
+    // Brackets and quotes, see FileViewBrackets.cpp
+    bool CanClose() const;
+    bool NeedsCloser(sptr_t typed) const;
+    void CloseTyped(int character);
+    bool SkipCloser(WPARAM character);
+    bool DeletePair();
+    bool SplitBraces(const std::string& indent);
+    void MovePairs(const SCNotification& change);
+    void ForgetPairs();
+
     // What Claude suggests, see FileViewContinuation.cpp
     void ContinueSoon();
     void AskToContinue(bool asked);
@@ -433,6 +445,13 @@ private:
     TextTip hoverTip_;
     bool quickInfo_ = true;
     Evaluate evaluate_;
+
+    struct Pair {
+        sptr_t open = 0;
+        sptr_t close = 0;
+    };
+    std::vector<Pair> pairs_; ///< Around the caret, closed by themselves, from the outer to the inner one.
+    bool closeBrackets_ = true;
 
     claude::Client claude_;
     struct Continuation {

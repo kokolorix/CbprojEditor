@@ -105,6 +105,8 @@ const std::vector<Card>& Cards()
          {IDM_VIEW_SUGGESTIONS}},
         {nullptr, Kind::Toggle, L'\xE946', L"Quick info", L"A name under the mouse shows its declaration and the comment for it",
          {IDM_VIEW_QUICK_INFO}},
+        {nullptr, Kind::Toggle, L'\xE943', L"Close brackets and quotes",
+         L"Typing an opening one in C++, Pascal or PowerShell adds the closing one behind the caret", {IDM_VIEW_CLOSE_BRACKETS}},
         {nullptr, Kind::Choice, L'\xE7FD', L"Tab size", L"Columns of a tab",
          {IDM_TAB_SIZE_1, IDM_TAB_SIZE_1 + 1, IDM_TAB_SIZE_1 + 2, IDM_TAB_SIZE_1 + 3, IDM_TAB_SIZE_1 + 4,
           IDM_TAB_SIZE_1 + 5, IDM_TAB_SIZE_1 + 6, IDM_TAB_SIZE_8}},

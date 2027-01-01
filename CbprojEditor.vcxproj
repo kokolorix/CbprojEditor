@@ -153,6 +153,7 @@
     <ClCompile Include="Src\ExplorerScan.cpp" />
     <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
+    <ClCompile Include="Src\FileViewBrackets.cpp" />
     <ClCompile Include="Src\FileViewCompletion.cpp" />
     <ClCompile Include="Src\FileViewContinuation.cpp" />
     <ClCompile Include="Src\FileViewNextEdit.cpp" />
