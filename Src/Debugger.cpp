@@ -272,6 +272,7 @@ private:
         Step step = Step::Over;
         ULONG thread = 0;
         ULONG64 stack = 0; ///< Of the frame where it began.
+        size_t line = 0;   ///< Likewise.
         int rounds = 0;
         int jumps = 0;
         bool entered = false; ///< It has passed the beginning of the function that it leads into.
@@ -289,6 +290,7 @@ private:
     bool ReturnTo(const DEBUG_STACK_FRAME& frame, bool goOn);
     void ClearTarget();
     void GoOnAfterInterrupt();
+    void GoOnInThread();
     bool ReturnToBegin();
     void AddCatches();
     void OnCatch();
@@ -585,10 +587,8 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
     for (DWORD i = 0; i < std::min<DWORD>(record->NumberParameters, EXCEPTION_MAXIMUM_PARAMETERS); ++i) {
         exception.parameters.push_back(record->ExceptionInformation[i]);
     }
-    if (calling_) { // of another thread, the program may handle it
-        ULONG thread = DEBUG_ANY_ID;
-        system_->GetCurrentThreadId(&thread);
-        if (thread != *calling_ && exception.code != EXCEPTION_BREAKPOINT && exception.first) {
+    if (calling_) { // the getter or the program may handle it
+        if (exception.code != EXCEPTION_BREAKPOINT && exception.first) {
             return DEBUG_STATUS_GO_NOT_HANDLED;
         }
         exception_ = std::move(exception);
@@ -723,10 +723,29 @@ void Debugger::Session::OnStopped()
         return;
     }
     if (step_) {
-        Land();
+        ULONG thread = DEBUG_ANY_ID;
+        system_->GetCurrentThreadId(&thread);
+        thread == step_->thread ? Land() : GoOnInThread();
         return;
     }
     Resume(DEBUG_STATUS_GO, false);
+}
+
+/// Another thread has stopped the program in the middle of a step, which the engine has given up by that.
+void Debugger::Session::GoOnInThread()
+{
+    system_->SetCurrentThreadId(step_->thread);
+    ULONG64 place = 0;
+    ULONG64 stack = 0;
+    registers_->GetInstructionOffset(&place);
+    registers_->GetStackOffset(&stack);
+    if (target_ || (stack < step_->stack && ReturnToBegin())) {
+        Resume(DEBUG_STATUS_GO, false);
+    } else if (stack == step_->stack && LineOf(place).second == step_->line) {
+        StepNow();
+    } else {
+        Land();
+    }
 }
 
 // --- Steps ---
@@ -742,6 +761,7 @@ void Debugger::Session::Go(Step step)
     Stepping next{.step = step};
     system_->GetCurrentThreadId(&next.thread);
     registers_->GetStackOffset(&next.stack);
+    next.line = LineOf(frames_.empty() ? 0 : frames_.front().InstructionOffset).second;
     step_ = next;
     if (passOn_) { // from an exception, each step leads to where it is handled
         step_->stack = 0;
@@ -1753,26 +1773,30 @@ std::optional<Object> Debugger::Session::CallGetter(const Object& getter, std::w
     } else if (!exited_) {
         problem = exception_ ? TextOf(*exception_) : std::wstring(L"the getter did not return in time");
     }
-    Remove(*stop);
     if (!exited_) {
         system_->SetCurrentThreadId(*calling_);
-        advanced->SetThreadContext(&saved, sizeof(saved));
         if (!returned) {
-            // The exception belongs to the call, so it must not get to the program. The thread does not get beyond where it was.
-            const std::optional<ULONG> here = AddAt(saved.Rip);
-            control_->SetExecutionStatus(DEBUG_STATUS_GO_HANDLED);
-            if (!here || !WaitForCall(*here)) {
+            // The exception belongs to the call, so it must not get to the program. The thread leaves it with a "ret" that leads
+            // to the same breakpoint; the engine would pass over one that is where the thread goes on.
+            std::vector<BYTE> code(0x1000);
+            memory_->ReadVirtual(back, code.data(), static_cast<ULONG>(code.size()), &read);
+            const auto leave = std::ranges::find(code, BYTE{0xC3});
+            context.Rip = back + static_cast<ULONG64>(leave - code.begin());
+            memory_->WriteVirtual(stack - 8, const_cast<ULONG64*>(&back), sizeof(back), &written);
+            const bool ready = leave != code.end() && SUCCEEDED(advanced->SetThreadContext(&context, sizeof(context)));
+            if (ready) {
+                control_->SetExecutionStatus(DEBUG_STATUS_GO_HANDLED);
+            }
+            if (!ready || !WaitForCall(*stop)) { // such as in a wait without end
                 problem += L"; the program may not be able to go on";
                 canCall_.reset();
             }
-            if (here) {
-                Remove(*here);
-            }
-            if (!exited_) {
-                system_->SetCurrentThreadId(*calling_);
-                advanced->SetThreadContext(&saved, sizeof(saved));
-            }
         }
+        if (!exited_) {
+            system_->SetCurrentThreadId(*calling_);
+            advanced->SetThreadContext(&saved, sizeof(saved));
+        }
+        Remove(*stop);
         symbols_->ResetScope();
         symbols_->SetScopeFrameByIndex(static_cast<ULONG>(frame_));
     } else {

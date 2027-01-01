@@ -4,6 +4,7 @@
 #include "DebugValues.h"
 
 #include <dbghelp.h>
+#include <oleauto.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -67,7 +68,8 @@ std::wstring Values::SymbolName(ULONG64 address) const
     auto* symbol         = reinterpret_cast<SYMBOL_INFOW*>(buffer);
     symbol->SizeOfStruct = sizeof(SYMBOL_INFOW);
     symbol->MaxNameLen   = MAX_SYM_NAME;
-    if (!find || !find(process_, address, nullptr, symbol)) {
+    DWORD64 distance     = 0;
+    if (!find || !find(process_, address, &distance, symbol) || distance != 0) { // the name of another function would mislead
         return std::format(L"0x{:x}", address);
     }
     return FunctionName(symbol->Name);
@@ -299,7 +301,14 @@ Description Values::DescribeDelphi(const Object& object) const
         } else if (order == 3) { // Comp
             result.value = std::to_wstring(static_cast<long long>(bits));
         } else {
-            result.value = std::format(L"{}", Get<double>(object).value_or(0));
+            const double number = Get<double>(object).value_or(0);
+            SYSTEMTIME time{};
+            result.value = std::format(L"{}", number);
+            if ((result.type == L"TDateTime" || result.type == L"TDate" || result.type == L"TTime") &&
+                VariantTimeToSystemTime(number, &time)) {
+                result.value += std::format(L" ({:04}-{:02}-{:02} {:02}:{:02}:{:02})", time.wYear, time.wMonth, time.wDay, time.wHour,
+                                            time.wMinute, time.wSecond);
+            }
         }
         break;
     case kInt64:

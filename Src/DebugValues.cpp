@@ -251,19 +251,6 @@ bool Values::Read(const Object& object, size_t offset, void* buffer, size_t size
     return object.address != 0 && read_ && read_(object.address + offset, buffer, size) == size;
 }
 
-template <typename T>
-std::optional<T> Values::Get(const Object& object, size_t offset) const
-{
-    T value{};
-    return Read(object, offset, &value, sizeof(value)) ? std::optional(value) : std::nullopt;
-}
-
-template <typename T>
-std::optional<T> Values::At(ULONG64 address) const
-{
-    return Get<T>(Object{.address = address});
-}
-
 /// Without a length up to the terminator. In quotation marks; empty if it cannot be read.
 std::wstring Values::Text(ULONG64 address, size_t unit, std::optional<size_t> length, UINT codePage) const
 {

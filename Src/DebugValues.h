@@ -98,9 +98,16 @@ private:
 
     bool Read(const Object& object, size_t offset, void* buffer, size_t size) const;
     template <typename T>
-    std::optional<T> Get(const Object& object, size_t offset = 0) const;
+    std::optional<T> Get(const Object& object, size_t offset = 0) const
+    {
+        T value{};
+        return Read(object, offset, &value, sizeof(value)) ? std::optional(value) : std::nullopt;
+    }
     template <typename T>
-    std::optional<T> At(ULONG64 address) const;
+    std::optional<T> At(ULONG64 address) const
+    {
+        return Get<T>(Object{.address = address});
+    }
 
     std::wstring Text(ULONG64 address, size_t unit, std::optional<size_t> length, UINT codePage) const;
     std::wstring Basic(const Object& object) const;
