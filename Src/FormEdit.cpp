@@ -1347,4 +1347,23 @@ Changed Rename(const Model& model, const Component& component, const std::wstrin
     return changed;
 }
 
+Changed RenameMethod(const Model& model, const std::wstring& method, const std::wstring& name)
+{
+    Splices splices;
+    ForEachOwnProperty(model, [&](const vcl::Class* like, const dfm::Property& property, const dfm::Property*, const dfm::Item*) {
+        if (property.value.kind != Kind::Name || !EqualNoCase(property.value.text, method)) {
+            return;
+        }
+        const vcl::Property* type = like ? vcl::FindPath(*like, property.name) : nullptr;
+        const size_t last = property.name.rfind(L'.') + 1; // npos + 1 is 0
+        if (type ? type->type->kind == TypeOf::Event : property.name.compare(last, 2, L"On") == 0) {
+            splices.Add(property.value.span.begin, property.value.span.end, ToUtf8(name));
+        }
+    });
+    Changed changed;
+    changed.text = splices.Apply(model.document->file.text);
+    dfm::Parse(changed.text);
+    return changed;
+}
+
 } // namespace form

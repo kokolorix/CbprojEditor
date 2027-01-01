@@ -841,11 +841,13 @@ void FormDesigner::OnViewEnter()
     }
 }
 
-std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring& value)
+std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring& entered)
 {
     if (!model_) {
         return {};
     }
+    const bool none = tabs_.Active() == kEventsTab && EqualNoCase(entered, L"nil"); // no name for a method
+    const std::wstring value = none ? L"" : entered;
     try {
         if (row.path == L"Name" && selection_.items.empty() && tabs_.Active() == kPropertiesTab) {
             Rename(*Selected().front(), value);
@@ -854,10 +856,18 @@ std::wstring FormDesigner::OnGridValue(const form::Row& row, const std::wstring&
         if (editable_ && NameByCaption(row, value)) {
             return {};
         }
-        const auto known = [&value](const form::Method& method) { return EqualNoCase(method.name, value); };
-        if (tabs_.Active() == kEventsTab && !value.empty() && editable_ && std::ranges::none_of(model_->methods, known)) {
-            OpenEvent(row, value);
-            return {};
+        if (tabs_.Active() == kEventsTab && !value.empty() && editable_) {
+            const bool empty = row.value.empty() || EqualNoCase(row.value, L"nil");
+            const bool known = std::ranges::any_of(
+                model_->methods, [&value](const form::Method& method) { return EqualNoCase(method.name, value); });
+            if (!empty && (!known || EqualNoCase(row.value, value))) { // or only other letters are capital ones
+                RenameMethod(row.value, value);
+                return {};
+            }
+            if (!known) {
+                OpenEvent(row, value);
+                return {};
+            }
         }
         std::vector<form::Change> changes = ForSelected(row, [&](const form::Target& target, const form::Row& own) {
             return form::Enter(*model_, target, own, value);
