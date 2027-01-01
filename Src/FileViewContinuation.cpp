@@ -52,9 +52,9 @@ void FileView::AskToContinue(bool asked)
         return;
     }
     const sptr_t caret = sci_(SCI_GETCURRENTPOS);
-    if (!asked) { // only at the end of a line, but for what closes brackets
+    if (!asked) { // only at the end of a line, but for what closes brackets and quotes
         const sptr_t line = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(caret));
-        if (TextOf(caret, sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line))).find_first_not_of(" \t)];") != std::string::npos) {
+        if (TextOf(caret, sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line))).find_first_not_of(" \t)]};\"'") != std::string::npos) {
             return;
         }
     }

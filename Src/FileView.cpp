@@ -238,7 +238,7 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         break;
     case WM_CHAR: // Scintilla would insert the control character of a key that has no command
-        if (wParam < ' ' || wParam == 0x7F) {
+        if (wParam < ' ' || wParam == 0x7F || self.SkipCloser(wParam)) {
             return 0;
         }
         break;
@@ -257,6 +257,10 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             // The character of the key is in the queue already and does not belong to the text.
             MSG character{};
             PeekMessageW(&character, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
+            return 0;
+        }
+        if (wParam == VK_BACK && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0 &&
+            self.DeletePair()) {
             return 0;
         }
         if (wParam == VK_ESCAPE && !self.sci_(SCI_GETREADONLY)) { // as IsDialogMessageW does it otherwise
@@ -382,6 +386,7 @@ void FileView::SetText()
     link_.reset();
     asked_.reset();
     pressed_.reset();
+    pairs_.clear();
     CloseAssistance();
     changed_       = false;
     step_.reset();
@@ -616,7 +621,9 @@ void FileView::OnNewLine()
     const std::string above = TextOf(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line - 1)),
                                      sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line - 1)));
     const std::string indent = above.substr(0, std::min(above.find_first_not_of(" \t"), above.size()));
-    sci_(SCI_REPLACESEL, 0, indent.c_str());
+    if (!SplitBraces(indent)) {
+        sci_(SCI_REPLACESEL, 0, indent.c_str());
+    }
 }
 
 POINT FileView::MenuPoint() const
@@ -1352,6 +1359,7 @@ void FileView::OnNotify(const NMHDR& header)
     switch (header.code) {
     case SCN_UPDATEUI:
         if (notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) {
+            ForgetPairs();
             HighlightBraces();
             HighlightSelectedWord();
             UpdateSymbolCaret();
@@ -1367,6 +1375,7 @@ void FileView::OnNotify(const NMHDR& header)
         break;
     case SCN_MODIFIED:
         if (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
+            MovePairs(notification);
             miniMap_.Reset();
             searchStale_ = true;
             symbolsStale_ = true;
@@ -1385,6 +1394,7 @@ void FileView::OnNotify(const NMHDR& header)
         if (notification.ch == (sci_(SCI_GETEOLMODE) == SC_EOL_CR ? '\r' : '\n')) {
             OnNewLine();
         }
+        CloseTyped(notification.ch);
         OnCharacter(notification.ch);
         break;
     case SCN_MARGINCLICK:

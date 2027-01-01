@@ -57,6 +57,7 @@ struct ReferenceOptions {
 ///     LockControls=0
 ///     Suggestions=1
 ///     QuickInfo=1
+///     CloseBrackets=1
 ///     ClaudeContinues=0
 ///     OutlineComments=1
 ///     WordWrap=0
@@ -121,7 +122,7 @@ struct ReferenceOptions {
 /// that the window was on. Those in the section View are the last ones that were used, with which another resolution
 /// starts.
 /// LockControls is 1 if the designer neither moves nor resizes them. Suggestions is 1 if they open while C++ is typed, and
-/// QuickInfo if a name under the mouse shows its declaration. ClaudeContinues is 1 if Claude is asked for the code that
+/// QuickInfo if a name under the mouse shows its declaration. CloseBrackets is 1 if typing an opening bracket or quote adds the closing one. ClaudeContinues is 1 if Claude is asked for the code that
 /// follows whenever the user pauses. OutlineComments is 1 if the outline shows comments. LeftPage and RightPage are those on top,
 /// LeftSide and RightSide are 1 if the side is shown, and PagesOnRight has its pages, see SidePages. PagesOnLeft tells
 /// a page that was moved there from one that the version before did not have: until then the properties had a pane of
@@ -169,6 +170,7 @@ struct View {
     bool lockControls = false;   ///< In the designer, for all forms.
     bool suggestions = true;     ///< In C++, while the user types.
     bool quickInfo = true;       ///< The declaration of a name under the mouse.
+    bool closeBrackets = true;   ///< Typing an opening bracket or quote adds the closing one.
     bool claudeContinues = false; ///< Claude is asked when the user pauses, which sends code without a command.
     bool outlineComments = true; ///< The outline shows them, too.
     TextOptions text;
