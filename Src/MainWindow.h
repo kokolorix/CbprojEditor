@@ -393,6 +393,8 @@ private:
     void Activate(const std::vector<const Project*>& projects, const std::wstring* configuration,
                   const std::wstring* platform);
     void FillToolsMenu(HMENU menu);
+    void UpdateTools(bool again);
+    void UpdateToolIcons();
     void ConfigureTools();
     void ConfigureOutputColors();
     void RunTool(const Tool& tool);
@@ -433,6 +435,8 @@ private:
     RECT ButtonRect(int id) const;
     void ShowButton(size_t bar, size_t index, bool show);
     void MeasureButtons();
+    void SetToolbarIcons(HIMAGELIST icons);
+    void FillToolButtons();
     std::vector<bool> WantedButtons(size_t bar) const;
     void FitButtons(size_t bar, int width);
     void PlaceToolbars();
@@ -744,7 +748,11 @@ private:
     bool debugFocus_ = false;    ///< Likewise with the focus.
     bool debugAfterBuild_ = false; ///< The user has chosen to build first.
     debug::Debugger debugger_;
-    std::vector<Tool> tools_;    ///< The entries of the menu, read when it opens.
+    std::vector<Tool> tools_;    ///< The entries of the menu and the buttons of the toolbar.
+    std::vector<std::vector<std::wstring>> toolIconPlaces_; ///< Of each of them.
+    std::wstring toolsOf_;       ///< The project that they are for, with its configuration and platform.
+    HIMAGELIST toolIcons_ = nullptr;
+    std::vector<HBITMAP> toolBitmaps_; ///< The same icons for the menu.
     HMENU recentMenu_ = nullptr; ///< File > Recent Files, also below the button Open.
     std::vector<std::filesystem::path> recent_; ///< Its entries, read when it opens.
     bool restart_ = false;

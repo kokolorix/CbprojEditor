@@ -34,6 +34,7 @@
 #include "TextFile.h"
 #include "Theme.h"
 #include "ToolFile.h"
+#include "ToolIcon.h"
 #include "ToolsDialog.h"
 #include "Unit.h"
 #include "UnitSearchDialog.h"
@@ -348,7 +349,11 @@ MainWindow::~MainWindow()
         ImageList_Destroy(stateDots_);
         ImageList_Destroy(stateSigns_);
     }
+    if (toolIcons_) {
+        ImageList_Destroy(toolIcons_);
+    }
     std::ranges::for_each(menuBitmaps_, DeleteObject);
+    std::ranges::for_each(toolBitmaps_, DeleteObject);
     if (font_) {
         DeleteObject(font_);
     }
@@ -1135,6 +1140,7 @@ void MainWindow::UpdateIcons()
         // Only a font makes a toolbar measure its buttons again; larger icons alone would cut off the texts.
         SendMessageW(bar, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     }
+    UpdateToolIcons();
     MeasureButtons();
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
@@ -6049,18 +6055,71 @@ void MainWindow::Activate(const std::vector<const Project*>& projects, const std
 // --- Tools ---
 
 /// Reads the list each time, since another instance may have changed it.
+/// Reads the tools for the present project, and shows them in the toolbar if they are others than before.
+///
+/// @param again  Also if the project is the same. Otherwise a change from outside shows when the menu opens.
+void MainWindow::UpdateTools(bool again)
+{
+    const Project* project = ToolProject();
+    std::wstring of = project ? project->path.native() + L"|" + project->activeConfiguration + L"|" + project->activePlatform : L"|";
+    if (!again && of == toolsOf_) {
+        return;
+    }
+    toolsOf_ = std::move(of);
+    std::vector<Tool> tools = LoadTools(project);
+    tools.resize(std::min(tools.size(), Settings::kMaxTools));
+    std::optional<tools::Values> present; // most tools need none of them for the icon
+    const tools::Values values = [&](const std::wstring& name) {
+        if (!present) {
+            present = ToolValues();
+        }
+        return (*present)(name);
+    };
+    std::vector<std::vector<std::wstring>> places;
+    std::ranges::transform(tools, std::back_inserter(places), [&](const Tool& tool) { return tools::IconPlaces(tool, values); });
+    if (tools == tools_ && places == toolIconPlaces_) {
+        return;
+    }
+    tools_          = std::move(tools);
+    toolIconPlaces_ = std::move(places);
+    UpdateToolIcons();
+    FillToolButtons();
+}
+
+/// For the current DPI.
+void MainWindow::UpdateToolIcons()
+{
+    const int size  = Scale(16);
+    const int count = static_cast<int>(tools_.size());
+    const HIMAGELIST icons = ImageList_Create(size, size, ILC_COLOR32, std::max(count, 1), 0);
+    std::vector<HBITMAP> bitmaps;
+    for (int i = 0; i < count; ++i) {
+        const HICON icon = LoadToolIcon(toolIconPlaces_[static_cast<size_t>(i)], size);
+        ImageList_AddIcon(icons, icon);
+        DestroyIcon(icon);
+        bitmaps.push_back(CreateIconBitmap(icons, {static_cast<Icon>(i)}));
+    }
+    SetToolbarIcons(icons);
+    if (toolIcons_) {
+        ImageList_Destroy(toolIcons_);
+    }
+    toolIcons_ = icons;
+    std::ranges::for_each(toolBitmaps_, DeleteObject); // a menu with them is filled again before it opens
+    toolBitmaps_ = std::move(bitmaps);
+}
+
 void MainWindow::FillToolsMenu(HMENU menu)
 {
     while (DeleteMenu(menu, 0, MF_BYPOSITION)) {
     }
-    tools_ = LoadTools(ToolProject());
-    tools_.resize(std::min(tools_.size(), Settings::kMaxTools));
+    UpdateTools(true);
     for (size_t i = 0; i < tools_.size(); ++i) {
         if (i > 0 && tools_[i].ofProject && !tools_[i - 1].ofProject) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
         const std::wstring text = (i < 9 ? std::format(L"&{} ", i + 1) : i == 9 ? L"1&0 " : L"") + MenuText(tools_[i].name);
         AppendMenuW(menu, MF_STRING, IDM_TOOL_FIRST + i, text.c_str());
+        SetMenuPicture(menu, static_cast<UINT>(IDM_TOOL_FIRST + i), toolBitmaps_[i]);
     }
     if (!tools_.empty()) {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -6090,6 +6149,7 @@ void MainWindow::ConfigureTools()
     if (!error.empty()) {
         MessageBoxW(owner, (L"Cannot save the tools\n\n" + error).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }
+    UpdateTools(true);
 }
 
 void MainWindow::ConfigureOutputColors()
@@ -6226,6 +6286,7 @@ void MainWindow::UpdateRunCommands()
     UpdateEndCommand();
     UpdateDebugCommands();
     UpdateLists();
+    UpdateTools(false);
 
     const bool busy = generator_.Running() || build_ || !building_.empty();
     const std::filesystem::path& group = tree_.Content().path;

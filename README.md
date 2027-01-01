@@ -476,7 +476,7 @@ main source, for all configurations and platforms. Only the lines concerned chan
 title that is an expression instead of a plain text is only shown.
 
 ## Toolbars
-There are six toolbars: *File*, *Navigation*, *Project and Run*, *Build*, *Search* and *View*. Drag one by the dots at its
+There are seven toolbars: *File*, *Navigation*, *Project and Run*, *Build*, *Search*, *View* and *Tools*. Drag one by the dots at its
 left end to another place. A line shows where it goes: between two others, or above, below or between the rows into a row of
 its own. Escape or the right mouse button cancels that. If a row is too long for the window, the toolbars at its end
 go to the next line until there is room for them again.
@@ -864,7 +864,15 @@ one. There are three types:
 *For* tells whether a tool is there for all projects or only for the present one. The first are in
 `%LOCALAPPDATA%\CbprojEditor\CbprojEditor.tools`, the others next to the project.
 
-For the last two the console can stay open after the end. Unless that is turned off for a tool, all changed files
+The toolbar *Tools* has a button for each tool, with the name as its tooltip and those of the project at the end. It is only
+there if there are tools, and it can be moved and hidden like the others, see *Toolbars*.
+
+*Icon* is what the menu and the toolbar show. Without one it is that of the program, of PowerShell or of cmd.exe. The button
+`...` opens the dialog of Windows with the icons of a file, such as an .exe, .dll or .ico; `C:\Tools\some.dll,2` is the third one
+in it. Placeholders work as well, such as `$(ProjectDir)\tool.ico` for an icon that is shared with the project. If the file is
+missing, the tool has its usual icon.
+
+For the last two types the console can stay open after the end. Unless that is turned off for a tool, all changed files
 are saved before it starts. What a tool has changed in a file shows after F5.
 
 The command, the arguments and the folder can have placeholders. The button `$` lists them with their present

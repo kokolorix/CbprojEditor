@@ -128,6 +128,10 @@
 #define IDC_TOOLS_INSERT_FOLDER    1219
 #define IDC_TOOLS_SCRIPT           1220
 #define IDC_TOOLS_OWNER            1221
+#define IDC_TOOLS_ICON             1222
+#define IDC_TOOLS_BROWSE_ICON      1223
+#define IDC_TOOLS_INSERT_ICON      1224
+#define IDC_TOOLS_PICTURE          1225
 
 #define IDD_SCRIPT                 121
 #define IDC_SCRIPT_TEXT            1251
@@ -381,9 +385,9 @@
 #define IDM_TOOLBAR_BUTTONS   41218 // in the toolbar only
 #define IDM_PROGRAMS_END      41219
 #define IDM_TOOLBAR_FIRST     41221 // shows or hides a toolbar, in the order of MainWindowToolbar.cpp
-#define IDM_TOOLBAR_LAST      41226
-#define IDM_TOOLBAR_ALL       41227
-#define IDM_TOOLBAR_RESET     41228
+#define IDM_TOOLBAR_LAST      41227
+#define IDM_TOOLBAR_ALL       41228
+#define IDM_TOOLBAR_RESET     41229
 #define IDM_GO_TO_SYMBOL      41601
 #define IDM_GO_TO_OTHER_FILE  41602
 #define IDM_GO_TO_FORM        41620

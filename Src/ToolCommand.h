@@ -31,6 +31,7 @@ struct Tool {
                             ///< with "\n" in between, are a script; not for a program.
     std::wstring arguments;
     std::wstring folder;    ///< Where it starts; empty for the folder of the project or else of the file.
+    std::wstring icon;      ///< As in IconPlace, also with placeholders; empty for that of the program.
     Window window = Window::Normal;
     bool saveFirst = true;  ///< Writes all changed files before.
     bool ofProject = false; ///< Kept with the project and only there for it, see EditorFile().
@@ -72,6 +73,10 @@ struct Call {
 
 /// Throws a std::wstring with the reason if the tool cannot be started now.
 Call Prepare(const Tool& tool, const Values& values);
+
+/// Where its icon can be, the best place first, see LoadToolIcon(): the chosen one, then that of the program, of PowerShell
+/// or of cmd.exe. A place that lacks the value of a placeholder is left out.
+std::vector<std::wstring> IconPlaces(const Tool& tool, const Values& values);
 
 /// For the program of a project, see ProgramPath(), as the debugger of C++Builder starts it: with the parameters, the
 /// working directory and the environment variables of its options. Throws likewise.

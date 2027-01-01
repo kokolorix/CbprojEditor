@@ -244,6 +244,7 @@
     <ClCompile Include="Src\ProjectUses.cpp" />
     <ClCompile Include="Src\Updater.cpp" />
     <ClCompile Include="Src\ToolFile.cpp" />
+    <ClCompile Include="Src\ToolIcon.cpp" />
     <ClCompile Include="Src\BuildMessage.cpp" />
     <ClCompile Include="Src\BuildOutput.cpp" />
     <ClCompile Include="Src\BuildMonitor.cpp" />
@@ -385,6 +386,7 @@
     <ClInclude Include="Src\ShellMenu.h" />
     <ClInclude Include="Src\Updater.h" />
     <ClInclude Include="Src\ToolFile.h" />
+    <ClInclude Include="Src\ToolIcon.h" />
     <ClInclude Include="Src\BuildMessage.h" />
     <ClInclude Include="Src\BuildOutput.h" />
     <ClInclude Include="Src\BuildMonitor.h" />

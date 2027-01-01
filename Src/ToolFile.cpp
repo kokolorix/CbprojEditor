@@ -56,6 +56,9 @@ xml::Node MakeTool(const Tool& tool)
                        {L"SaveFirst", tool.saveFirst ? L"true" : L"false"}};
     node.children = {MakeNode(L"Command", tool.command), MakeNode(L"Arguments", tool.arguments),
                      MakeNode(L"Folder", tool.folder)};
+    if (!tool.icon.empty()) {
+        node.children.push_back(MakeNode(L"Icon", tool.icon));
+    }
     return node;
 }
 
@@ -69,6 +72,7 @@ Tool ReadTool(const xml::Node& node)
     tool.command   = node.ChildText(L"Command");
     tool.arguments = node.ChildText(L"Arguments");
     tool.folder    = node.ChildText(L"Folder");
+    tool.icon      = node.ChildText(L"Icon");
     return tool;
 }
 
