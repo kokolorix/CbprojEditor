@@ -273,6 +273,9 @@
     <ClCompile Include="Src\Documents.cpp" />
     <ClCompile Include="Src\DocumentTabs.cpp" />
     <ClCompile Include="Src\WorkingFilesView.cpp" />
+    <ClCompile Include="Src\MainWindowOutline.cpp" />
+    <ClCompile Include="Src\Outline.cpp" />
+    <ClCompile Include="Src\OutlineView.cpp" />
     <ClCompile Include="Src\FloatingPanel.cpp" />
     <ClCompile Include="Src\PanelTitle.cpp" />
     <ClCompile Include="Src\ToolbarArea.cpp" />
@@ -417,6 +420,8 @@
     <ClInclude Include="Src\Documents.h" />
     <ClInclude Include="Src\DocumentTabs.h" />
     <ClInclude Include="Src\WorkingFilesView.h" />
+    <ClInclude Include="Src\Outline.h" />
+    <ClInclude Include="Src\OutlineView.h" />
     <ClInclude Include="Src\ChangesView.h" />
     <ClInclude Include="Src\ChatText.h" />
     <ClInclude Include="Src\ChatView.h" />

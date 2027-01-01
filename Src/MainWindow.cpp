@@ -73,6 +73,7 @@ constexpr int kChangesId       = 121;
 constexpr int kChatId          = 122;
 constexpr int kDebugId         = 123;
 constexpr int kStacksId        = 124;
+constexpr int kOutlineId       = 125;
 constexpr UINT kLoadedMessage  = WM_APP + 1;
 constexpr UINT kSearchedMessage = WM_APP + 2;
 constexpr uint64_t kMaxUnpackedSize = 64ull * 1024 * 1024; // of a file in an archive; the file view shows no more
@@ -96,7 +97,6 @@ constexpr UINT kGeneratedMessage = WM_APP + 6;
 constexpr UINT kBuildMessage   = WM_APP + 7; // see OnBuildNews()
 constexpr UINT kVariablesMessage = WM_APP + 8; // see ReloadVariables()
 constexpr UINT kFocusMessage   = WM_APP + 9; // the project tree or the explorer has got the focus
-constexpr UINT kToFileMessage  = WM_APP + 10; // after a double click, as the tree takes the focus once more
 constexpr ULONG_PTR kHandOverData = 0x43504A31; // of WM_COPYDATA: the arguments, each one with a zero at its end
 constexpr UINT kHandOverTimeout  = 5000; // ms, for a window that is busy
 constexpr UINT_PTR kTreeTimer  = 3;
@@ -1072,7 +1072,7 @@ bool MainWindow::CreateControls()
         !searches_.Create(hwnd_, kSearchesId, Settings::SearchesFile(), *this) ||
         !working_.Create(hwnd_, kWorkingId, *this) || !changes_.Create(hwnd_, kChangesId, *this) ||
         !chat_.Create(hwnd_, kChatId, Settings::ChatUrl(), Settings::ChatFolder(), *this) ||
-        !tabs_.Create(hwnd_, kTabsId, {}) ||
+        !outlineView_.Create(hwnd_, kOutlineId, *this) || !tabs_.Create(hwnd_, kTabsId, {}) ||
         !documentTabs_.Create(hwnd_, kDocumentTabsId, *this) || !CreateEditor(mainEditor_, hwnd_) ||
         !properties_.Create(hwnd_, kPropertiesId, kValueId) || !output_.Create(hwnd_, kOutputId) ||
         !monitor_.Create(hwnd_, kMonitorId) ||
@@ -1087,6 +1087,7 @@ bool MainWindow::CreateControls()
     for (TabStrip* tabs : {&tabs_, &rightTabs_, &bottomTabs_}) {
         tabs->AllowDoubleClicks();
     }
+    outlineView_.ShowComments(view_.outlineComments);
     output_.SetColors(Settings::LoadOutputColors());
     debugView_.ShowExternalCode(view_.externalCode);
     stacksView_.ShowExternalCode(view_.externalCode);
@@ -1151,6 +1152,7 @@ void MainWindow::UpdateIcons()
     TreeView_SetImageList(tree_.Handle(), icons, TVSIL_NORMAL);
     searches_.SetIcons(icons);
     working_.SetIcons(icons);
+    outlineView_.SetIcons(icons);
     HIMAGELIST dots  = CreateStateIcons(Scale(16), Theme::IsDark(), true);
     HIMAGELIST signs = CreateStateIcons(Scale(16), Theme::IsDark(), false);
     TreeView_SetImageList(tree_.Handle(), dots, TVSIL_STATE);
@@ -1226,6 +1228,7 @@ void MainWindow::ApplyTheme()
     working_.ApplyTheme();
     changes_.ApplyTheme();
     chat_.ApplyTheme();
+    outlineView_.ApplyTheme();
     tabs_.ApplyTheme();
     rightTabs_.ApplyTheme();
     documentTabs_.ApplyTheme();
@@ -2005,7 +2008,7 @@ void MainWindow::OnCommand(int id)
     case IDCANCEL: // IsDialogMessageW makes it from Escape
         if (dropping_) {
             ReleaseCapture();
-        } else if (searches_.CancelDrop()) {
+        } else if (searches_.CancelDrop() || outlineView_.CancelDrop()) {
             break;
         } else if (loader_.Running()) {
             CancelLoading();
@@ -2043,6 +2046,8 @@ void MainWindow::OnCommand(int id)
             FocusFile();
         } else if (IsChild(working_.Handle(), GetFocus())) {
             working_.OnEscape();
+        } else if (IsChild(outlineView_.Handle(), GetFocus())) {
+            outlineView_.OnEscape();
         } else if (!SourceVisible() || IsChild(searches_.Handle(), GetFocus())) { // the fields are not to be seen
             break;
         } else if (view_.filesystem) {
@@ -2086,6 +2091,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_CHAT:
         FocusPage(Page::Chat);
+        break;
+    case IDM_VIEW_OUTLINE:
+        FocusPage(Page::Outline);
         break;
     case IDM_CHAT_SELECTION:
     case IDM_CHAT_FUNCTION:
@@ -2134,6 +2142,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_RIGHT_CHAT:
         MovePage(Page::Chat, !view_.pages.OnRight(Page::Chat));
+        break;
+    case IDM_RIGHT_OUTLINE:
+        MovePage(Page::Outline, !view_.pages.OnRight(Page::Outline));
         break;
     case IDM_DOCUMENT_KEEP:
         KeepDocument(documents_.ActiveIndex());
@@ -2873,6 +2884,7 @@ void MainWindow::ShowFileStatus()
     SetStatusPart(kDescriptionPart, designing ? editor_->designer.Description() : editor_->file.Description());
     const bool zoom = designing ? editor_->designer.HasForm() : editor_->file.HasText();
     SetStatusPart(kZoomPart, zoom ? std::format(L"Zoom {}%", designing ? editor_->designer.Zoom() : editor_->file.ZoomPercent()) : L"");
+    UpdateOutlineCaret();
     SetTimer(hwnd_, kPlaceTimer, kPlaceDelay, nullptr); // everything that leads to another place comes through here
 }
 
@@ -3537,7 +3549,13 @@ void MainWindow::ShowFile(Editor& editor, const std::filesystem::path& path, boo
         edited_.Refresh(path);
     }
     if (const std::string* text = edited_.Text(path)) {
-        editor.file.Show(path.native(), *text);
+        const auto follow = path.native() == editor.file.Path() ? FollowSelectedBreakpoint(editor) : nullptr;
+        if (editor.file.Show(path.native(), *text)) {
+            KeepBreakpoints(editor); // they may be in other lines now
+            if (follow) {
+                follow();
+            }
+        }
     } else {
         editor.file.Show(path.native());
     }
@@ -3930,6 +3948,8 @@ HWND MainWindow::PageHandle(Page page) const
         return explorer_.Handle();
     case Page::Chat:
         return chat_.Handle();
+    case Page::Outline:
+        return outlineView_.Handle();
     case Page::Searches:
         return searches_.Handle();
     case Page::Properties:
@@ -3990,6 +4010,8 @@ void MainWindow::FocusPage(Page page)
         filter_.Focus();
     } else if (page == Page::WorkingFiles) {
         working_.FocusFilter();
+    } else if (page == Page::Outline) {
+        outlineView_.FocusFilter();
     } else {
         SetFocus(PageHandle(page));
     }
@@ -4037,6 +4059,8 @@ void MainWindow::UpdatePages()
                 changes_.Show(visible);
             } else if (page == Page::Chat) {
                 chat_.Show(visible);
+            } else if (page == Page::Outline) {
+                outlineView_.Show(visible);
             } else if (page == Page::Filesystem) {
                 explorer_.Show(visible);
             } else if (page == Page::Properties) {
@@ -4047,6 +4071,7 @@ void MainWindow::UpdatePages()
         }
         shownPages_[i] = visible;
     }
+    UpdateOutline(); // it is not read while it is hidden
     const HMENU menu = GetMenu(hwnd_);
     for (const auto& [id, on] : {std::pair{IDM_VIEW_PROJECTS, view_.pages.Visible(Page::Projects)},
                                  {IDM_VIEW_WORKING_FILES, view_.pages.Visible(Page::WorkingFiles)},
@@ -4058,6 +4083,8 @@ void MainWindow::UpdatePages()
                                  {IDM_RIGHT_WORKING_FILES, view_.pages.OnRight(Page::WorkingFiles)},
                                  {IDM_VIEW_CHAT, view_.pages.Visible(Page::Chat)},
                                  {IDM_RIGHT_CHAT, view_.pages.OnRight(Page::Chat)},
+                                 {IDM_VIEW_OUTLINE, view_.pages.Visible(Page::Outline)},
+                                 {IDM_RIGHT_OUTLINE, view_.pages.OnRight(Page::Outline)},
                                  {IDM_RIGHT_CHANGES, view_.pages.OnRight(Page::Changes)},
                                  {IDM_RIGHT_FILESYSTEM, view_.pages.OnRight(Page::Filesystem)},
                                  {IDM_RIGHT_SEARCHES, view_.pages.OnRight(Page::Searches)},
@@ -4613,6 +4640,15 @@ void MainWindow::OnFileCommand(int code, Editor& editor)
         RecordPlace(); // for the way back
         RevealInFile(editor.file.ChosenSymbol());
         break;
+    case FileView::kSettled:
+        KeepBreakpoints(editor);
+        ListBreakpoints();
+        break;
+    case FileView::kSymbolsRead:
+        if (&editor == editor_) {
+            UpdateOutline();
+        }
+        break;
     case FileView::kMessage:
         if (editor.file.Message().empty()) {
             ShowUsualStatus();
@@ -4640,6 +4676,7 @@ void MainWindow::CommitText()
             continue;
         }
         KeepBreakpoints(*editor);
+        ListBreakpoints();
         const std::filesystem::path file = editor->file.Path();
         std::vector<EditedFiles::Edit> edits;
         edits.push_back({file, std::move(edit->before), std::move(edit->after)});

@@ -205,8 +205,8 @@ void SaveWindow(HWND hwnd)
 static const wchar_t* PanelName(Panel panel)
 {
     constexpr const wchar_t* kNames[kPanels]{L"Projects", L"WorkingFiles", L"Changes", L"Filesystem",
-                                             L"Searches", L"Properties",   L"Chat",    L"Output",
-                                             L"References", L"Debug",     L"ParallelStacks"};
+                                             L"Searches", L"Properties",   L"Chat",    L"Outline",
+                                             L"Output",   L"References",   L"Debug",   L"ParallelStacks"};
     return kNames[static_cast<size_t>(panel)];
 }
 
@@ -255,9 +255,11 @@ static SidePages LoadPages(bool filesystem)
         }
         pages.Move(Page::Properties, !properties || listed(right, Page::Properties));
         pages.Move(Page::Changes, !listed(Read(kView, L"PagesOnLeft"), Page::Changes)); // also from a version without it
-        if (const std::wstring others = Read(kView, L"PagesOnLeft"); !listed(right, Page::Chat)) {
-            // From a version without it: a right side that has no other page does not appear because of it.
-            pages.Move(Page::Chat, !listed(others, Page::Chat) && right != L"None");
+        for (const Page page : {Page::Chat, Page::Outline}) {
+            if (!listed(right, page)) {
+                // From a version without it: a right side that has no other page does not appear because of it.
+                pages.Move(page, !listed(Read(kView, L"PagesOnLeft"), page) && right != L"None");
+            }
         }
     }
     const std::wstring left  = Read(kView, L"LeftPage");
@@ -327,6 +329,7 @@ View LoadView()
     view.lockControls   = ReadInt(kView, L"LockControls", view.lockControls, 0, 1) != 0;
     view.suggestions    = ReadInt(kView, L"Suggestions", view.suggestions, 0, 1) != 0;
     view.quickInfo      = ReadInt(kView, L"QuickInfo", view.quickInfo, 0, 1) != 0;
+    view.outlineComments = ReadInt(kView, L"OutlineComments", view.outlineComments, 0, 1) != 0;
     view.claudeContinues = ReadInt(kView, L"ClaudeContinues", view.claudeContinues, 0, 1) != 0;
     view.filesystem     = ReadInt(kView, L"Filesystem", view.filesystem, 0, 1) != 0;
     view.rightWidth     = ReadInt(kView, L"RightWidth", view.rightWidth, 1, kMaxPaneWidth);
@@ -383,6 +386,7 @@ void SaveView(const View& view)
     WriteInt(kView, L"Suggestions", view.suggestions);
     WriteInt(kView, L"QuickInfo", view.quickInfo);
     WriteInt(kView, L"ClaudeContinues", view.claudeContinues);
+    WriteInt(kView, L"OutlineComments", view.outlineComments);
     WriteInt(kView, L"WordWrap", view.text.wordWrap);
     WriteInt(kView, L"TabWidth", view.text.tabWidth);
     WriteInt(kView, L"ShowSpaceTab", view.text.showSpaceTab);

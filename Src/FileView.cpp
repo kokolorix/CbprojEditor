@@ -167,6 +167,7 @@ LRESULT FileView::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
         } else if (wParam == kSymbolTimer) {
             UpdateSymbols();
+            Notify(kSettled);
         } else if (wParam == kChangeTimer) {
             UpdateChanges();
         } else if (wParam == kAssistTimer) {
@@ -288,14 +289,15 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
-void FileView::Show(const std::wstring& path, const std::string& bytes)
+bool FileView::Show(const std::wstring& path, const std::string& bytes)
 {
     const size_t hash = std::hash<std::string>()(bytes);
     if (path == path_ && unsaved_ == hash) {
-        return;
+        return true;
     }
     TextFile file = DecodeTextFile(bytes);
-    if (path == path_ && HasText() && ReplaceText(file)) {
+    const bool kept = path == path_ && HasText() && ReplaceText(file);
+    if (kept) {
         base_    = bytes;
         changed_ = false;
         step_.reset();
@@ -303,6 +305,7 @@ void FileView::Show(const std::wstring& path, const std::string& bytes)
         SetFile(path, std::move(file), bytes);
     }
     unsaved_ = hash;
+    return kept;
 }
 
 void FileView::Show(const std::wstring& path)
@@ -437,13 +440,11 @@ bool FileView::ReplaceText(const TextFile& file)
     const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
     CloseAssistance();
     // Scintilla would put the marks of all lines that are replaced on the first one.
-    const auto lineAt = [this](size_t position) { return static_cast<size_t>(sci_(SCI_LINEFROMPOSITION, position)) + 1; };
-    const size_t firstLine = lineAt(difference.begin);
-    const size_t lastLine  = lineAt(difference.begin + difference.before);
-    const sptr_t lines     = sci_(SCI_GETLINECOUNT);
-    std::vector<std::pair<size_t, bool>> breakpoints;
+    std::vector<size_t> breakpoints;
+    std::vector<bool> stops;
     for (const size_t number : Breakpoints()) {
-        breakpoints.emplace_back(number, (sci_(SCI_MARKERGET, number - 1) & 1 << kBreakpointMarker) != 0);
+        breakpoints.push_back(number - 1);
+        stops.push_back((sci_(SCI_MARKERGET, number - 1) & 1 << kBreakpointMarker) != 0);
     }
     setting_ = true;
     sci_(SCI_SETREADONLY, 0);
@@ -452,18 +453,12 @@ bool FileView::ReplaceText(const TextFile& file)
     sci_(SCI_EMPTYUNDOBUFFER);
     setting_ = false;
     if (!breakpoints.empty()) {
-        const sptr_t added = sci_(SCI_GETLINECOUNT) - lines;
-        std::vector<size_t> all;
+        std::vector<size_t> all = FollowLines(present, file.text, breakpoints);
         std::vector<size_t> bound;
-        for (auto& [number, isBound] : breakpoints) {
-            if (number > lastLine) {
-                number = static_cast<size_t>(static_cast<sptr_t>(number) + added);
-            } else if (number > firstLine) {
-                number = std::min(number, static_cast<size_t>(std::max<sptr_t>(static_cast<sptr_t>(lastLine) + added, 1)));
-            }
-            all.push_back(number);
-            if (isBound) {
-                bound.push_back(number);
+        for (size_t i = 0; i < all.size(); ++i) {
+            ++all[i]; // they count from 1
+            if (stops[i]) {
+                bound.push_back(all[i]);
             }
         }
         SetBreakpoints(all, bound);
@@ -1035,6 +1030,49 @@ void FileView::Reveal(const TextPosition& position)
     sci_(SCI_SCROLLRANGE, static_cast<uptr_t>(std::max(start, end)), start);
 }
 
+void FileView::Reveal(size_t begin, size_t end)
+{
+    if (!HasText()) {
+        return;
+    }
+    if (linesFiltered_) { // the line may be hidden
+        filterPaused_ = true;
+        UpdateLineFilter();
+        UpdateFindStatus();
+    }
+    sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, begin)));
+    sci_(SCI_SETSEL, end, static_cast<sptr_t>(begin));
+    sci_(SCI_SCROLLRANGE, end, static_cast<sptr_t>(begin));
+}
+
+bool FileView::Rearrange(const outline::Change& change)
+{
+    if (!HasText() || sci_(SCI_GETREADONLY)) {
+        Notify(kReadOnly);
+        return false;
+    }
+    // Scintilla would leave them where the text was replaced.
+    std::vector<std::pair<int, size_t>> markers; // with the place where the line begins then
+    for (const int marker : {kBreakpointMarker, kUnboundMarker}) {
+        for (sptr_t line = sci_(SCI_MARKERNEXT, 0, sptr_t{1} << marker); line >= 0;
+             line = sci_(SCI_MARKERNEXT, static_cast<uptr_t>(line) + 1, sptr_t{1} << marker)) {
+            markers.emplace_back(marker, change.Moved(static_cast<size_t>(sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)))));
+        }
+    }
+    sci_(SCI_BEGINUNDOACTION);
+    sci_(SCI_SETTARGETRANGE, change.begin, static_cast<sptr_t>(change.end));
+    sci_(SCI_REPLACETARGET, change.text.size(), change.text.data());
+    sci_(SCI_ENDUNDOACTION);
+    for (const int marker : {kBreakpointMarker, kUnboundMarker}) {
+        sci_(SCI_MARKERDELETEALL, static_cast<uptr_t>(marker));
+    }
+    for (const auto& [marker, place] : markers) {
+        sci_(SCI_MARKERADD, static_cast<uptr_t>(sci_(SCI_LINEFROMPOSITION, place)), marker);
+    }
+    Reveal(change.at, change.at);
+    return true;
+}
+
 FileView::State FileView::GetState() const
 {
     State state;
@@ -1525,6 +1563,7 @@ void FileView::UpdateSymbols()
         ShowWindow(symbolBar_.Handle(), show ? SW_SHOWNA : SW_HIDE);
         Layout();
     }
+    Notify(kSymbolsRead);
 }
 
 /// After a change of the text this waits until the symbols are read again.

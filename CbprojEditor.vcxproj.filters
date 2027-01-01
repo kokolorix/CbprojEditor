@@ -456,6 +456,15 @@
     <ClCompile Include="Src\WorkingFilesView.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowOutline.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Outline.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\OutlineView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\FloatingPanel.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -950,6 +959,12 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\WorkingFilesView.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Outline.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\OutlineView.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SidePages.h">

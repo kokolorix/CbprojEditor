@@ -683,6 +683,20 @@ std::optional<debug::Breakpoint> DebugView::SelectedBreakpoint() const
                                                                          : std::nullopt;
 }
 
+void DebugView::SelectBreakpoint(const debug::Breakpoint& breakpoint)
+{
+    if (SelectedBreakpoint() == breakpoint) {
+        return;
+    }
+    ListView_SetItemState(breakpoints_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    const auto it = std::ranges::find(breakpointRows_, breakpoint, &BreakpointRow::place);
+    if (it != breakpointRows_.end()) {
+        const int row = static_cast<int>(it - breakpointRows_.begin());
+        ListView_SetItemState(breakpoints_, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_EnsureVisible(breakpoints_, row, FALSE);
+    }
+}
+
 void DebugView::ShowBreakpoints(std::vector<BreakpointRow> breakpoints)
 {
     if (breakpoints == breakpointRows_) {

@@ -17,3 +17,7 @@ struct LineChange {
 /// What makes one text out of the other, line by line, in their order. The lines end with '\n'; what follows the last one
 /// is a line as well. Where too much differs, everything there counts as changed.
 std::vector<LineChange> CompareLines(std::string_view before, std::string_view after);
+
+/// Where the lines are in the new text, for marks that stay with them, in the order of the numbers, from 0. A line that has
+/// moved together with its neighbors is found again. One that is not there any more goes to what replaced it.
+std::vector<size_t> FollowLines(std::string_view before, std::string_view after, const std::vector<size_t>& lines);

@@ -87,7 +87,7 @@ const std::vector<Card>& Cards()
         {nullptr, Kind::Toggles, L'\xE90D', L"Pages on the right",
          L"The others are on the left, together with the projects. The tabs can also be dragged there.",
          {IDM_RIGHT_WORKING_FILES, IDM_RIGHT_CHANGES, IDM_RIGHT_FILESYSTEM, IDM_RIGHT_SEARCHES, IDM_RIGHT_PROPERTIES,
-          IDM_RIGHT_CHAT}},
+          IDM_RIGHT_CHAT, IDM_RIGHT_OUTLINE}},
         {nullptr, Kind::Choice, L'\xE8CB', L"Sort projects", L"Order in which the tree shows the projects of a group",
          {IDM_SORT_BUILD_ORDER, IDM_SORT_NAME}},
         {L"File view", Kind::Toggle, L'\xE8A9', L"Form designer",

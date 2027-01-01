@@ -21,7 +21,7 @@ constexpr size_t kMaxLength = 1024 * 1024; // more than Claude could read at onc
 /// These keys of the main window also work in the page; the page or the browser needs the others.
 constexpr std::array kPageCommands{
     IDM_FILE_SAVE,        IDM_FILE_SETTINGS,    IDM_VIEW_PROJECTS, IDM_VIEW_FILESYSTEM, IDM_VIEW_SEARCHES,
-    IDM_VIEW_WORKING_FILES, IDM_VIEW_CHANGES,   IDM_VIEW_CHAT,     IDM_VIEW_PROPERTIES, IDM_VIEW_LEFT,
+    IDM_VIEW_WORKING_FILES, IDM_VIEW_CHANGES,   IDM_VIEW_CHAT,     IDM_VIEW_OUTLINE,    IDM_VIEW_PROPERTIES, IDM_VIEW_LEFT,
     IDM_VIEW_BOTTOM,      IDM_VIEW_RIGHT,       IDM_PANE_NEXT,     IDM_PANE_PREVIOUS,   IDM_PROJECT_RUN,
     IDM_PROGRAMS_END,     IDM_BUILD_PROJECT,    IDM_REBUILD_PROJECT, IDM_BUILD_GROUP,   IDM_BUILD_STOP,
     IDM_DEBUG_START,

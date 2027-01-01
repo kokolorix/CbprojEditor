@@ -213,6 +213,7 @@ BEGIN
         MENUITEM "&Filesystem\tCtrl+Shift+E", IDM_VIEW_FILESYSTEM
         MENUITEM "Sa&ved Searches\tCtrl+Shift+S", IDM_VIEW_SEARCHES
         MENUITEM "Claude\tCtrl+Shift+A",     IDM_VIEW_CHAT
+        MENUITEM "&Outline\tCtrl+Shift+M",   IDM_VIEW_OUTLINE
         MENUITEM "Left Side\tCtrl+B",         IDM_VIEW_LEFT
         MENUITEM "Bottom\tCtrl+J",            IDM_VIEW_BOTTOM
         MENUITEM "Right Side\tCtrl+Alt+B",    IDM_VIEW_RIGHT
@@ -238,6 +239,7 @@ BEGIN
             MENUITEM "&Saved Searches", IDM_RIGHT_SEARCHES
             MENUITEM "&Properties",     IDM_RIGHT_PROPERTIES
             MENUITEM "C&laude",         IDM_RIGHT_CHAT
+            MENUITEM "&Outline",        IDM_RIGHT_OUTLINE
         END
         POPUP "S&ort Projects"
         BEGIN
@@ -380,6 +382,7 @@ BEGIN
     "W",   IDM_VIEW_WORKING_FILES, VIRTKEY, CONTROL, SHIFT
     "G",   IDM_VIEW_CHANGES,   VIRTKEY, CONTROL, SHIFT
     "A",   IDM_VIEW_CHAT,      VIRTKEY, CONTROL, SHIFT
+    "M",   IDM_VIEW_OUTLINE,   VIRTKEY, CONTROL, SHIFT
     "B",   IDM_VIEW_LEFT,      VIRTKEY, CONTROL
     "J",   IDM_VIEW_BOTTOM,    VIRTKEY, CONTROL
     "B",   IDM_VIEW_RIGHT,     VIRTKEY, CONTROL, ALT

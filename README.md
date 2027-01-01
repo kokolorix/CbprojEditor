@@ -50,8 +50,8 @@ fields for a search or a filter have; the tree is then as it was before.
 
 The tabs below switch between the projects (Ctrl+Shift+P), the *Working Files* (Ctrl+Shift+W, see *Open files*), the
 *Pending Changes* (Ctrl+Shift+G, see *Subversion*), the *Filesystem* (Ctrl+Shift+E), the *Saved Searches* (Ctrl+Shift+S),
-the *Properties* (F4) and *Claude* (Ctrl+Shift+A, see *Chat with Claude*). At first the working files, the pending changes, the properties
-and Claude are on the right. Each of these pages
+the *Properties* (F4), *Claude* (Ctrl+Shift+A, see *Chat with Claude*) and the *Outline* (Ctrl+Shift+M, see *Outline*). At first the
+working files, the pending changes, the properties, Claude and the outline are on the right. Each of these pages
 except the projects can be on the left or on the right: drag its tab to the other side, or choose that in the context menu
 of the tab, in View → Pages on the Right or in the settings. With
 the projects on one side and the filesystem on the other, the commands and the properties are for the one that had the
@@ -257,6 +257,25 @@ page that is known, such as a method, is looked up with the search of the DocWik
 Without anything of these its main page opens. The pages are those for the
 version of C++Builder that is installed, see *Settings*, or for the latest one. The
 status bar shows the address.
+
+## Outline
+The page *Outline* (Ctrl+Shift+M) shows the structure of the C++ file, like the VA Outline of Visual Assist: namespaces, classes
+with their members, functions, variables and directives in the order of the text. The methods of a class that follow each other
+are below a node of their own, such as *TForm1 methods*. The item at the caret is bold. A click goes to the item, Enter or a
+double click moves the focus there as well, and the field above filters the items.
+
+Dragging a method moves it in the file; a line shows where it will go. Alt+Up and Alt+Down do the same with the keyboard, but
+do not go past an #include or another directive of that kind. What belongs to it moves along: the comment directly above it,
+the line of dashes above that, as C++Builder writes it, and its breakpoints. The comment is gray behind the name. The line of
+dashes at the end of the file stays there, and the empty lines between the methods stay as they are. It is one step for
+Ctrl+Z. Variables, types, classes and whole namespaces can be moved as well.
+
+An item stays in its namespace or class and on its side of an `#if`, and what is in `__published` stays there, since the form
+looks for it there. What shares a line with something else cannot be moved, and nothing can while the brackets of the file do not
+match; the status bar tells the reason. Only the order in this file changes: a function that is used before its definition then
+needs a declaration, and that in the header stays where it is.
+
+*Show Comments* in the context menu hides the comments; they still move along.
 
 ## Subversion
 
