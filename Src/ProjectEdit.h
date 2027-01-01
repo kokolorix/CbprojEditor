@@ -102,6 +102,9 @@ std::string MoveToFolder(std::string_view text, const std::vector<size_t>& posit
 std::string CloneUnit(std::string_view text, const std::vector<size_t>& positions, const std::wstring& unit,
                       const std::wstring& newUnit, const std::wstring& newForm);
 
+/// Gives the form of a unit another name, in its elements at the positions.
+std::string RenameForm(std::string_view text, const std::vector<size_t>& positions, const std::wstring& form,
+                       const std::wstring& newForm);
 /// Adds projects at the end of a group, except those that are there already.
 std::string AddProjects(std::string_view text, const std::filesystem::path& group,
                         const std::vector<std::filesystem::path>& projects);

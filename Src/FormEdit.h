@@ -92,7 +92,11 @@ Changed Paste(const Model& model, const std::wstring& text, const Component& wan
               const Taken& taken, const Known& known);
 /// Gives components another parent.
 Changed Move(const Model& model, const Components& components, const Component& wanted);
-/// Also in the properties of others, and in a caption that is still the name.
+/// Why the component cannot get another name; empty if it can. Unlike with WhyFixed() the form itself can.
+std::wstring WhyNotRenamed(const Component& component);
+/// The class that C++Builder gives a form of this name.
+std::wstring ClassOfForm(const std::wstring& name);
+/// Also in the properties of others, and in a caption that is still the name. The form itself gets another class as well.
 Changed Rename(const Model& model, const Component& component, const std::wstring& name);
 /// For all events that use the method. The selection stays.
 Changed RenameMethod(const Model& model, const std::wstring& method, const std::wstring& name);

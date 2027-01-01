@@ -178,6 +178,8 @@ private:
     std::vector<std::filesystem::path> ProjectFiles() const;
     std::vector<code::FileUses> OnFindUses(const std::filesystem::path& form, const std::string& className,
                                            const std::string& variable, const std::vector<std::string>& members) override;
+    FormDesigner::FormRename OnRenameForm(const std::filesystem::path& form, const unit::Form& from,
+                                          const unit::Form& to) override;
     void OnShowCode(const std::filesystem::path& file, size_t position) override;
     std::optional<std::filesystem::path> OnFindHeader(const std::filesystem::path& from,
                                                       const std::wstring& include) override;

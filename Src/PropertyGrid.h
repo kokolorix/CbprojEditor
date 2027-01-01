@@ -47,6 +47,7 @@ public:
     /// The selected row, or nullptr.
     const form::Row* Selected() const;
     void Select(const std::wstring& path);
+    bool Has(const std::wstring& path) const;
     /// Selects a row and begins to change its value.
     void Edit(const std::wstring& path);
     /// Applies what is typed into a value.

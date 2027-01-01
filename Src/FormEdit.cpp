@@ -1315,13 +1315,26 @@ Changed Move(const Model& model, const Components& components, const Component& 
     return changed;
 }
 
+std::wstring WhyNotRenamed(const Component& component)
+{
+    return component.parent ? WhyFixed(component) : std::wstring();
+}
+
+std::wstring ClassOfForm(const std::wstring& name)
+{
+    return L"T" + name;
+}
+
 Changed Rename(const Model& model, const Component& component, const std::wstring& name)
 {
-    if (const std::wstring reason = WhyFixed(component); !reason.empty()) {
+    if (const std::wstring reason = WhyNotRenamed(component); !reason.empty()) {
         Refuse(reason);
     }
     const std::string& text = model.document->file.text;
     Splices splices;
+    if (!component.parent) {
+        splices.Add(component.own->classSpan.begin, component.own->classSpan.end, ToUtf8(ClassOfForm(name)));
+    }
     splices.Add(component.own->nameSpan.begin, component.own->nameSpan.end, ToUtf8(name));
     ForEachOwnProperty(model, [&](const vcl::Class* like, const dfm::Property& property, const dfm::Property*, const dfm::Item*) {
         if (RefersTo(like, property, component.name)) {
@@ -1342,7 +1355,9 @@ Changed Rename(const Model& model, const Component& component, const std::wstrin
     changed.text = splices.Apply(text);
     dfm::Parse(changed.text);
     Path path = Model::PathOf(component);
-    path.back() = name;
+    if (!path.empty()) { // that of the form is
+        path.back() = name;
+    }
     changed.selection.push_back(std::move(path));
     return changed;
 }

@@ -8,6 +8,7 @@
 #include <format>
 #include <iterator>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "ArrangeDialogs.h"
@@ -166,9 +167,9 @@ FormDesigner::Code FormDesigner::ReadCode() const
 }
 
 /// Changes the form together with its header and its source, in one step to undo.
-bool FormDesigner::Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source)
+bool FormDesigner::Commit(const form::Changed& changed, const Code& code, const std::string& header, const std::string& source,
+                          std::vector<FormFile> others)
 {
-    std::vector<FormFile> others;
     if (header != code.headerBytes) {
         others.push_back({code.header, code.headerBytes, header});
     }
@@ -336,6 +337,10 @@ void FormDesigner::Rename(const form::Component& component, const std::wstring& 
     if (!form::IsIdentifier(name)) {
         throw xml::Error(L"\"" + name + L"\" is no name for a component.");
     }
+    if (!component.parent) {
+        RenameForm(name);
+        return;
+    }
     const Code code = ReadCode();
     if (TakenNames(code, &component)(name)) {
         throw xml::Error(L"The form already has something else named \"" + name + L"\".");
@@ -345,6 +350,38 @@ void FormDesigner::Rename(const form::Component& component, const std::wstring& 
         Commit(changed, code, code.headerBytes, code.sourceBytes);
     } else if (const auto renamed = RenameInCode(code, component.name, name)) {
         Commit(changed, code, renamed->first, renamed->second);
+    }
+}
+
+/// As C++Builder does it: the class is "T" with the name, and the projects that have the form follow.
+void FormDesigner::RenameForm(const std::wstring& name)
+{
+    const Code code = ReadCode();
+    if (TakenNames(code, model_->root.get())(name)) {
+        throw xml::Error(L"The form already has something else named \"" + name + L"\".");
+    }
+    const unit::Form from{code.variable, code.className};
+    const unit::Form to{ToUtf8(name), ToUtf8(form::ClassOfForm(name))};
+    const form::Changed changed = form::Rename(*model_, *model_->root, name);
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    FormRename projects = owner_->OnRenameForm(path_, from, to);
+    const std::string header = code::RenameForm(code.headerBytes, from.className, from.name, to.className, to.name);
+    const std::string source = code::RenameForm(code.sourceBytes, from.className, from.name, to.className, to.name);
+    std::vector<code::FileUses> other;
+    std::vector<code::FileUses> present;
+    for (const auto& [path, before, after] : {std::tuple{&code.source, &code.sourceBytes, &source},
+                                              {&code.header, &code.headerBytes, &header}}) {
+        for (const auto& [old, wanted] : {std::pair{&from.className, &to.className}, {&from.name, &to.name}}) {
+            if (*old != *wanted) {
+                AddUses(other, *path, code::FindWord(*after, *old));
+                AddUses(present, *path, code::FindWord(*before, *wanted));
+            }
+        }
+    }
+    std::ranges::move(projects.uses, std::back_inserter(other));
+    SetCursor(previous);
+    if (AskRename(model_->root->name, name, other, present)) {
+        Commit(changed, code, header, source, std::move(projects.files));
     }
 }
 
@@ -363,6 +400,14 @@ std::optional<std::pair<std::string, std::string>> FormDesigner::RenameInCode(co
     }
     std::ranges::move(owner_->OnFindUses(path_, code.className, code.variable, {member}), std::back_inserter(other));
     SetCursor(previous);
+    return AskRename(from, to, other, present) ? std::optional(std::move(renamed)) : std::nullopt;
+}
+
+/// @param other    Places that are not changed.
+/// @param present  Places with the new name.
+bool FormDesigner::AskRename(const std::wstring& from, const std::wstring& to, const std::vector<code::FileUses>& other,
+                             const std::vector<code::FileUses>& present) const
+{
     std::wstring question;
     if (!other.empty()) {
         question = L"These places use \"" + from + L"\" as well, or something else with this name. They are not "
@@ -371,10 +416,7 @@ std::optional<std::pair<std::string, std::string>> FormDesigner::RenameInCode(co
     if (!present.empty()) {
         question += L"\"" + to + L"\" has another meaning here already:\n\n" + Listed(present) + L"\n";
     }
-    if (!question.empty() && !Ask(question + L"Rename \"" + from + L"\" to \"" + to + L"\"?")) {
-        return std::nullopt;
-    }
-    return renamed;
+    return question.empty() || Ask(question + L"Rename \"" + from + L"\" to \"" + to + L"\"?");
 }
 
 void FormDesigner::StartRename()
@@ -383,8 +425,8 @@ void FormDesigner::StartRename()
         return;
     }
     const form::Component& component = *Selected().front();
-    if (const std::wstring reason = form::WhyFixed(component); !reason.empty()) {
-        owner_->OnFormMessage(component.parent ? reason : L"The form itself cannot be renamed here.");
+    if (const std::wstring reason = form::WhyNotRenamed(component); !reason.empty()) {
+        owner_->OnFormMessage(reason);
         MessageBeep(MB_ICONWARNING);
         return;
     }
@@ -393,6 +435,7 @@ void FormDesigner::StartRename()
     tabs_.SetActive(kPropertiesTab);
     ShowPage();
     SetFocus(grid_.Handle());
+    NeedRow(L"Name");
     grid_.Edit(L"Name");
 }
 

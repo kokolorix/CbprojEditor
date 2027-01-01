@@ -1445,6 +1445,21 @@ std::string CloneUnit(std::string_view text, const std::vector<size_t>& position
     return ApplyChecked(text, std::move(changes));
 }
 
+std::string RenameForm(std::string_view text, const std::vector<size_t>& positions, const std::wstring& form,
+                       const std::wstring& newForm)
+{
+    const xml::Node root = ParseForEditing(text);
+    std::vector<xml::Change> changes;
+    for (const size_t position : std::set<size_t>(positions.begin(), positions.end())) {
+        const xml::Node& node = NodeAt(root, position);
+        const xml::Node* name = node.name == L"ResourceCompile" ? nullptr : node.Child(L"Form"); // there it is a file
+        if (name && EqualNoCase(node.ChildText(L"Form"), form)) {
+            changes.push_back(xml::SetText(text, *name, newForm));
+        }
+    }
+    return changes.empty() ? std::string(text) : ApplyChecked(text, std::move(changes));
+}
+
 std::string AddProjects(std::string_view text, const fs::path& group, const std::vector<fs::path>& projects)
 {
     std::string result(text);

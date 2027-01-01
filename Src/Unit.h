@@ -90,6 +90,11 @@ std::string AddUseForm(const std::string& text, const std::filesystem::path& dir
                        const std::filesystem::path& source, const std::string& form, const std::string& designClass,
                        const std::filesystem::path& like = {});
 
+/// Gives the form of a unit another name and class in the main source: in its USEFORM line, where it is created, and
+/// wherever else the code names it. Nothing changes if the unit has no such line.
+std::string RenameUseForm(const std::string& text, const std::filesystem::path& directory,
+                          const std::filesystem::path& source, const Form& from, const Form& to);
+
 /// Removes the USEFORM line of a unit, and the line that creates the form at the start of the program,
 /// which does not compile without it.
 std::string RemoveUseForm(const std::string& text, const std::filesystem::path& directory,

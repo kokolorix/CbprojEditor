@@ -1,6 +1,7 @@
 #include "UnitCode.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -1191,6 +1192,55 @@ std::string Rename(const std::string& text, std::string_view className, std::str
     std::string result = text;
     for (const size_t place : places) {
         result.replace(place, from.size(), to);
+    }
+    return result;
+}
+
+std::string RenameForm(const std::string& text, std::string_view className, std::string_view variable,
+                       std::string_view newClass, std::string_view newVariable)
+{
+    CheckEncoding(text);
+    std::map<size_t, bool, std::greater<>> places; // the last one first, and whether it is the class
+    const std::string masked = cpp::Masked(text);
+    const std::vector<Token> tokens = cpp::Tokens(masked);
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const bool type = tokens[i].text == className;
+        if (!type && tokens[i].text != variable) {
+            continue;
+        }
+        const std::string_view before = i > 0 ? tokens[i - 1].text : std::string_view();
+        if (before == "->" || before == ".") {
+            continue;
+        }
+        if (before == "::" && i > 1) { // "return ::Form1" has a space there
+            const Token& scope = tokens[i - 2];
+            if (cpp::IsWord(scope.text.front()) && scope.End() == tokens[i - 1].at && !(type && scope.text == className)) {
+                continue;
+            }
+        }
+        places[tokens[i].at] = type;
+    }
+    for (const Directive& directive : Directives(text)) {
+        if (directive.word == "include") {
+            continue;
+        }
+        bool quoted = false;
+        for (size_t at = directive.begin; at < directive.end;) {
+            size_t end = at;
+            while (end < directive.end && cpp::IsWord(text[end])) {
+                ++end;
+            }
+            const std::string_view word = std::string_view(text).substr(at, end - at);
+            if (!quoted && !word.empty() && (word == className || word == variable)) {
+                places[at] = word == className;
+            }
+            quoted = quoted != (end == at && text[at] == '"');
+            at = std::max(end, at + 1);
+        }
+    }
+    std::string result = text;
+    for (const auto& [place, type] : places) {
+        result.replace(place, type ? className.size() : variable.size(), type ? newClass : newVariable);
     }
     return result;
 }
