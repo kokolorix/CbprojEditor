@@ -184,6 +184,10 @@ private:
     void Add(const vcl::Creation& component, const form::Component& wanted, const std::optional<RECT>& place);
     void Delete(bool ask);
     void Rename(const form::Component& component, const std::wstring& name);
+    void RenameMethod(const std::wstring& method, const std::wstring& name);
+    /// The header and the source with a new name for a member; nothing if the user does not want it after all.
+    std::optional<std::pair<std::string, std::string>> RenameInCode(const Code& code, const std::wstring& from,
+                                                                    const std::wstring& to);
     void Copy();
     void Paste();
     void MoveInto(const form::Component& wanted);

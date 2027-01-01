@@ -94,5 +94,7 @@ Changed Paste(const Model& model, const std::wstring& text, const Component& wan
 Changed Move(const Model& model, const Components& components, const Component& wanted);
 /// Also in the properties of others, and in a caption that is still the name.
 Changed Rename(const Model& model, const Component& component, const std::wstring& name);
+/// For all events that use the method. The selection stays.
+Changed RenameMethod(const Model& model, const std::wstring& method, const std::wstring& name);
 
 } // namespace form

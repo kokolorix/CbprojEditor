@@ -188,13 +188,17 @@ std::vector<FileUses> FindInFiles(const std::vector<std::filesystem::path>& file
                 }
                 continue;
             }
-            const bool derived = classes.contains(unit::ReadForm(file.bytes).className);
-            for (const std::string& text : {"inherited " + member + ":", variable + "." + member}) {
-                for (size_t at = 0; (derived || text.starts_with(variable)) &&
-                                    (at = file.bytes.find(text, at)) != std::string::npos;
-                     at += text.size()) {
+            std::vector<std::string> texts{variable + "." + member};
+            if (classes.contains(unit::ReadForm(file.bytes).className)) { // "= Button1Click" is that of the ancestor
+                texts.insert(texts.end(), {"inherited " + member + ":", "= " + member});
+            }
+            if (std::ranges::any_of(classes, [&file](const std::string& name) { return HasWord(file.bytes, name); })) {
+                texts.push_back("." + member); // Frame1.Button1Click
+            }
+            for (const std::string& text : texts) {
+                for (size_t at = 0; (at = file.bytes.find(text, at)) != std::string::npos; at += text.size()) {
                     const size_t end = at + text.size();
-                    if ((at == 0 || !cpp::IsWord(file.bytes[at - 1])) &&
+                    if ((at == 0 || !cpp::IsWord(text.front()) || !cpp::IsWord(file.bytes[at - 1])) &&
                         (end == file.bytes.size() || text.back() == ':' || !cpp::IsWord(file.bytes[end]))) {
                         file.uses.push_back(LineAt(file.bytes, at));
                     }

@@ -812,9 +812,11 @@ forms above are looked up through the headers of the project.
   property to its default or to the inherited value.
 - **Event handlers:** a double click on an event creates its method in the header
   and the source and goes there, or goes to the present one; so does a double
-  click on a component, for its most usual event. A name that is typed in creates
-  a method too. For the method of a form above, CbprojEditor asks whether to
-  create an own one that calls it.
+  click on a component, for its most usual event. A name that is typed into an empty
+  event creates a method too. Over the name of a method, a new name renames it: in the
+  header, in the source and for all events of the form that use it. A method
+  that is there already is only assigned. For the method of a form above, CbprojEditor
+  asks after a double click whether to create an own one that calls it.
 - **Empty event handlers:** as in C++Builder, saving a unit removes the published event
   handlers without content from the form, the header and the source, also those that
   were empty before. Only white space is no content: a comment, a directive or a
@@ -850,7 +852,7 @@ value that equals the default is removed. The declaration in the header, the
 `#include` of the VCL and, after renaming, the source of the form change along, in
 one step to undo. Only whole identifiers are renamed, not those in strings and
 comments. Other files stay as they are; CbprojEditor lists the places in them that
-use a component before it renames or deletes it. Event handlers stay in the
+use a component or a method before it renames or deletes it. Event handlers stay in the
 code, unless they are empty. A header that is not understood for certain is not changed, with the
 reason.
 

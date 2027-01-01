@@ -1175,7 +1175,7 @@ std::string Rename(const std::string& text, std::string_view className, std::str
     }();
     if (declared) {
         for (const Member& member : ReadClass(masked, className).members) {
-            if (member.kind == Member::Kind::Field) {
+            if (member.kind == Member::Kind::Field || member.kind == Member::Kind::Method) {
                 if (const Declarator* name = FindName(member, from)) {
                     places.push_back(name->at);
                 }
@@ -1183,6 +1183,8 @@ std::string Rename(const std::string& text, std::string_view className, std::str
         }
     }
     std::ranges::sort(places, std::greater());
+    const auto same = std::ranges::unique(places);
+    places.erase(same.begin(), same.end());
     std::string result = text;
     for (const size_t place : places) {
         result.replace(place, from.size(), to);

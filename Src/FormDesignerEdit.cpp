@@ -341,35 +341,40 @@ void FormDesigner::Rename(const form::Component& component, const std::wstring& 
         throw xml::Error(L"The form already has something else named \"" + name + L"\".");
     }
     const form::Changed changed = form::Rename(*model_, component, name);
-    const std::string from = ToUtf8(component.name);
-    const std::string to   = ToUtf8(name);
-    std::string header = code.headerBytes;
-    std::string source = code.sourceBytes;
-    if (!from.empty()) {
-        const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-        header = code::Rename(header, code.className, code.variable, from, to);
-        source = code::Rename(source, code.className, code.variable, from, to);
-        std::vector<code::FileUses> other;
-        std::vector<code::FileUses> present;
-        for (const auto& [path, bytes] : {std::pair{&code.source, &code.sourceBytes}, {&code.header, &code.headerBytes}}) {
-            AddUses(other, *path, code::FindUses(*bytes, code.className, code.variable, from).unclear);
-            AddUses(present, *path, code::FindWord(*bytes, to));
-        }
-        std::ranges::move(owner_->OnFindUses(path_, code.className, code.variable, {from}), std::back_inserter(other));
-        SetCursor(previous);
-        std::wstring question;
-        if (!other.empty()) {
-            question = L"These places use \"" + component.name + L"\" as well, or something else with this name. They are not "
-                       L"changed:\n\n" + Listed(other) + L"\n";
-        }
-        if (!present.empty()) {
-            question += L"\"" + name + L"\" has another meaning here already:\n\n" + Listed(present) + L"\n";
-        }
-        if (!question.empty() && !Ask(question + L"Rename \"" + component.name + L"\" to \"" + name + L"\"?")) {
-            return;
-        }
+    if (component.name.empty()) {
+        Commit(changed, code, code.headerBytes, code.sourceBytes);
+    } else if (const auto renamed = RenameInCode(code, component.name, name)) {
+        Commit(changed, code, renamed->first, renamed->second);
     }
-    Commit(changed, code, header, source);
+}
+
+std::optional<std::pair<std::string, std::string>> FormDesigner::RenameInCode(const Code& code, const std::wstring& from,
+                                                                              const std::wstring& to)
+{
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const std::string member = ToUtf8(from);
+    std::pair renamed{code::Rename(code.headerBytes, code.className, code.variable, member, ToUtf8(to)),
+                      code::Rename(code.sourceBytes, code.className, code.variable, member, ToUtf8(to))};
+    std::vector<code::FileUses> other;
+    std::vector<code::FileUses> present;
+    for (const auto& [path, bytes] : {std::pair{&code.source, &code.sourceBytes}, {&code.header, &code.headerBytes}}) {
+        AddUses(other, *path, code::FindUses(*bytes, code.className, code.variable, member).unclear);
+        AddUses(present, *path, code::FindWord(*bytes, ToUtf8(to)));
+    }
+    std::ranges::move(owner_->OnFindUses(path_, code.className, code.variable, {member}), std::back_inserter(other));
+    SetCursor(previous);
+    std::wstring question;
+    if (!other.empty()) {
+        question = L"These places use \"" + from + L"\" as well, or something else with this name. They are not "
+                   L"changed:\n\n" + Listed(other) + L"\n";
+    }
+    if (!present.empty()) {
+        question += L"\"" + to + L"\" has another meaning here already:\n\n" + Listed(present) + L"\n";
+    }
+    if (!question.empty() && !Ask(question + L"Rename \"" + from + L"\" to \"" + to + L"\"?")) {
+        return std::nullopt;
+    }
+    return renamed;
 }
 
 void FormDesigner::StartRename()
@@ -768,6 +773,43 @@ void FormDesigner::OpenEvent(const form::Row& row, std::wstring name)
                                }));
     if (Commit(changed, code, header, source)) {
         ShowMethod(ReadCode(), ToUtf8(name));
+    }
+}
+
+/// Renames a method of the form for all events that use it, in the header and in the source. Throws xml::Error if
+/// that is not possible.
+void FormDesigner::RenameMethod(const std::wstring& method, const std::wstring& name)
+{
+    const auto known = std::ranges::find_if(model_->methods, [&method](const form::Method& m) { return EqualNoCase(m.name, method); });
+    if (known == model_->methods.end()) {
+        throw xml::Error(L"The method \"" + method + L"\" is not in the class of the form, so it cannot be renamed. Clear the "
+                         L"event first to create a new one.");
+    }
+    if (known->className != model_->root->className) {
+        throw xml::Error(L"\"" + known->name + L"\" is a method of the ancestor " + known->className +
+                         L" and can only be renamed there. Double-click the event to create an own one.");
+    }
+    if (name == known->name) {
+        return;
+    }
+    if (!form::IsIdentifier(name)) {
+        throw xml::Error(L"\"" + name + L"\" is no name for a method.");
+    }
+    const Code code = ReadCode();
+    if (!code.hasSource) {
+        throw xml::Error(L"The source " + code.source.filename().wstring() + L" of the form was not found.");
+    }
+    if (TakenNames(code)(name)) {
+        throw xml::Error(L"The form already has something else named \"" + name + L"\".");
+    }
+    const std::wstring from = known->name; // the form may be read again while the user is asked
+    const form::Changed changed = form::RenameMethod(*model_, from, name);
+    if (const auto renamed = RenameInCode(code, from, name)) {
+        if (code::FindDeclaration(renamed->first, code.className, ToUtf8(from)) ||
+            !code::FindDeclaration(renamed->first, code.className, ToUtf8(name))) {
+            throw xml::Error(L"The declaration of \"" + from + L"\" cannot be changed.");
+        }
+        Commit(changed, code, renamed->first, renamed->second);
     }
 }
 
