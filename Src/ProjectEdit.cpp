@@ -9,6 +9,8 @@
 #include <regex>
 #include <set>
 
+#include "MsBuild.h"
+#include "NewProject.h"
 #include "Project.h"
 #include "ProjectOptions.h"
 #include "TextFile.h"
@@ -146,6 +148,43 @@ std::vector<std::wstring> Chain(const std::vector<Configuration>& configurations
     return chain;
 }
 
+/// The configuration whose levels the group switches on, and the key of the level; both are empty for another group.
+std::pair<std::wstring, std::wstring> SwitchOf(const xml::Node& group, const std::vector<Configuration>& configurations)
+{
+    const std::wstring condition(group.Attribute(L"Condition"));
+    if (group.name != L"PropertyGroup" || condition.empty() || !SettingsOf(group).empty()) {
+        return {};
+    }
+    // The first element sets the key itself, the others those that it derives from. Very old files have another order.
+    for (const xml::Node& node : group.children) {
+        if (condition.find(L"'$(" + node.name + L")'!=''") == std::wstring::npos) {
+            continue;
+        }
+        try {
+            return {SplitLevel(node.name, configurations).configuration, node.name};
+        } catch (const xml::Error&) {
+            // Of a configuration that is gone.
+        }
+    }
+    return {};
+}
+
+/// The group that switches a level on.
+///
+/// @param parents  The keys of the configurations that it derives from, the nearest first.
+xml::NewElement MakeSwitch(const std::wstring& key, const std::wstring& condition, const std::vector<std::wstring>& parents)
+{
+    xml::NewElement group{L"PropertyGroup", {{L"Condition", condition + L" or '$(" + key + L")'!=''"}}};
+    group.children.push_back({key, {}, L"true"});
+    if (!parents.empty()) {
+        group.children.push_back({L"CfgParent", {}, parents.front()});
+    }
+    for (const std::wstring& parent : parents) {
+        group.children.push_back({parent, {}, L"true"});
+    }
+    return group;
+}
+
 /// The groups for a level that has none: one that switches the level on, unless it is there, and one
 /// with the property. Both come behind those that they depend on.
 std::vector<xml::Change> MakeLevel(std::string_view text, const xml::Node& root, const std::wstring& key,
@@ -169,18 +208,9 @@ std::vector<xml::Change> MakeLevel(std::string_view text, const xml::Node& root,
             } catch (const xml::Error&) {
                 // Settings of a configuration that is gone.
             }
-        } else if (group.name == L"PropertyGroup" && !group.Attribute(L"Condition").empty()) {
-            // The first element sets the key itself, apart from very old files.
-            const std::wstring condition(group.Attribute(L"Condition"));
-            for (const Configuration& configuration : configurations) {
-                for (const xml::Node& node : group.children) {
-                    if ((node.name == configuration.key || node.name.starts_with(configuration.key + L'_')) &&
-                        condition.find(L"'$(" + node.name + L")'!=''") != std::wstring::npos) {
-                        switches[configuration.key] = &group;
-                        switched = switched || node.name == key;
-                    }
-                }
-            }
+        } else if (const auto [configuration, switchKey] = SwitchOf(group, configurations); !switchKey.empty()) {
+            switches[configuration] = &group;
+            switched = switched || switchKey == key;
         }
     }
     if (!lastGroup) {
@@ -197,29 +227,27 @@ std::vector<xml::Change> MakeLevel(std::string_view text, const xml::Node& root,
 
     std::vector<xml::Change> changes;
     const xml::Node* lastSwitch = nearest(switches);
+    if (lastSwitch && chain.size() > 1) { // those that derive from it switch it on, which the one for a platform needs
+        for (const auto& [configuration, group] : switches) {
+            const std::vector<std::wstring> above = Chain(configurations, configuration);
+            if (std::ranges::find(above, level.configuration) != above.end() &&
+                lastSwitch->extent.begin < group->extent.begin) {
+                lastSwitch = group;
+            }
+        }
+    }
     if (!switched) {
         if (!lastSwitch) {
             throw xml::Error(L"The project does not define its configurations in the usual way.");
         }
-        xml::NewElement group{L"PropertyGroup"};
-        const std::wstring otherwise = L"'$(" + key + L")'!=''";
         const auto it = std::ranges::find(configurations, level.configuration, &Configuration::key);
-        std::vector<std::wstring> on = chain;
+        std::vector<std::wstring> parents = chain;
+        std::wstring condition = L"('$(Platform)'=='" + level.platform + L"' and '$(" + level.configuration + L")'=='true')";
         if (level.platform.empty()) {
-            group.attributes = {{L"Condition", L"'$(Config)'=='" + it->name + L"' or " + otherwise}};
-            on.erase(on.begin());
-        } else {
-            group.attributes = {{L"Condition", L"('$(Platform)'=='" + level.platform + L"' and '$(" +
-                                                   level.configuration + L")'=='true') or " + otherwise}};
+            condition = L"'$(Config)'=='" + it->name + L"'";
+            parents.erase(parents.begin());
         }
-        group.children.push_back({key, {}, L"true"});
-        if (!on.empty()) {
-            group.children.push_back({L"CfgParent", {}, on.front()});
-        }
-        for (const std::wstring& parent : on) {
-            group.children.push_back({parent, {}, L"true"});
-        }
-        changes.push_back(xml::InsertAfter(text, *lastSwitch, group));
+        changes.push_back(xml::InsertAfter(text, *lastSwitch, MakeSwitch(key, condition, parents)));
     }
 
     const xml::Node* behind = nearest(settings);
@@ -534,6 +562,252 @@ std::vector<xml::NewElement> EventElements(const wchar_t* name, const options::E
             {std::wstring(name) + L"IgnoreExitCode", {}, event.cancelOnError ? L"False" : L"True"}};
 }
 
+/// C++Builder keeps the build events for each configuration and platform that can be built, see UpdateBuildEvents(). Adds
+/// the groups that are missing, if the project has any.
+std::string AddMissingEvents(const fs::path& project, std::string_view text, const UnsavedText& unsaved)
+{
+    const xml::Node root = ParseForEditing(text);
+    std::vector<const xml::Node*> groups;
+    for (const xml::Node& group : root.children) {
+        if (!EventsOf(group).first.empty()) {
+            groups.push_back(&group);
+        }
+    }
+    if (groups.empty()) {
+        return std::string(text);
+    }
+    const ProjectLevels levels = ReadLevels(project, text, unsaved);
+    std::vector<xml::Change> changes;
+    for (const ProjectLevels::Configuration& configuration : levels.configurations) {
+        for (const ProjectLevels::Platform& platform : levels.platforms) {
+            const bool present = std::ranges::any_of(groups, [&](const xml::Node* group) {
+                const auto [ownConfiguration, ownPlatform] = EventsOf(*group);
+                return EqualNoCase(ownConfiguration, configuration.name) && EqualNoCase(ownPlatform, platform.name);
+            });
+            if (configuration.parent.empty() || !platform.enabled || present) { // "Base" cannot be built
+                continue;
+            }
+            xml::NewElement added{L"PropertyGroup",
+                                  {{L"Condition", L"'$(Config)'=='" + configuration.name + L"' And '$(Platform)'=='" +
+                                                      platform.name + L"'"}}};
+            for (const wchar_t* event : options::kEvents) {
+                std::ranges::move(EventElements(event, options::EventOf(levels, configuration.key, platform.name, event)),
+                                  std::back_inserter(added.children));
+            }
+            changes.push_back(xml::InsertAfter(text, *groups.back(), added));
+        }
+    }
+    return ApplyChecked(text, std::move(changes));
+}
+
+// --- Configurations and platforms ---
+
+const Configuration& ConfigurationOf(const std::vector<Configuration>& configurations, const std::wstring& name)
+{
+    const auto it = std::ranges::find_if(configurations, [&name](const Configuration& other) { return EqualNoCase(other.name, name); });
+    if (it == configurations.end() || it->key.empty()) {
+        throw xml::Error(L"The project has no configuration \"" + name + L"\".");
+    }
+    return *it;
+}
+
+/// What an option set sets without a condition. Throws xml::Error if the text is none.
+std::vector<Property> OptionsOf(std::string_view content)
+{
+    const xml::Node root = xml::Parse(content);
+    if (root.name != L"Project") {
+        throw xml::Error(L"The file is not an option set.");
+    }
+    std::vector<Property> result;
+    for (const xml::Node& group : root.children) {
+        for (const xml::Node& node : group.children) {
+            if (group.name == L"PropertyGroup" && group.Attribute(L"Condition").empty() && node.children.empty()) {
+                result.push_back({node.name, node.text});
+            }
+        }
+    }
+    return result;
+}
+
+/// Where the project lists its platforms. Throws xml::Error if it does not.
+const xml::Node& PlatformsNode(const xml::Node& root)
+{
+    const xml::Node* node = &root;
+    for (const wchar_t* name : {L"ProjectExtensions", L"BorlandProject", L"Platforms"}) {
+        node = node ? node->Child(name) : nullptr;
+    }
+    if (!node) {
+        throw xml::Error(L"The project has no list of platforms. C++Builder adds it when it saves the project.");
+    }
+    return *node;
+}
+
+const xml::Node* FindPlatform(const xml::Node& platforms, const std::wstring& name)
+{
+    const auto it = std::ranges::find_if(platforms.children, [&name](const xml::Node& platform) {
+        return EqualNoCase(platform.Attribute(L"value"), name);
+    });
+    return it != platforms.children.end() ? &*it : nullptr;
+}
+
+/// The platforms of Windows with their bits in TargetedPlatforms.
+constexpr std::pair<const wchar_t*, unsigned long> kWindowsPlatforms[]{{L"Win32", 1}, {L"Win64", 2}, {L"Win64x", 0x100000}};
+
+/// Brings the sum of all enabled platforms up to date. The bits of other systems stay as they are.
+void SetTargeted(std::vector<xml::Change>& changes, std::string_view text, const xml::Node& root, const std::wstring& platform,
+                 bool enabled)
+{
+    const auto bit = std::ranges::find_if(kWindowsPlatforms, [&platform](const auto& other) { return platform == other.first; });
+    for (const xml::Node& group : root.children) {
+        const xml::Node* targeted = group.name == L"PropertyGroup" ? group.Child(L"TargetedPlatforms") : nullptr;
+        if (targeted && bit != std::end(kWindowsPlatforms)) {
+            const unsigned long present = std::wcstoul(targeted->text.c_str(), nullptr, 10);
+            changes.push_back(xml::SetText(text, *targeted,
+                                           std::to_wstring(enabled ? present | bit->second : present & ~bit->second)));
+            return;
+        }
+    }
+}
+
+/// Of which kind C++Builder would have made the project.
+newproject::Kind KindOf(const xml::Node& root)
+{
+    std::wstring appType;
+    std::wstring projectType;
+    for (const xml::Node& group : root.children) {
+        if (group.name == L"PropertyGroup") {
+            appType     = appType.empty() ? std::wstring(group.ChildText(L"AppType")) : appType;
+            projectType = projectType.empty() ? std::wstring(group.ChildText(L"ProjectType")) : projectType;
+        }
+    }
+    using newproject::Kind;
+    return EqualNoCase(appType, L"Package")         ? Kind::Package
+           : EqualNoCase(appType, L"Library")       ? Kind::Library
+           : EqualNoCase(appType, L"StaticLibrary") ? Kind::StaticLibrary
+           : EqualNoCase(appType, L"Console")       ? Kind::Console
+           : projectType == L"CppVCLApplication"    ? Kind::Vcl
+                                                    : Kind::WinApi;
+}
+
+/// A value to set, by the key of its level.
+struct Setting {
+    std::wstring level;
+    std::wstring name;
+    std::wstring value;
+};
+
+std::string ApplySettings(std::string text, const std::vector<Setting>& settings)
+{
+    for (const Setting& setting : settings) {
+        text = ProjectEdit::SetProperty(text, setting.level, setting.name, setting.value);
+    }
+    return text;
+}
+
+/// What C++Builder sets for a platform of Windows that is new to the project, in its order.
+std::vector<Setting> PlatformSettings(const options::Editor& editor, const xml::Node& root, const std::wstring& platform)
+{
+    using Level = options::Editor::Level;
+    std::vector<Setting> result;
+    const auto set = [&](const Level& level, const std::wstring& name, const std::wstring& value) {
+        if (editor.Inherited(level, name) != value) {
+            result.push_back({level.Key(), name, value});
+        }
+    };
+    const ProjectLevels& levels = editor.Levels();
+    const auto base = std::ranges::find_if(levels.configurations, [](const auto& other) { return other.parent.empty(); });
+    if (base == levels.configurations.end()) {
+        return result;
+    }
+    std::wstring header;
+    for (const xml::Node& items : root.children) {
+        for (const xml::Node& item : items.children) {
+            if (items.name == L"ItemGroup" && item.name == L"PCHCompile" && header.empty()) {
+                header = item.Attribute(L"Include");
+            }
+        }
+    }
+    const newproject::Kind kind = KindOf(root);
+    const auto framework = std::ranges::find(levels.general, L"FrameworkType", &Property::name);
+    const bool vcl = framework != levels.general.end() && EqualNoCase(framework->value, L"VCL");
+    const bool fmx = framework != levels.general.end() && EqualNoCase(framework->value, L"FMX");
+    const bool win32 = platform == L"Win32";
+    // The two older platforms need the same folders; those of the project are better than the usual ones.
+    const std::wstring sibling = win32 ? L"Win64" : platform == L"Win64" ? L"Win32" : L"";
+    std::wstring include = sibling.empty() ? std::wstring()
+                                           : editor.Own({base->key, sibling}, L"IncludePath").value_or(std::wstring());
+    if (include.empty() && !sibling.empty() && (vcl || fmx)) {
+        include = std::wstring(L"$(BDSINCLUDE)\\windows\\") + (vcl ? L"vcl" : L"fmx") + L";$(IncludePath)";
+    }
+    const Level all{base->key, platform};
+    if (!include.empty()) {
+        set(all, L"IncludePath", include);
+    }
+    for (const auto& [name, value] : newproject::PlatformDefaults(kind, platform, header)) {
+        if (name != L"IncludePath") {
+            set(all, name, value);
+        }
+    }
+    for (const ProjectLevels::Configuration& configuration : levels.configurations) {
+        if (configuration.parent != base->key) {
+            continue; // the others inherit it
+        }
+        const Level level{configuration.key, platform};
+        if (kind == newproject::Kind::Vcl) {
+            set(level, L"AppDPIAwarenessMode", L"PerMonitorV2");
+        }
+        // The IDE would complete the list of packages, but MSBuild links only "rtl" without one.
+        constexpr const wchar_t* kImports = L"LinkPackageImports";
+        if ((kind == newproject::Kind::Vcl || fmx) && EqualNoCase(editor.Get(level, L"UsePackages"), L"true") &&
+            msbuild::SplitList(editor.Get(level, kImports)).empty()) {
+            std::wstring imports = vcl ? L"rtl.bpi;vcl.bpi" : L"rtl.bpi;fmx.bpi";
+            for (const ProjectLevels::Platform& other : levels.platforms) {
+                const std::wstring present = other.name.starts_with(L"Win") ? editor.Get({configuration.key, other.name}, kImports)
+                                                                            : std::wstring();
+                if (!msbuild::SplitList(present).empty()) {
+                    imports = present;
+                    break;
+                }
+            }
+            set(level, kImports, imports);
+        }
+        if (win32) { // without it MSBuild takes the classic compiler, which does not know modern C++
+            set(level, L"BCC_UseClassicCompiler", L"false");
+            if (editor.Own(Level{configuration.key, {}}, L"ILINK_LibraryPath").value_or(std::wstring()).find(L"$(BDSLIB)\\$(PLATFORM)\\debug") !=
+                std::wstring::npos) {
+                set(level, L"ILINK_LibraryPath", L"$(BDSLIB)\\$(PLATFORM)$(CC_SUFFIX)\\debug;$(ILINK_LibraryPath)");
+            }
+        }
+    }
+    return result;
+}
+
+/// What a new configuration that derives from "Base" needs to be built like the others, although C++Builder keeps it with
+/// each of them: the compiler for Win32 and the packages to link.
+std::vector<Setting> ConfigurationSettings(const options::Editor& editor, const std::wstring& key)
+{
+    std::vector<Setting> result;
+    const ProjectLevels& levels = editor.Levels();
+    const auto self = std::ranges::find(levels.configurations, key, &ProjectLevels::Configuration::key);
+    for (const ProjectLevels::Platform& platform : levels.platforms) {
+        for (const wchar_t* name : {L"AppDPIAwarenessMode", L"LinkPackageImports", L"LinkPackageStatics", L"BCC_UseClassicCompiler"}) {
+            if (!editor.Get({key, platform.name}, name).empty()) {
+                continue;
+            }
+            for (const ProjectLevels::Configuration& other : levels.configurations) {
+                const std::wstring value = other.key != key && other.parent == self->parent
+                                               ? editor.Get({other.key, platform.name}, name)
+                                               : std::wstring();
+                if (!value.empty()) {
+                    result.push_back({key + L'_' + platform.name, name, value});
+                    break;
+                }
+            }
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 namespace ProjectEdit {
@@ -700,6 +974,220 @@ std::string UpdateBuildEvents(const fs::path& project, std::string_view before, 
         }
     }
     return ApplyChecked(after, std::move(changes));
+}
+
+std::string AddConfiguration(std::string_view text, const fs::path& project, const std::wstring& parent,
+                             const std::wstring& name, const UnsavedText& unsaved)
+{
+    const xml::Node root = ParseForEditing(text);
+    const std::vector<Configuration> configurations = Configurations(root);
+    const Configuration& above = ConfigurationOf(configurations, parent);
+    if (std::ranges::any_of(configurations, [&name](const Configuration& other) { return EqualNoCase(other.name, name); })) {
+        throw xml::Error(L"The project has a configuration \"" + name + L"\" already.");
+    }
+    // Nothing of another configuration may be left for the key, also of one that is gone.
+    int number = 1;
+    while (text.find("Cfg_" + std::to_string(number)) != std::string_view::npos) {
+        ++number;
+    }
+    const std::wstring key = L"Cfg_" + std::to_wstring(number);
+
+    const xml::Node* last = nullptr;   // the last switch
+    const xml::Node* parentSwitch = nullptr;
+    const xml::Node* lastItem = nullptr;
+    for (const xml::Node& group : root.children) {
+        if (const std::wstring switched = SwitchOf(group, configurations).second; !switched.empty()) {
+            last         = &group;
+            parentSwitch = switched == above.key ? &group : parentSwitch;
+        }
+        for (const xml::Node& node : group.children) {
+            if (group.name == L"ItemGroup" && node.name == L"BuildConfiguration") {
+                lastItem = &node;
+            }
+        }
+    }
+    if (!parentSwitch || !lastItem) {
+        throw xml::Error(L"The project does not define its configurations in the usual way.");
+    }
+    // It switches on what it derives from. MSBuild goes through the groups in their order, so those for the platforms of
+    // its parent have to come later.
+    const xml::Node& behind = above.parent.empty() ? *last : *parentSwitch;
+    const xml::NewElement item{L"BuildConfiguration", {{L"Include", name}}, {}, {{L"Key", {}, key}, {L"CfgParent", {}, above.key}}};
+    std::string result = ApplyChecked(
+        text, {xml::InsertAfter(text, behind, MakeSwitch(key, L"'$(Config)'=='" + name + L"'", Chain(configurations, above.key))),
+               xml::InsertAfter(text, *lastItem, item)});
+    if (above.parent.empty()) { // another one has all that from its parent
+        result = ApplySettings(result, ConfigurationSettings(options::Editor(project, result, unsaved), key));
+    }
+    return AddMissingEvents(project, result, unsaved);
+}
+
+std::string ReferenceOptionSet(std::string_view text, const fs::path& project, const std::wstring& configuration,
+                               const fs::path& file, std::string_view content, const UnsavedText& unsaved)
+{
+    OptionsOf(content); // throws if it is none
+    const fs::path directory = project.parent_path();
+    const std::wstring include = RelativePath(file, directory);
+    std::wstring key;
+    {
+        const xml::Node root = ParseForEditing(text);
+        key = ConfigurationOf(Configurations(root), configuration).key;
+        for (const xml::Node& group : root.children) {
+            const std::wstring_view path = group.Attribute(L"Project");
+            if (group.name != L"Import" || SettingsOf(group) != key ||
+                !EqualNoCase(fs::path(path).extension().native(), L".optset")) {
+                continue;
+            }
+            if (SamePath(FullPath(directory, path), file.lexically_normal())) {
+                return std::string(text);
+            }
+        }
+    }
+    // C++Builder names only one option set there, also if the configuration imports more.
+    const ProjectLevels levels = ReadLevels(project, text, unsaved);
+    const auto own = levels.own.find(key);
+    const bool first = own == levels.own.end() || std::ranges::none_of(own->second, [](const Property& property) {
+        return property.name == L"CfgDependentOn" && !property.value.empty();
+    });
+    // This makes the group of the configuration as well if it has none.
+    const std::string named = first ? SetProperty(text, key, L"CfgDependentOn", include) : std::string(text);
+    const xml::Node root = ParseForEditing(named);
+    std::vector<xml::Change> changes;
+    const auto group = std::ranges::find_if(root.children, [&key](const xml::Node& other) { return HoldsLevel(other, key); });
+    std::wstring quoted; // an apostrophe would end the name in the condition
+    for (const wchar_t c : include) {
+        quoted += c == L'\'' ? std::wstring(L"%27") : std::wstring(1, c);
+    }
+    changes.push_back(xml::InsertBefore(
+        named, *group,
+        {L"Import", {{L"Project", include}, {L"Condition", L"'$(" + key + L")'!='' And Exists('" + quoted + L"')"}}}));
+    for (const xml::Node& items : root.children) {
+        for (const xml::Node& item : items.children) {
+            if (items.name == L"ItemGroup" && item.name == L"BuildConfiguration" && item.ChildText(L"Key") == key &&
+                item.ChildText(L"DependentOn").empty()) {
+                const xml::Node* present = item.Child(L"DependentOn");
+                changes.push_back(present ? xml::SetText(named, *present, include)
+                                          : xml::Append(named, item, {L"DependentOn", {}, include}));
+            }
+        }
+    }
+    return UpdateBuildEvents(project, text, ApplyChecked(named, std::move(changes)), unsaved);
+}
+
+std::string CopyOptionSet(std::string_view text, const fs::path& project, const std::wstring& configuration,
+                          std::string_view content, bool replace, const UnsavedText& unsaved)
+{
+    const options::Editor::Level level{ConfigurationOf(Configurations(ParseForEditing(text)), configuration).key, {}};
+    options::Editor editor(project, text, unsaved);
+    const options::Editor present = editor;
+    for (const Property& option : OptionsOf(content)) {
+        if (!EqualNoCase(option.name, L"CfgDependentOn") && (replace || !present.Own(level, option.name))) {
+            editor.Set(level, option.name, option.value);
+        }
+    }
+    return editor.Changed() ? editor.Apply(text, unsaved) : std::string(text);
+}
+
+std::string NewOptionSet()
+{
+    return "\xEF\xBB\xBF"
+           "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\r\n"
+           "    <PropertyGroup>\r\n"
+           "    </PropertyGroup>\r\n"
+           "    <ProjectExtensions>\r\n"
+           "        <Borland.Personality>CPlusPlusBuilder.Personality.12</Borland.Personality>\r\n"
+           "        <Borland.ProjectType>OptionSet</Borland.ProjectType>\r\n"
+           "        <BorlandProject>\r\n"
+           "            <CPlusPlusBuilder.Personality/>\r\n"
+           "        </BorlandProject>\r\n"
+           "        <ProjectFileVersion>12</ProjectFileVersion>\r\n"
+           "    </ProjectExtensions>\r\n"
+           "</Project>\r\n";
+}
+
+std::vector<std::wstring> PlatformsToAdd(const Project& project)
+{
+    std::vector<std::wstring> result;
+    if (project.platformSections.empty()) { // from before there were platforms
+        return result;
+    }
+    for (const auto& [name, bit] : kWindowsPlatforms) {
+        if (!FindName(PlatformNames(project), name)) {
+            result.emplace_back(name);
+        }
+    }
+    const bool vcl = std::ranges::any_of(project.sections, [](const PropertySection& section) {
+        return std::ranges::any_of(section.properties, [](const Property& property) {
+            return property.name == L"FrameworkType" && EqualNoCase(property.value, L"VCL");
+        });
+    });
+    if (vcl) { // it is there for Windows only
+        return result;
+    }
+    std::ranges::copy_if(project.otherPlatforms, std::back_inserter(result), [&result](const std::wstring& name) {
+        return std::ranges::none_of(result, [&name](const std::wstring& other) { return EqualNoCase(other, name); });
+    });
+    return result;
+}
+
+std::string AddPlatform(std::string_view text, const fs::path& project, const std::wstring& platform, const UnsavedText& unsaved)
+{
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node& platforms = PlatformsNode(root);
+    std::vector<xml::Change> changes;
+    if (const xml::Node* present = FindPlatform(platforms, platform)) {
+        changes.push_back(xml::SetText(text, *present, L"True"));
+    } else {
+        changes.push_back(xml::Append(text, platforms, {L"Platform", {{L"value", platform}}, L"True"}));
+    }
+    SetTargeted(changes, text, root, platform, true);
+    std::string result = ApplyChecked(text, std::move(changes));
+
+    const std::vector<Configuration> configurations = Configurations(root);
+    const bool known = std::ranges::any_of(root.children, [&](const xml::Node& group) {
+        const std::wstring key = SettingsOf(group);
+        return std::ranges::any_of(configurations, [&](const Configuration& configuration) {
+            return key == configuration.key + L'_' + platform;
+        });
+    });
+    const bool windows = std::ranges::any_of(kWindowsPlatforms, [&platform](const auto& other) { return platform == other.first; });
+    if (!known && windows) {
+        result = ApplySettings(result, PlatformSettings(options::Editor(project, result, unsaved), root, platform));
+    }
+    return AddMissingEvents(project, result, unsaved);
+}
+
+std::string RemovePlatform(std::string_view text, const std::wstring& platform)
+{
+    const xml::Node root = ParseForEditing(text);
+    const xml::Node& platforms = PlatformsNode(root);
+    const xml::Node* present = FindPlatform(platforms, platform);
+    const auto other = std::ranges::find_if(platforms.children, [present](const xml::Node& node) {
+        return &node != present && EqualNoCase(node.text, L"True");
+    });
+    if (!present || other == platforms.children.end()) {
+        throw xml::Error(L"The project needs a platform.");
+    }
+    std::vector<xml::Change> changes{xml::SetText(text, *present, L"False")};
+    SetTargeted(changes, text, root, platform, false);
+    const std::vector<Configuration> configurations = Configurations(root);
+    const auto concerns = [&](const std::wstring& key) {
+        return std::ranges::any_of(configurations, [&](const Configuration& configuration) {
+            return !key.empty() && key == configuration.key + L'_' + platform;
+        });
+    };
+    for (const xml::Node& group : root.children) {
+        if (concerns(SettingsOf(group)) || concerns(SwitchOf(group, configurations).second) ||
+            EqualNoCase(EventsOf(group).second, platform)) {
+            changes.push_back(xml::Remove(text, group));
+            continue;
+        }
+        const xml::Node* active = group.name == L"PropertyGroup" ? group.Child(L"Platform") : nullptr;
+        if (active && EqualNoCase(active->text, platform)) {
+            changes.push_back(xml::SetText(text, *active, other->Attribute(L"value")));
+        }
+    }
+    return ApplyChecked(text, std::move(changes));
 }
 
 std::string AddFiles(std::string_view text, const fs::path& project, const std::vector<fs::path>& files,

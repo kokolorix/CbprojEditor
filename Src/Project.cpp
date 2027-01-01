@@ -1154,6 +1154,8 @@ Project LoadProject(const fs::path& file, std::string_view text, const UnsavedTe
                     enabled.properties.push_back({PlatformDisplayName(name), platform.text});
                     if (EqualNoCase(platform.text, L"True")) {
                         project.platforms.push_back({name, {}});
+                    } else {
+                        project.otherPlatforms.push_back(name);
                     }
                     allPlatforms.push_back(std::move(name));
                 }
