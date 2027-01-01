@@ -22,6 +22,9 @@ bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
     return EqualNoCase(a.native(), b.native());
 }
 
+/// How many of SystemFolders(), behind the first one, have the headers of the units.
+constexpr size_t kUnitFolders = 3;
+
 /// The headers that the compiler finds without being told, for all platforms.
 std::vector<std::filesystem::path> SystemFolders()
 {
@@ -93,7 +96,51 @@ void MainWindow::UpdateSymbolSources()
         }
         sources.projects.push_back(std::move(loose));
     }
+    // The units of C++Builder, then what the projects can include besides them
+    std::vector<symbols::HeaderCatalog::Folder> folders;
+    std::unordered_set<std::wstring> known;
+    for (size_t i = 1; i < sources.systemFolders.size() && i <= kUnitFolders; ++i) {
+        folders.push_back({sources.systemFolders[i], true});
+    }
+    const std::wstring system = sources.systemFolders.empty() ? std::wstring() : symbols::KeyOf(sources.systemFolders.front());
+    const auto add = [&](const std::filesystem::path& folder) {
+        const std::wstring key = symbols::KeyOf(folder);
+        if ((system.empty() || (key != system && !key.starts_with(system + L'\\'))) && known.insert(key).second) {
+            folders.push_back({folder, false});
+        }
+    };
+    for (const symbols::Sources::Project& project : sources.projects) {
+        std::ranges::for_each(project.includeFolders, add);
+        for (const std::filesystem::path& file : project.files) { // a header beside it is found as well
+            add(file.parent_path());
+        }
+    }
+    headers_.Update(std::move(folders));
     symbols_.Update(std::move(sources));
+}
+
+/// What could be included for the name at a place in the text.
+symbols::MissingHeaders MainWindow::MissingHeadersAt(const FileView& view, size_t position) const
+{
+    const std::filesystem::path path = view.Path();
+    const auto lists = [&path](const symbols::Sources::Project& project) {
+        return std::ranges::any_of(project.files, [&path](const std::filesystem::path& file) { return SamePath(file, path); });
+    };
+    const bool loose = std::ranges::none_of(symbolSources_.projects, lists); // such a file may use the headers of all projects
+    std::vector<std::filesystem::path> folders;
+    for (const symbols::Sources::Project& project : symbolSources_.projects) {
+        if (loose || lists(project)) {
+            folders.insert(folders.end(), project.includeFolders.begin(), project.includeFolders.end());
+        }
+    }
+    const bool reading = symbols_.Busy() || headers_.Busy(); // before the two are asked
+    symbols::MissingHeaders missing =
+        symbols::FindMissingHeaders(*symbols_.Get(), UnsavedSymbols(path), headers_.Get(), folders,
+                                    symbolSources_.systemFolders, path, view.Text(), position);
+    if (!reading) {
+        missing.unknown.clear(); // nothing more will come
+    }
+    return missing;
 }
 
 /// Of the changed files. This is needed with every letter that is typed, so they are read only once.
@@ -131,6 +178,7 @@ FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
     knowledge.meaning = [this, &view](size_t position) {
         return symbols::MeaningAt(*symbols_.Get(), UnsavedSymbols(view.Path()), view.Path(), view.Text(), position);
     };
+    knowledge.missing = [this, &view](size_t position) { return MissingHeadersAt(view, position); };
     knowledge.describe = [this, &view](const std::filesystem::path& path, size_t at, const std::string& name) {
         if (SamePath(path, view.Path())) {
             return symbols::DescriptionAt(view.Text(), at, name);

@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "HeaderCatalog.h"
 #include "SymbolIndex.h"
 
 namespace symbols {
@@ -100,6 +101,28 @@ TextPosition PlaceIn(std::string_view text, const Subject& subject, const Refere
 /// The source for a header or a form, the header for a source, whatever the case of the names is. Beside the file, among
 /// the files of the projects or among its includes.
 std::optional<std::filesystem::path> OtherFile(const Snapshot& snapshot, const std::filesystem::path& path);
+
+/// A header that could be included.
+struct Header {
+    std::string name;    ///< As it has to be written, in UTF-8.
+    bool system = false; ///< In angle brackets.
+};
+
+struct MissingHeaders {
+    std::vector<Header> headers; ///< The best ones first; empty if nothing is missing or nobody knows the name.
+    std::string unknown;         ///< The name if no file that is read has it, and no header is known for it.
+};
+
+/// The headers that declare the name at a place in a C++ file, if the file does not include any of them, not even through
+/// others.
+///
+/// @param known    Further headers, that maybe nobody includes yet.
+/// @param folders  Where the compiler of the file looks for them, besides those of C++Builder.
+/// @param system   Those of C++Builder.
+MissingHeaders FindMissingHeaders(const Snapshot& snapshot, const Unsaved& unsaved, const HeaderFolders& known,
+                                  const std::vector<std::filesystem::path>& folders,
+                                  const std::vector<std::filesystem::path>& system, const std::filesystem::path& path,
+                                  std::string_view text, size_t position);
 
 /// Whether the extension is that of a source or a header.
 bool IsCppFile(const std::filesystem::path& path);

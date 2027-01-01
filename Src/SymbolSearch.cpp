@@ -14,6 +14,7 @@
 
 #include "Completion.h"
 #include "NamePattern.h"
+#include "StandardHeaders.h"
 
 namespace symbols {
 namespace fs = std::filesystem;
@@ -117,6 +118,36 @@ struct Typed {
 bool SameUnit(const fs::path& a, const fs::path& b)
 {
     return KeyOf(a.parent_path() / a.stem()) == KeyOf(b.parent_path() / b.stem());
+}
+
+/// The path from a folder, with "/"; nothing if it is on another drive. The case does not matter.
+std::optional<std::string> PathFrom(const fs::path& folder, const fs::path& path)
+{
+    const fs::path from = folder.lexically_normal();
+    const fs::path to   = path.lexically_normal();
+    if (KeyOf(from.root_path()) != KeyOf(to.root_path())) {
+        return std::nullopt;
+    }
+    auto a = from.begin();
+    auto b = to.begin();
+    while (a != from.end() && b != to.end() && KeyOf(*a) == KeyOf(*b)) {
+        ++a;
+        ++b;
+    }
+    std::string result;
+    for (; a != from.end(); ++a) {
+        result += a->empty() ? "" : "../";
+    }
+    for (; b != to.end(); ++b) {
+        result += (result.empty() || result.back() == '/' ? "" : "/") + ToUtf8(b->native());
+    }
+    return result;
+}
+
+bool IsBelow(const fs::path& path, const std::vector<fs::path>& folders)
+{
+    const std::wstring key = KeyOf(path);
+    return std::ranges::any_of(folders, [&key](const fs::path& folder) { return key.starts_with(KeyOf(folder) + L"\\"); });
 }
 
 class Finder {
@@ -1815,6 +1846,235 @@ private:
         return symbol == file_->symbols.end() ? nullptr : &*symbol;
     }
 
+    // --- Missing headers ---
+
+    /// What the file includes, also through others.
+    struct Reached {
+        std::unordered_set<const Snapshot::File*> files;
+        std::unordered_set<std::wstring> names; ///< In lower case without the folder, also of those that were not found.
+    };
+
+    /// Whether a file of the projects or this one defines the macro. What only the options of a project define is not known.
+    bool IsSet(std::string_view macro) const
+    {
+        return std::ranges::any_of(OfKind(Lookup(macro), {Kind::Macro}), [this](const Entry& entry) {
+            const Snapshot::File* file = FileOf(entry.file);
+            return entry.file == file_.get() || (file && !file->projects.empty());
+        });
+    }
+
+    Reached Includes() const
+    {
+        Reached reached;
+        std::deque<std::pair<const Snapshot::File*, const FileSymbols*>> next{{FileOf(file_.get()), file_.get()}};
+        const auto visit = [&](const Snapshot::File* file) {
+            if (reached.files.insert(file).second) {
+                const auto changed = std::ranges::find_if(unsaved_, [&](const auto& other) {
+                    return IsReplaced(file->symbols.get()) && KeyOf(other->path) == KeyOf(file->symbols->path);
+                });
+                next.emplace_back(file, changed == unsaved_.end() ? file->symbols.get() : changed->get());
+            }
+        };
+        while (!next.empty()) {
+            const auto [file, symbols] = next.front();
+            next.pop_front();
+            const auto leftOut = [this](const Include& include) { return !include.needs.empty() && !IsSet(include.needs); };
+            const bool changed = !file || file->symbols.get() != symbols || std::ranges::any_of(symbols->includes, leftOut);
+            for (const Include& include : symbols->includes) {
+                if (leftOut(include)) {
+                    continue;
+                }
+                const fs::path name = fs::path(FromUtf8(include.name)).lexically_normal().make_preferred();
+                reached.names.insert(ToLower(name.filename().native()));
+                if (!changed) {
+                    continue;
+                }
+                const std::wstring end = L"\\" + ToLower(name.native());
+                const auto fits = [&end](const Snapshot::File* other) { return KeyOf(other->symbols->path).ends_with(end); };
+                if (file) {
+                    if (const auto it = std::ranges::find_if(file->includes, fits); it != file->includes.end()) {
+                        visit(*it);
+                        continue;
+                    }
+                }
+                for (const auto& [key, other] : snapshot_.Files()) { // the line is a new one
+                    if (key.ends_with(end)) {
+                        visit(&other);
+                        break;
+                    }
+                }
+            }
+            if (!changed) {
+                std::ranges::for_each(file->includes, visit);
+            }
+        }
+        return reached;
+    }
+
+    /// How to include a header of a project or a library; nothing if the compiler would not find it.
+    std::optional<Header> Spell(const fs::path& header, const std::vector<fs::path>& folders) const
+    {
+        std::optional<std::string> own = PathFrom(file_->path.parent_path(), header);
+        if (own && !own->starts_with("../")) {
+            return Header{std::move(*own), false};
+        }
+        std::optional<std::string> best;
+        for (const fs::path& folder : folders) {
+            std::optional<std::string> name = PathFrom(folder, header);
+            if (name && !name->starts_with("../") && (!best || name->size() < best->size())) {
+                best = std::move(name);
+            }
+        }
+        const Snapshot::File* file = snapshot_.FindFile(header);
+        const bool project = file && !file->projects.empty();
+        if (best) {
+            return Header{std::move(*best), !project};
+        }
+        return own && project ? std::optional(Header{std::move(*own), false}) : std::nullopt;
+    }
+
+public:
+    MissingHeaders Missing(size_t position, const HeaderFolders& known, const std::vector<fs::path>& folders,
+                           const std::vector<fs::path>& system) const
+    {
+        constexpr size_t kMaxHeaders = 5;
+        size_t begin = std::min(position, text_.size());
+        size_t end   = begin;
+        while (begin > 0 && cpp::IsWord(text_[begin - 1])) {
+            --begin;
+        }
+        while (end < text_.size() && cpp::IsWord(text_[end])) {
+            ++end;
+        }
+        const std::string_view word = text_.substr(begin, end - begin);
+        const std::optional<size_t> token = TokenAt(begin);
+        if (word.empty() || !IsName(word) || !token || DeclaredHere(begin)) {
+            return {};
+        }
+        const std::string_view before = *token > 0 ? Text(*token - 1) : std::string_view();
+        if (before == "." || before == "->" || before == "~" || word == "std") {
+            return {};
+        }
+        const std::string qualifier = before == "::" ? Qualifier(*token) : std::string();
+        if (before != "::") {
+            const Resolved resolved = Resolve(*token);
+            if (resolved.local || (!resolved.guess && std::ranges::any_of(resolved.entries, [this](const Entry& entry) {
+                    return IsMember(entry);
+                }))) {
+                return {};
+            }
+        }
+        const Reached reached = Includes();
+        const bool standard = qualifier == "std" || qualifier.starts_with("std::");
+        const auto fits = [&](std::string_view scope) {
+            return qualifier.empty() || (scope.empty() ? standard : ScopesFit(scope, qualifier));
+        };
+
+        std::vector<Entry> entries = Lookup(word);
+        std::erase_if(entries, [&](const Entry& entry) {
+            const Symbol& symbol = *entry.symbol;
+            return !fits(symbol.scope) || IsMember(entry) || (symbol.kind == Kind::Class && !symbol.definition);
+        });
+        for (const Entry& entry : entries) {
+            // The standard library announces some types, such as std::string, where they cannot be used yet.
+            const Snapshot::File* file = FileOf(entry.file);
+            if (entry.file == file_.get() ||
+                (file && reached.files.contains(file) && !(standard && entry.symbol->kind == Kind::Type))) {
+                return {};
+            }
+        }
+
+        const bool open = qualifier.empty() && std::ranges::find(file_->usings, "std") != file_->usings.end();
+        if (const std::string_view name = StandardHeader(word, qualifier, open); !name.empty()) {
+            const auto includes = [&reached](const std::wstring& header) {
+                return reached.names.contains(header) || std::ranges::any_of(reached.files, [&header](const Snapshot::File* file) {
+                    return ToLower(file->symbols->path.filename().native()) == header;
+                });
+            };
+            const std::wstring header = FromUtf8(name);
+            if (includes(header) || (header.starts_with(L'c') && includes(header.substr(1) + L".h"))) {
+                return {};
+            }
+            return {{{std::string(name), true}}, {}};
+        }
+        if (standard) {
+            return {};
+        }
+
+        std::vector<std::pair<int, Header>> found;
+        const auto add = [&](int rank, Header header) {
+            const fs::path name = fs::path(FromUtf8(header.name)).filename();
+            if (reached.names.contains(ToLower(name.native()))) {
+                return;
+            }
+            const auto other = std::ranges::find_if(found, [&header](const auto& item) {
+                return ToLower(FromUtf8(item.second.name)) == ToLower(FromUtf8(header.name));
+            });
+            if (other == found.end()) {
+                found.emplace_back(rank, std::move(header));
+            }
+        };
+        const Snapshot::File* own = FileOf(file_.get());
+        for (const Entry& entry : entries) {
+            const std::wstring extension = ToLower(entry.file->path.extension().native());
+            if (!In(std::wstring_view(extension), kHeaders) || IsBelow(entry.file->path, system)) {
+                continue;
+            }
+            const Snapshot::File* file = FileOf(entry.file);
+            const bool project = own && file && std::ranges::any_of(file->projects, [own](uint32_t i) {
+                return std::ranges::find(own->projects, i) != own->projects.end();
+            });
+            if (std::optional<Header> header = Spell(entry.file->path, folders)) {
+                add(project ? 0 : !header->system ? 1 : 2, std::move(*header));
+            }
+        }
+        const auto reaches = [&reached](std::wstring_view first, std::wstring_view prefix) {
+            return std::ranges::any_of(reached.names, [&](const std::wstring& name) { return name == first || name.starts_with(prefix); });
+        };
+        const bool vcl = reaches(L"vcl.h", L"vcl.");
+        const bool fmx = reaches(L"fmx.h", L"fmx.");
+        for (const auto& folder : known) {
+            const bool beside = KeyOf(folder->path) == KeyOf(file_->path.parent_path());
+            if (!folder->system && !beside && std::ranges::none_of(folders, [&folder](const fs::path& other) {
+                    return KeyOf(other) == KeyOf(folder->path);
+                })) {
+                continue;
+            }
+            for (const HeaderFolder::Entry& entry : std::ranges::equal_range(folder->entries, word, {}, &HeaderFolder::Entry::name)) {
+                const fs::path& file = folder->files[entry.file];
+                if (!fits(entry.scope) || KeyOf(folder->path / file) == KeyOf(file_->path)) {
+                    continue;
+                }
+                if (!folder->system) {
+                    if (snapshot_.FindFile(folder->path / file)) { // the index has its present state
+                        continue;
+                    }
+                    if (std::optional<Header> header = Spell(folder->path / file, folders)) {
+                        add(header->system ? 2 : 1, std::move(*header));
+                    }
+                    continue;
+                }
+                const std::wstring name = ToLower(file.native());
+                const bool ofVcl = name.starts_with(L"vcl"); // also VCLTee
+                const bool ofFmx = name.starts_with(L"fmx");
+                if ((ofVcl && fmx && !vcl) || (ofFmx && !fmx)) {
+                    continue;
+                }
+                add(ofVcl || ofFmx ? 3 : name.starts_with(L"system.") ? 4 : name.starts_with(L"data.") ? 5 : 6,
+                    {ToUtf8(file.native()), true});
+            }
+        }
+        std::ranges::stable_sort(found, {}, &std::pair<int, Header>::first);
+        MissingHeaders result;
+        for (size_t i = 0; i < std::min(found.size(), kMaxHeaders); ++i) {
+            result.headers.push_back(std::move(found[i].second));
+        }
+        if (found.empty() && entries.empty()) {
+            result.unknown = word;
+        }
+        return result;
+    }
+
     // --- While typing ---
 
 public:
@@ -2563,6 +2823,13 @@ TextPosition PlaceIn(std::string_view text, const Subject& subject, const Refere
 {
     const std::optional<Reference> place = NearestPlace(text, subject, reference);
     return place ? place->position : reference.position;
+}
+
+MissingHeaders FindMissingHeaders(const Snapshot& snapshot, const Unsaved& unsaved, const HeaderFolders& known,
+                                  const std::vector<fs::path>& folders, const std::vector<fs::path>& system,
+                                  const fs::path& path, std::string_view text, size_t position)
+{
+    return Finder(snapshot, unsaved, path, text).Missing(position, known, folders, system);
 }
 
 bool IsFormFile(const fs::path& path)

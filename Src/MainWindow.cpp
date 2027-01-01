@@ -1053,6 +1053,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         referenceSearch_.Cancel();
         statusReader_.Cancel();
         symbols_.Stop();
+        headers_.Stop();
         RemoveBuildSolution();
         Updater::Stop();
         PostQuitMessage(0);
@@ -1289,6 +1290,7 @@ void MainWindow::ApplyTextOptions()
         editor->designer.SetAids(view_.formGrid, view_.formGuidelines);
         editor->designer.SetLocked(view_.lockControls);
         editor->file.SetAssistance(view_.suggestions, view_.quickInfo);
+        editor->file.SetCloseBrackets(view_.closeBrackets);
         editor->file.SetContinue(view_.claudeContinues);
     }
     for (const auto& [id, on] : {std::pair{IDM_VIEW_WORD_WRAP, options.wordWrap},
@@ -1297,6 +1299,7 @@ void MainWindow::ApplyTextOptions()
                                  {IDM_FORM_LOCK, view_.lockControls},
                                  {IDM_VIEW_SUGGESTIONS, view_.suggestions},
                                  {IDM_VIEW_QUICK_INFO, view_.quickInfo},
+                                 {IDM_VIEW_CLOSE_BRACKETS, view_.closeBrackets},
                                  {IDM_CLAUDE_CONTINUE_AUTO, view_.claudeContinues},
                                  {IDM_SHOW_SPACE_TAB, options.showSpaceTab},
                                  {IDM_SHOW_LINE_ENDS, options.showLineEnds},
@@ -1818,6 +1821,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_VIEW_QUICK_INFO:
         toggle(view_.quickInfo);
+        break;
+    case IDM_VIEW_CLOSE_BRACKETS:
+        toggle(view_.closeBrackets);
         break;
     case IDM_CLAUDE_CONTINUE_AUTO:
         toggle(view_.claudeContinues);

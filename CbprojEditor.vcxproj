@@ -153,6 +153,7 @@
     <ClCompile Include="Src\ExplorerScan.cpp" />
     <ClCompile Include="Src\ExplorerView.cpp" />
     <ClCompile Include="Src\FileView.cpp" />
+    <ClCompile Include="Src\FileViewBrackets.cpp" />
     <ClCompile Include="Src\FileViewCompletion.cpp" />
     <ClCompile Include="Src\FileViewContinuation.cpp" />
     <ClCompile Include="Src\FilterBar.cpp" />
@@ -184,6 +185,8 @@
     <ClCompile Include="Src\VersionControl.cpp" />
     <ClCompile Include="Src\WorkingFolderDialog.cpp" />
     <ClCompile Include="Src\MainWindowSymbols.cpp" />
+    <ClCompile Include="Src\HeaderCatalog.cpp" />
+    <ClCompile Include="Src\StandardHeaders.cpp" />
     <ClCompile Include="Src\SymbolIndex.cpp" />
     <ClCompile Include="Src\SymbolList.cpp" />
     <ClCompile Include="Src\SymbolSearch.cpp" />
@@ -435,6 +438,8 @@
     <ClInclude Include="Src\ToolbarArea.h" />
     <ClInclude Include="Src\Editor.h" />
     <ClInclude Include="Src\TabStrip.h" />
+    <ClInclude Include="Src\HeaderCatalog.h" />
+    <ClInclude Include="Src\StandardHeaders.h" />
     <ClInclude Include="Src\SymbolIndex.h" />
     <ClInclude Include="Src\SymbolList.h" />
     <ClInclude Include="Src\SymbolSearch.h" />

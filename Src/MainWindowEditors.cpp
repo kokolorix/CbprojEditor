@@ -147,6 +147,7 @@ Editor* MainWindow::AddEditor(const Document& document)
     editor->designer.SetAids(view_.formGrid, view_.formGuidelines);
     editor->designer.SetLocked(view_.lockControls);
     editor->file.SetAssistance(view_.suggestions, view_.quickInfo);
+    editor->file.SetCloseBrackets(view_.closeBrackets);
     editor->file.SetContinue(view_.claudeContinues);
     editor->designer.ShowNonVisual(!iconsHidden_);
     editor->designer.ApplyTheme();
