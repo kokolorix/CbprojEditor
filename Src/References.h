@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Project.h"
+#include "ProjectOptions.h"
 
 /// The packages that a project requires: a package lists them as items, all others in the options for the linker.
 namespace references {
@@ -35,6 +36,17 @@ std::string Add(std::string_view text, const Project& project, const std::vector
 /// Whether the project is linked with the static libraries of packages, for a configuration and an enabled platform
 /// at least. Throws xml::Error.
 bool UsesLibraries(std::string_view text, const std::filesystem::path& project, const UnsavedText& unsaved = {});
+
+/// Gives a configuration and platform that is now linked with runtime packages, or no longer, the list for that if it
+/// has none: the packages of the other list. C++Builder would do it, but MSBuild links only "rtl" without one.
+/// Only for an application or a DLL.
+///
+/// @param before  Without the change.
+void CompleteLists(options::Editor& editor, const options::Editor& before);
+
+/// Links the project with runtime packages or with static libraries, for its active configuration and platform, see
+/// CompleteLists(). Throws xml::Error.
+std::string LinkWithPackages(std::string_view text, const Project& project, bool link, const UnsavedText& unsaved = {});
 
 /// Removes a package from the options for the linker, on all levels. For an application or a DLL only, as those of
 /// a package are items. The library path stays. Throws xml::Error.

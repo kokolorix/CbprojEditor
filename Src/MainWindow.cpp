@@ -1897,6 +1897,9 @@ void MainWindow::OnCommand(int id)
     case IDM_REFERENCE_ADD:
         AddReference();
         break;
+    case IDM_RUNTIME_PACKAGES:
+        LinkWithPackages();
+        break;
     case IDM_NEW_FORM:
         AddNew(unit::Kind::Form);
         break;
@@ -2374,6 +2377,10 @@ void MainWindow::ShowTreeMenu(POINT point)
         break;
     case ProjectTree::Kind::Requires:
         AppendCommands(menu, {IDM_REFERENCE_ADD});
+        appendSeparator();
+        appendPossible({IDM_RUNTIME_PACKAGES, IDM_PROJECT_OPTIONS});
+        CheckMenuItem(menu, IDM_RUNTIME_PACKAGES,
+                      tree_.SelectedProject() && tree_.SelectedProject()->runtimePackages ? MF_CHECKED : MF_UNCHECKED);
         break;
     case ProjectTree::Kind::Reference:
         appendPossible({IDM_PROJECT_REMOVE});
@@ -4934,6 +4941,14 @@ void MainWindow::UpdateEditCommands()
     }
     ModifyMenuW(menu, IDM_PROJECT_REMOVE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_REMOVE, (remove + L"\tDel").c_str());
 
+    const bool linkable = CanLinkWithPackages();
+    SetMenuText(menu, IDM_RUNTIME_PACKAGES,
+                (L"Lin&k with Runtime Packages" +
+                 (linkable ? L" (" + MenuText(project->activeConfiguration) + L", " +
+                                 PlatformDisplayName(project->activePlatform.empty() ? L"Win32" : project->activePlatform) + L')'
+                           : std::wstring())).c_str());
+    CheckMenuItem(menu, IDM_RUNTIME_PACKAGES, linkable && project->runtimePackages ? MF_CHECKED : MF_UNCHECKED);
+
     const bool writable = project && project->error.empty();
     const std::optional<size_t> place = SelectedBuildPlace();
     const size_t projects = tree_.Content().projects.size();
@@ -4971,6 +4986,7 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_FILE_SAVE, typing || Typed() || !edited_.Modified().empty()},
                                       {IDM_PROJECT_ADD_FILES, writable},
                                       {IDM_REFERENCE_ADD, CanAddReference()},
+                                      {IDM_RUNTIME_PACKAGES, CanLinkWithPackages()},
                                       {IDM_NEW_FORM, writable},
                                       {IDM_NEW_FRAME, writable},
                                       {IDM_NEW_DATA_MODULE, writable},
@@ -5560,6 +5576,36 @@ bool MainWindow::CanAddReference() const
 {
     const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
     return project && project->error.empty() && !std::filesystem::path(project->name).extension().native().starts_with(L".lib");
+}
+
+/// A package is always linked with others, and a static library with nothing.
+bool MainWindow::CanLinkWithPackages() const
+{
+    const Project* project = view_.filesystem ? nullptr : tree_.SelectedProject();
+    return project && project->error.empty() && !project->packageSections.empty();
+}
+
+/// Switches between runtime packages and static libraries, for the active configuration and platform.
+void MainWindow::LinkWithPackages()
+{
+    FinishEditing();
+    if (!CanLinkWithPackages()) {
+        return;
+    }
+    const Project* project = tree_.SelectedProject();
+    const std::filesystem::path path = project->path;
+    const bool link = !project->runtimePackages;
+    const std::wstring level = project->activeConfiguration + L", " +
+                               PlatformDisplayName(project->activePlatform.empty() ? L"Win32" : project->activePlatform);
+    if (!Edit(path, project->hash, [&](const std::string& text) {
+            return references::LinkWithPackages(text, *project, link,
+                                                [this](const std::filesystem::path& file) { return edited_.Text(file); });
+        })) {
+        return;
+    }
+    ShowEdited(path);
+    SetStatus(path.filename().wstring() + L" is linked " + (link ? L"with runtime packages" : L"without runtime packages") +
+              L" for " + level + L" (Ctrl+Z undoes it)");
 }
 
 /// Adds packages to what the project requires, from their .bpi files or their projects.
@@ -6807,7 +6853,7 @@ std::string MainWindow::WithBuildEvents(const std::filesystem::path& file, const
 }
 
 /// The options of the selected project, on the level of the selected node if it has one, otherwise on that of the
-/// active configuration and platform.
+/// active configuration and platform. "Requires" opens the page about the packages.
 void MainWindow::ChangeOptions()
 {
     FinishEditing();
@@ -6819,6 +6865,8 @@ void MainWindow::ChangeOptions()
     const size_t hash = project->hash;
     const auto unsaved = [this](const std::filesystem::path& file) { return edited_.Text(file); };
     const std::filesystem::path mainSource = MainSource(*project);
+    const bool linkable = CanLinkWithPackages();
+    const bool packages = tree_.SelectedKind() == ProjectTree::Kind::Requires;
     std::optional<options::Editor> editor;
     options::Editor::Level level;
     startcode::Start start;
@@ -6838,7 +6886,7 @@ void MainWindow::ChangeOptions()
             }
         }
         // The first section of a configuration is for all platforms, that of a platform for all configurations.
-        if (!tree_.ProjectNodeSelected()) {
+        if (!tree_.ProjectNodeSelected() && !packages) {
             for (const PropertySection& section : tree_.SelectedSections()) {
                 const std::wstring key = section.level.value_or(std::wstring());
                 const auto matches = [&](const std::wstring& configuration, const std::wstring& platform) {
@@ -6874,14 +6922,21 @@ void MainWindow::ChangeOptions()
         return events::Values(chosen, EvaluatedProperties(chosen));
     };
     const std::optional<ProjectOptions> changed =
-        EditOptions(hwnd_, path, mainSource, {std::move(*editor), start}, level, values);
+        EditOptions(hwnd_, path, mainSource, {std::move(*editor), start}, level, values,
+                    packages && linkable ? OptionsPage::RuntimePackages : OptionsPage::First);
     if (!changed) {
         return;
     }
     const auto write = [&changed](const std::string& text) { return startcode::Write(text, changed->start); };
     const std::filesystem::path source = changed->start == start ? std::filesystem::path() : mainSource;
     if (changed->editor.Changed()) {
-        if (!Edit(path, hash, [&](const std::string& text) { return changed->editor.Apply(text, unsaved); },
+        if (!Edit(path, hash, [&](const std::string& text) {
+                      options::Editor complete = changed->editor;
+                      if (linkable) {
+                          references::CompleteLists(complete, options::Editor(path, text, unsaved));
+                      }
+                      return complete.Apply(text, unsaved);
+                  },
                   [&] { return EditMainSource(source, write); })) {
             return;
         }

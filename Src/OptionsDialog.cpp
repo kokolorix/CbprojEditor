@@ -24,6 +24,7 @@ using std::min;
 #include "BdsLib.h"
 #include "DialogText.h"
 #include "EventScript.h"
+#include "MsBuild.h"
 #include "PairList.h"
 #include "ProjectEdit.h"
 #include "ScriptDialog.h"
@@ -41,7 +42,7 @@ using options::Editor;
 
 namespace {
 
-enum Page { Events, Icons, Version, Manifest, Appearance, Forms, Debugger, Symbols, Environment, Pages };
+enum Page { Events, Icons, Version, Manifest, Appearance, Forms, Debugger, Symbols, Environment, Packages, Pages };
 
 struct PageControls {
     const wchar_t* title;
@@ -56,7 +57,8 @@ constexpr PageControls kPages[]{{L"Build Events", IDC_OPTIONS_EVENT_LABEL, IDC_O
                                 {L"Forms", IDC_OPTIONS_MAIN_LABEL, IDC_OPTIONS_FORM_DOWN},
                                 {L"Debugger", IDC_OPTIONS_DEBUG_LABEL, IDC_OPTIONS_LAUNCHER_TEXT},
                                 {L"    Symbol Tables", IDC_OPTIONS_SYMPATH_LABEL, IDC_OPTIONS_SYMTAB_DOWN},
-                                {L"    Environment Block", IDC_OPTIONS_ENV_LABEL, IDC_OPTIONS_SYSVARS_TEXT}};
+                                {L"    Environment Block", IDC_OPTIONS_ENV_LABEL, IDC_OPTIONS_SYSVARS_TEXT},
+                                {L"Runtime Packages", IDC_OPTIONS_PACKAGES, IDC_OPTIONS_IMPORTS}};
 
 constexpr int kEventCount = static_cast<int>(options::kEvents.size());
 constexpr const wchar_t* kEventTexts[]{L"Pre-build event", L"Pre-link event", L"Post-build event"};
@@ -77,6 +79,7 @@ constexpr const wchar_t* kStyles       = L"Custom_Styles";
 constexpr const wchar_t* kWindowsStyle = L"Windows"; ///< Of the system, without a file.
 constexpr const wchar_t* kSymbolTables = L"Debugger_SymTabs";
 constexpr const wchar_t* kEnvironment  = L"Debugger_EnvVars";
+constexpr const wchar_t* kImports      = L"PackageImports";
 
 enum class Browse { None, File, Folder };
 
@@ -122,6 +125,7 @@ constexpr CheckOption kChecks[]{
     {IDC_OPTIONS_LOADOTHER, IDC_OPTIONS_LOADOTHER_TEXT, L"Symbols of other modules", L"Debugger_LoadUnspecifiedSymbols",
      Symbols},
     {IDC_OPTIONS_SYSVARS, IDC_OPTIONS_SYSVARS_TEXT, L"System variables", L"Debugger_IncludeSystemVars", Environment},
+    {IDC_OPTIONS_PACKAGES, IDC_OPTIONS_PACKAGES_TEXT, L"Link with runtime packages", L"UsePackages", Packages},
 };
 
 /// A property with a value from a list.
@@ -190,6 +194,7 @@ std::vector<Field> MakeFields()
     fields.push_back({IDC_OPTIONS_STYLES_LABEL, Appearance, L"Custom styles", {kStyles}});
     fields.push_back({IDC_OPTIONS_SYMTABS_LABEL, Symbols, L"Modules", {kSymbolTables}});
     fields.push_back({IDC_OPTIONS_ENV_LABEL, Environment, L"Environment variables", {kEnvironment}});
+    fields.push_back({IDC_OPTIONS_IMPORTS_LABEL, Packages, L"Runtime package import libraries", {kImports}});
     for (const TextOption& option : kTexts) {
         fields.push_back({option.label, option.page, option.text, {option.name}});
     }
@@ -623,6 +628,9 @@ void ShowState(HWND hwnd, Dialog& dialog)
         note += L'\n' + MainSourceNote(dialog);
     } else if (dialog.page == Forms) {
         note = MainSourceNote(dialog);
+    } else if (dialog.page == Packages) {
+        note += L"\nFor Windows 64-bit this also decides whether the C++ runtime library is a DLL. The import libraries are "
+                L"those that C++Builder chooses from; what the program is linked with is shown at Requires in the tree.";
     }
     if (!below.empty()) {
         note += L"\nNot for ";
@@ -927,6 +935,30 @@ void ShowMainSource(HWND hwnd, Dialog& dialog)
     dialog.setting = false;
 }
 
+// --- Runtime packages ---
+
+/// One on each line, as the list is long.
+void ShowImports(HWND hwnd, const Dialog& dialog)
+{
+    std::wstring text;
+    for (const std::wstring& entry : msbuild::SplitList(ShownValue(dialog, kImports))) {
+        text += entry + L"\r\n";
+    }
+    SetDlgItemTextW(hwnd, IDC_OPTIONS_IMPORTS, text.c_str());
+}
+
+/// A semicolon separates them as well, so that a list can be pasted.
+void ReadImports(HWND hwnd, Dialog& dialog)
+{
+    std::wstring text = TextOf(Item(hwnd, IDC_OPTIONS_IMPORTS));
+    std::ranges::replace_if(text, [](wchar_t c) { return c == L'\r' || c == L'\n'; }, L';');
+    std::wstring value;
+    for (const std::wstring& entry : msbuild::SplitList(text)) {
+        value += (value.empty() ? L"" : L";") + entry;
+    }
+    dialog.editor.Set(dialog.level, kImports, value);
+}
+
 // --- Levels and pages ---
 
 void SetCommands(HWND hwnd, int index, const std::wstring& commands)
@@ -990,6 +1022,7 @@ void ShowLevel(HWND hwnd, Dialog& dialog)
     for (const ChoiceOption& option : kChoices) {
         ShowChoice(hwnd, option, get(option.name));
     }
+    ShowImports(hwnd, dialog);
     dialog.symbolTables.Show(options::SplitPairs(ShownValue(dialog, kSymbolTables)));
     dialog.environment.Show(options::SplitPairs(ShownValue(dialog, kEnvironment)));
     dialog.setting = false;
@@ -1091,6 +1124,7 @@ void OnInit(HWND hwnd, Dialog& dialog)
     for (int i = 0; i < kEventCount; ++i) {
         SendDlgItemMessageW(hwnd, IDC_OPTIONS_COMMANDS + i, EM_SETLIMITTEXT, 0, 0);
     }
+    SendDlgItemMessageW(hwnd, IDC_OPTIONS_IMPORTS, EM_SETLIMITTEXT, 0, 0);
     for (const wchar_t* text : {L"Always", L"Target is out of date"}) {
         ComboBox_AddString(Item(hwnd, IDC_OPTIONS_WHEN), text);
     }
@@ -1229,6 +1263,10 @@ bool OnSimpleValue(HWND hwnd, Dialog& dialog, int id, int code)
         if (id == IDC_OPTIONS_CUSTOM) {
             dialog.editor.Set(dialog.level, kManifest, TrimmedText(control));
             ShowManifestState(hwnd, dialog);
+            return true;
+        }
+        if (id == IDC_OPTIONS_IMPORTS) {
+            ReadImports(hwnd, dialog);
             return true;
         }
         const auto it = std::ranges::find(kTexts, id, &TextOption::id);
@@ -1557,9 +1595,10 @@ INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 std::optional<ProjectOptions> EditOptions(HWND owner, const std::filesystem::path& project,
                                           const std::filesystem::path& mainSource, ProjectOptions options,
-                                          const Editor::Level& level, const EventValues& values)
+                                          const Editor::Level& level, const EventValues& values, OptionsPage page)
 {
     Dialog dialog{project, mainSource, std::move(options.editor), std::move(options.start), level, values};
+    dialog.page = page == OptionsPage::RuntimePackages ? Packages : Events;
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_OPTIONS), owner, DialogProc,
                         reinterpret_cast<LPARAM>(&dialog)) != IDOK) {
         return std::nullopt;
