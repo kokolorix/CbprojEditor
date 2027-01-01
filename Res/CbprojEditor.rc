@@ -182,6 +182,7 @@ BEGIN
         MENUITEM "Add &Watch",                  IDM_DEBUG_WATCH
         MENUITEM SEPARATOR
         MENUITEM "&Stop at Exceptions",         IDM_DEBUG_EXCEPTIONS
+        MENUITEM "Show E&xternal Code",         IDM_DEBUG_EXTERNAL
     END
     POPUP "&View"
     BEGIN

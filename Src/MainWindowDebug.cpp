@@ -8,6 +8,8 @@
 #include <system_error>
 #include <utility>
 
+#include "TextFile.h"
+#include "Xml.h"
 #include "resource.h"
 
 namespace {
@@ -112,6 +114,7 @@ void MainWindow::StartDebugging(bool ask)
                        L", so the program will not stop at breakpoints. Build it with debug information, as Debug does.\n");
     }
     debugger_.SetWatches(debugFile_.Watches());
+    debugger_.SetVisualizers(ReadVisualizers(*project));
     debugger_.Start(hwnd_, kDebugMessage, call, debugFile_.Breakpoints(), view_.stopAtExceptions);
     debugView_.ShowRunning();
     ShowDebug(true);
@@ -119,6 +122,38 @@ void MainWindow::StartDebugging(bool ask)
     UpdateDebugCommands();
     UpdateToolbars();
     SetStatus(L"Debugging " + name);
+}
+
+/// Of the .natvis files beside the project, and of those in the folder "Visualizers" of the settings.
+std::vector<debug::Visualizer> MainWindow::ReadVisualizers(const Project& project)
+{
+    std::vector<debug::Visualizer> visualizers;
+    for (const std::filesystem::path& folder : {project.path.parent_path(),
+                                                Settings::File().parent_path() / L"Visualizers"}) {
+        std::error_code error;
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+            if (EqualNoCase(entry.path().extension().native(), L".natvis")) {
+                files.push_back(entry.path());
+            }
+        }
+        std::ranges::sort(files);
+        for (const std::filesystem::path& file : files) {
+            std::string bytes;
+            std::wstring problem = ReadFileBytes(file, bytes);
+            if (problem.empty()) {
+                try {
+                    std::ranges::move(debug::ParseVisualizers(bytes), std::back_inserter(visualizers));
+                } catch (const xml::Error& failure) {
+                    problem = failure.Message();
+                }
+            }
+            if (!problem.empty()) {
+                output_.Append(L"Note: " + file.native() + L" is not used: " + problem + L"\n");
+            }
+        }
+    }
+    return visualizers;
 }
 
 void MainWindow::OnDebugNews()
@@ -133,6 +168,8 @@ void MainWindow::OnDebugNews()
             SetStatus(debugName_ + L" is running");
         } else if (const auto* children = std::get_if<debug::Children>(&event)) {
             debugView_.ShowChildren(*children);
+        } else if (auto* stacks = std::get_if<debug::Stacks>(&event)) {
+            debugView_.ShowStacks(std::move(*stacks));
         } else if (const auto* output = std::get_if<debug::Output>(&event)) {
             output_.Append(output->text);
         } else if (auto* bound = std::get_if<debug::Bound>(&event)) {
@@ -156,6 +193,9 @@ void MainWindow::OnDebugPaused(debug::Paused paused)
     ShowAllDebugMarks();
     if (!paused_->moved) {
         return;
+    }
+    if (debugView_.WantsStacks()) {
+        debugger_.ReadStacks();
     }
     const std::wstring place = paused_->frame < paused_->frames.size() ? PlaceText(paused_->frames[paused_->frame]) : std::wstring();
     if (!paused_->reason.empty()) {
@@ -282,6 +322,38 @@ void MainWindow::ShowAllDebugMarks()
         KeepBreakpoints(*editor);
         ShowDebugMarks(*editor);
     }
+    ListBreakpoints();
+}
+
+void MainWindow::ListBreakpoints()
+{
+    std::vector<DebugView::BreakpointRow> rows;
+    for (const debug::Breakpoint& breakpoint : debugFile_.Breakpoints()) {
+        const bool bound = std::ranges::any_of(bound_, [&breakpoint](const debug::Breakpoint& other) {
+            return other.line == breakpoint.line && EqualNoCase(other.file, breakpoint.file);
+        });
+        rows.push_back({breakpoint, !debugger_.Active() ? L"" : bound ? L"Active" : L"No code loaded"});
+    }
+    std::ranges::sort(rows, [](const DebugView::BreakpointRow& a, const DebugView::BreakpointRow& b) {
+        const int names = _wcsicmp(std::filesystem::path(a.place.file).filename().c_str(), std::filesystem::path(b.place.file).filename().c_str());
+        const int paths = names != 0 ? names : _wcsicmp(a.place.file.c_str(), b.place.file.c_str());
+        return paths != 0 ? paths < 0 : a.place.line < b.place.line;
+    });
+    debugView_.ShowBreakpoints(std::move(rows));
+}
+
+void MainWindow::RemoveBreakpoint(const debug::Breakpoint& breakpoint)
+{
+    std::vector<size_t> lines = debugFile_.Lines(breakpoint.file);
+    std::erase(lines, breakpoint.line);
+    debugFile_.SetLines(breakpoint.file, lines);
+    for (Editor* editor : editors_) {
+        if (SamePath(editor->file.Path(), breakpoint.file)) {
+            ShowDebugMarks(*editor);
+        }
+    }
+    debugger_.SetBreakpoints(debugFile_.Breakpoints());
+    UpdateDebugCommands();
 }
 
 /// In the line of the caret.
@@ -370,6 +442,12 @@ void MainWindow::OnDebugCommand(int id)
         SaveView();
         UpdateDebugCommands();
         break;
+    case IDM_DEBUG_EXTERNAL:
+        view_.externalCode = !view_.externalCode;
+        debugView_.ShowExternalCode(view_.externalCode);
+        SaveView();
+        UpdateDebugCommands();
+        break;
     default:
         break;
     }
@@ -397,6 +475,29 @@ void MainWindow::OnDebugView(int code)
         break;
     case DebugView::kClose:
         ShowDebug(false);
+        break;
+    case DebugView::kExternal:
+        OnDebugCommand(IDM_DEBUG_EXTERNAL);
+        break;
+    case DebugView::kStacks:
+        debugger_.ReadStacks();
+        break;
+    case DebugView::kGoBreakpoint:
+    case DebugView::kRemoveBreakpoint:
+        for (const Editor* editor : editors_) { // the lines may have moved since the list was filled; the order stays
+            KeepBreakpoints(*editor);
+        }
+        ListBreakpoints();
+        if (const std::optional<debug::Breakpoint> breakpoint = debugView_.SelectedBreakpoint(); !breakpoint) {
+            break;
+        } else if (code == DebugView::kRemoveBreakpoint) {
+            RemoveBreakpoint(*breakpoint);
+        } else {
+            GoFrom(breakpoint->file, TextPosition{breakpoint->line - 1, 0, 0}, false);
+        }
+        break;
+    case DebugView::kRemoveBreakpoints:
+        RemoveBreakpoints();
         break;
     default:
         break;
@@ -456,6 +557,8 @@ void MainWindow::UpdateDebugCommands()
         EnableMenuItem(GetMenu(hwnd_), static_cast<UINT>(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
         EnableButton(id, enabled);
     }
+    ListBreakpoints();
+    CheckMenuItem(GetMenu(hwnd_), IDM_DEBUG_EXTERNAL, MF_BYCOMMAND | (view_.externalCode ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(GetMenu(hwnd_), IDM_DEBUG_EXCEPTIONS, MF_BYCOMMAND | (view_.stopAtExceptions ? MF_CHECKED : MF_UNCHECKED));
 }
 

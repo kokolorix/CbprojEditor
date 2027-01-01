@@ -417,6 +417,9 @@ private:
     void ShowAllDebugMarks();
     void ToggleBreakpoint(Editor& editor);
     void RemoveBreakpoints();
+    void RemoveBreakpoint(const debug::Breakpoint& breakpoint);
+    void ListBreakpoints();
+    std::vector<debug::Visualizer> ReadVisualizers(const Project& project);
     void OnDebugCommand(int id);
     void OnDebugView(int code);
     void UpdateDebugCommands();

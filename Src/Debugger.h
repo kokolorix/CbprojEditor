@@ -11,10 +11,12 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "ToolCommand.h"
+#include "Visualizers.h"
 
 namespace debug {
 
@@ -29,6 +31,7 @@ struct Frame {
     std::wstring module;
     std::wstring file; ///< As the compiler has named it; empty without debug information.
     size_t line = 0;   ///< From 1.
+    bool external = false; ///< Without source, or that of C++Builder.
 };
 
 struct Thread {
@@ -43,6 +46,7 @@ struct Variable {
     std::wstring type;
     bool expandable = false;
     bool watch = false;  ///< An expression of the user.
+    bool calls = false;  ///< Its content is only known after a call in the program, which the user has to want.
 };
 
 // What Debugger tells
@@ -65,6 +69,10 @@ struct Children {
     size_t parent = 0;
     std::vector<Variable> variables;
 };
+/// The calls of all threads, for Debugger::ReadStacks().
+struct Stacks {
+    std::vector<std::vector<Frame>> frames; ///< In the order of Paused::threads.
+};
 /// What the program or the debugger has to say.
 struct Output {
     std::wstring text;
@@ -78,7 +86,7 @@ struct Ended {
     DWORD exitCode = 0;
     bool stopped = false; ///< By Stop().
 };
-using Event = std::variant<Paused, Running, Children, Output, Bound, Ended>;
+using Event = std::variant<Paused, Running, Children, Stacks, Output, Bound, Ended>;
 
 enum class Step { Over, Into, Out };
 
@@ -113,8 +121,13 @@ public:
     void SetBreakpoints(std::vector<Breakpoint> breakpoints);
     void StopAtExceptions(bool stop);
     void SetWatches(std::vector<std::wstring> expressions);
+    /// For the next Start(). The first one that fits counts; those that are built in come after them.
+    void SetVisualizers(std::vector<Visualizer> visualizers) { visualizers_ = std::move(visualizers); }
     /// @param thread  Index into Paused::threads.
-    void Select(size_t thread, size_t frame);
+    /// @param frame   Without one, the first that has source.
+    void Select(size_t thread, std::optional<size_t> frame);
+    /// Stacks is the answer, if the program is stopped.
+    void ReadStacks();
     void Expand(unsigned generation, size_t variable);
     /// Waits for the answer, but only for a short time. Nothing if the expression has no value.
     std::optional<Variable> Evaluate(const std::wstring& expression);
@@ -129,6 +142,7 @@ private:
     bool active_  = false;
     bool stopped_ = false;
     std::vector<std::wstring> watches_;
+    std::vector<Visualizer> visualizers_;
 };
 
 } // namespace debug

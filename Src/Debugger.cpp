@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <format>
 #include <future>
+#include <iterator>
 #include <map>
 #include <string_view>
 #include <tuple>
@@ -33,6 +34,10 @@ constexpr int kMaxRounds  = 200; // of a step that leads through code without so
 constexpr int kMaxJumps   = 8;   // from an import to the function
 constexpr ULONG kMaxShift = 30;  // lines from a breakpoint to the next one with code
 
+constexpr auto kCallTime     = std::chrono::seconds(2);     // for the getter of a property
+constexpr size_t kMaxItems   = 200; // of a visualizer
+constexpr int kMaxVisualDepth = 3;  // of texts in each other
+
 constexpr DWORD kCppException    = 0xE36C6701; // of the runtime of bcc64x; its header is that of the Itanium ABI
 constexpr DWORD kGccException    = 0x20474343; // of other runtimes with that ABI
 constexpr DWORD kDelphiException = 0x0EEDFADE;
@@ -44,6 +49,11 @@ struct ExceptionInfo {
     bool first = false; ///< The program may still handle it.
     bool ofStep = false; ///< The user does not see it, but a step has to follow it.
 };
+
+bool ContainsNoCase(std::wstring_view text, std::wstring_view part)
+{
+    return std::ranges::search(text, part, [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }).begin() != text.end();
+}
 
 std::wstring ErrorText(HRESULT result)
 {
@@ -88,26 +98,6 @@ std::wstring EnvironmentBlock(const std::vector<std::pair<std::wstring, std::wst
     return block + L'\0';
 }
 
-/// The functions of Delphi have their names in the way of the linker, such as "_ZN3Vcl5Forms12TApplication3RunEv".
-std::wstring FunctionName(std::wstring name)
-{
-    size_t at = name.starts_with(L"_ZN") ? 3 : name.starts_with(L"ZN") ? 2 : name.npos;
-    if (at == name.npos) {
-        return name;
-    }
-    std::wstring result;
-    while (at < name.size() && std::iswdigit(name[at])) {
-        size_t size = 0;
-        while (at < name.size() && std::iswdigit(name[at])) {
-            size = std::min(size * 10 + static_cast<size_t>(name[at++] - L'0'), name.size());
-        }
-        const std::wstring part = name.substr(at, size);
-        at += part.size();
-        result += (result.empty() ? L"" : L"::") + part;
-    }
-    return result.empty() ? name : result;
-}
-
 const wchar_t* ExceptionName(DWORD code)
 {
     switch (code) {
@@ -138,10 +128,11 @@ namespace debug {
 class Debugger::Session : public DebugBaseEventCallbacks, public IDebugOutputCallbacksWide {
 public:
     Session(HWND window, UINT message, tools::Call call, std::vector<debug::Breakpoint> breakpoints, bool stopAtExceptions,
-            std::vector<std::wstring> watches)
+            std::vector<std::wstring> watches, std::vector<Visualizer> visualizers)
         : window_(window), message_(message), call_(std::move(call)), breakpoints_(std::move(breakpoints)),
-          stopAtExceptions_(stopAtExceptions), watches_(std::move(watches))
+          stopAtExceptions_(stopAtExceptions), watches_(std::move(watches)), visualizers_(std::move(visualizers))
     {
+        visualizers_.insert(visualizers_.end(), BuiltInVisualizers().begin(), BuiltInVisualizers().end());
     }
 
     void Run();
@@ -191,7 +182,8 @@ public:
             ShowFrame({}, false);
         }
     }
-    void Select(size_t thread, size_t frame);
+    void Select(size_t thread, std::optional<size_t> frame);
+    void TellStacks();
     void Expand(unsigned generation, size_t variable);
     std::optional<Variable> Evaluate(const std::wstring& expression);
 
@@ -212,7 +204,7 @@ private:
     STDMETHOD(GetInterestMask)(THIS_ PULONG mask) override
     {
         *mask = DEBUG_EVENT_BREAKPOINT | DEBUG_EVENT_EXCEPTION | DEBUG_EVENT_CREATE_PROCESS | DEBUG_EVENT_EXIT_PROCESS |
-                DEBUG_EVENT_LOAD_MODULE | DEBUG_EVENT_UNLOAD_MODULE;
+                DEBUG_EVENT_LOAD_MODULE | DEBUG_EVENT_UNLOAD_MODULE | DEBUG_EVENT_CREATE_THREAD | DEBUG_EVENT_EXIT_THREAD;
         return S_OK;
     }
     STDMETHOD(Breakpoint)(THIS_ PDEBUG_BREAKPOINT breakpoint) override
@@ -223,11 +215,14 @@ private:
         return DEBUG_STATUS_BREAK;
     }
     STDMETHOD(Exception)(THIS_ PEXCEPTION_RECORD64 record, ULONG firstChance) override;
+    STDMETHOD(CreateThread)(THIS_ ULONG64, ULONG64, ULONG64) override { return Disturb(); }
+    STDMETHOD(ExitThread)(THIS_ ULONG) override { return Disturb(); }
     STDMETHOD(CreateProcess)(THIS_ ULONG64, ULONG64 handle, ULONG64 base, ULONG, PCSTR, PCSTR, ULONG, ULONG, ULONG64, ULONG64,
                              ULONG64) override
     {
         const HANDLE self = GetCurrentProcess();
         DuplicateHandle(self, reinterpret_cast<HANDLE>(handle), self, &process_, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        program_ = base;
         Attach();
         AddModule(base);
         return DEBUG_STATUS_NO_CHANGE;
@@ -279,6 +274,9 @@ private:
         Step step = Step::Over;
         ULONG thread = 0;
         ULONG64 stack = 0; ///< Of the frame where it began.
+        size_t line = 0;   ///< Likewise.
+        ULONG64 place = 0; ///< Likewise.
+        bool disturbed = false; ///< An event of another thread has come since the engine began with it.
         int rounds = 0;
         int jumps = 0;
         bool entered = false; ///< It has passed the beginning of the function that it leads into.
@@ -292,10 +290,12 @@ private:
         bool goOn = false;  ///< With the step.
     };
     void StepNow();
+    HRESULT Disturb();
     void Land();
     bool ReturnTo(const DEBUG_STACK_FRAME& frame, bool goOn);
     void ClearTarget();
     void GoOnAfterInterrupt();
+    void GoOnInThread();
     bool ReturnToBegin();
     void AddCatches();
     void OnCatch();
@@ -327,9 +327,29 @@ private:
     void ReadLocals();
     Variable Add(std::wstring name, Object object);
     std::wstring TextOf(const ExceptionInfo& exception) const;
+    std::vector<Variable> ChildrenOf(const Object& object);
+
+    // --- Expressions; with an object, the names are those of its members ---
     std::optional<Object> Find(const std::wstring& name) const;
-    std::optional<Object> Parse(std::wstring_view& rest) const;
-    std::optional<Object> ParsePrimary(std::wstring_view& rest) const;
+    std::optional<Object> Parse(std::wstring_view& rest, const Object* context) const;
+    std::optional<Object> ParsePrimary(std::wstring_view& rest, const Object* context) const;
+    std::optional<Object> ValueOf(const std::wstring& expression, const Object* context) const;
+
+    // --- Visualizers ---
+    struct Visual {
+        const Visualizer* visualizer = nullptr;
+        Object object; ///< As one of the class that it is for.
+    };
+    std::optional<Visual> VisualOf(const Object& object) const;
+    Description DescribeObject(const Object& object, int depth) const;
+    std::optional<std::wstring> FillText(const std::wstring& text, const Object& context, int depth) const;
+    bool IsMet(const std::wstring& condition, const Object& context) const;
+    std::optional<long long> NumberOf(std::wstring text, const Object& context) const;
+    std::vector<Member> ItemsOf(const Visual& visual, int depth) const;
+
+    // --- Getters of properties ---
+    std::optional<Object> CallGetter(const Object& getter, std::wstring& problem);
+    bool WaitForCall(ULONG id);
 
     const HWND window_;
     const UINT message_;
@@ -347,6 +367,7 @@ private:
     ComPtr<IDebugDataSpaces> memory_;
     ComPtr<IDebugRegisters2> registers_;
     HANDLE process_ = nullptr;
+    ULONG64 program_ = 0; ///< Where it lies.
     HANDLE symbolProcess_ = nullptr; ///< For dbghelp.dll.
 
     std::vector<debug::Breakpoint> breakpoints_;
@@ -356,6 +377,7 @@ private:
     std::vector<debug::Breakpoint> told_;
     bool stopAtExceptions_ = true;
     std::vector<std::wstring> watches_;
+    std::vector<Visualizer> visualizers_;
 
     // Of the present event
     std::vector<ULONG> hits_;
@@ -369,6 +391,8 @@ private:
     bool stopping_     = false;
     bool killed_       = false;
     bool exited_       = false;
+    std::optional<ULONG> calling_; ///< The thread that runs a getter for the debugger.
+    std::optional<ULONG> canCall_; ///< The thread that has stopped by itself in its code.
     bool started_      = false; ///< The breakpoint of the loader was passed.
     DWORD exitCode_    = 0;
     std::chrono::steady_clock::time_point end_;
@@ -568,6 +592,15 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
     for (DWORD i = 0; i < std::min<DWORD>(record->NumberParameters, EXCEPTION_MAXIMUM_PARAMETERS); ++i) {
         exception.parameters.push_back(record->ExceptionInformation[i]);
     }
+    if (calling_) { // the getter or the program may handle it
+        if (exception.code != EXCEPTION_BREAKPOINT && exception.first) {
+            return DEBUG_STATUS_GO_NOT_HANDLED;
+        }
+        exception_ = std::move(exception);
+        return DEBUG_STATUS_BREAK;
+    }
+    // The engine passes these on by itself. With a status, it would give up what it is doing for another thread, such as a step.
+    const bool ofLanguage = exception.code == kCppException || exception.code == kGccException || exception.code == kDelphiException;
     bool stop = !exception.first;
     switch (exception.code) {
     case EXCEPTION_BREAKPOINT:
@@ -597,7 +630,8 @@ HRESULT Debugger::Session::Exception(PEXCEPTION_RECORD64 record, ULONG firstChan
         break;
     }
     if (!stop && !exception.ofStep) {
-        return DEBUG_STATUS_GO_NOT_HANDLED;
+        Disturb();
+        return ofLanguage ? DEBUG_STATUS_NO_CHANGE : DEBUG_STATUS_GO_NOT_HANDLED;
     }
     exception_ = std::move(exception);
     return DEBUG_STATUS_BREAK;
@@ -671,7 +705,12 @@ void Debugger::Session::OnStopped()
         const bool reached = target_ && std::ranges::any_of(hits, [this](ULONG id) {
             return std::ranges::find(target_->ids, id) != target_->ids.end();
         }) && (target_->thread == DEBUG_ANY_ID || target_->thread == thread) && stack >= target_->stack;
-        if (std::ranges::any_of(hits, ofUser)) {
+        ULONG64 place = 0;
+        registers_->GetInstructionOffset(&place);
+        if (step_ && !target_ && thread == step_->thread && stack == step_->stack && place == step_->place &&
+            step_->disturbed) {
+            StepNow(); // the event came first, so this is still the breakpoint where the step begins
+        } else if (std::ranges::any_of(hits, ofUser)) {
             step_.reset();
             ClearTarget();
             pauseWanted_ = false;
@@ -697,10 +736,29 @@ void Debugger::Session::OnStopped()
         return;
     }
     if (step_) {
-        Land();
+        ULONG thread = DEBUG_ANY_ID;
+        system_->GetCurrentThreadId(&thread);
+        thread == step_->thread ? Land() : GoOnInThread();
         return;
     }
     Resume(DEBUG_STATUS_GO, false);
+}
+
+/// Another thread has stopped the program in the middle of a step, which the engine has given up by that.
+void Debugger::Session::GoOnInThread()
+{
+    system_->SetCurrentThreadId(step_->thread);
+    ULONG64 place = 0;
+    ULONG64 stack = 0;
+    registers_->GetInstructionOffset(&place);
+    registers_->GetStackOffset(&stack);
+    if (target_ || (stack < step_->stack && ReturnToBegin())) {
+        Resume(DEBUG_STATUS_GO, false);
+    } else if (stack == step_->stack && LineOf(place).second == step_->line) {
+        StepNow();
+    } else {
+        Land();
+    }
 }
 
 // --- Steps ---
@@ -716,6 +774,8 @@ void Debugger::Session::Go(Step step)
     Stepping next{.step = step};
     system_->GetCurrentThreadId(&next.thread);
     registers_->GetStackOffset(&next.stack);
+    next.place = frames_.empty() ? 0 : frames_.front().InstructionOffset;
+    next.line  = LineOf(next.place).second;
     step_ = next;
     if (passOn_) { // from an exception, each step leads to where it is handled
         step_->stack = 0;
@@ -747,8 +807,17 @@ void Debugger::Session::Go(Step step)
 
 void Debugger::Session::StepNow()
 {
+    step_->disturbed = false;
     passOn_ = false; // for a step, the engine decides that by the kind of the exception
     control_->SetExecutionStatus(step_->step == Step::Into ? DEBUG_STATUS_STEP_INTO : DEBUG_STATUS_STEP_OVER);
+}
+
+HRESULT Debugger::Session::Disturb()
+{
+    if (step_) {
+        step_->disturbed = true;
+    }
+    return DEBUG_STATUS_NO_CHANGE;
 }
 
 /// After a step. In code without source it goes on, until there is some again.
@@ -1228,6 +1297,7 @@ Frame Debugger::Session::Describe(const DEBUG_STACK_FRAME& frame, bool innermost
     const size_t mark = whole.find(L'!');
     result.module   = mark == whole.npos ? ModuleName(address) : std::wstring(whole.substr(0, mark));
     result.function = mark == whole.npos ? std::format(L"0x{:x}", frame.InstructionOffset) : FunctionName(std::wstring(whole.substr(mark + 1)));
+    result.external = result.line == 0 || ContainsNoCase(result.file, L"\\Embarcadero\\Studio\\");
     return result;
 }
 
@@ -1261,6 +1331,7 @@ void Debugger::Session::Pause(const std::wstring& reason, bool exception, bool o
     ULONG count   = 0;
     system_->GetCurrentThreadId(&current);
     system_->GetNumberThreads(&count);
+    canCall_ = ownCode ? std::nullopt : std::optional(current);
     threads_.assign(count, 0);
     std::vector<ULONG> ids(count);
     if (count == 0 || FAILED(system_->GetThreadIdsByIndex(0, count, threads_.data(), ids.data()))) {
@@ -1365,27 +1436,52 @@ void Debugger::Session::ReadLocals()
 
 Variable Debugger::Session::Add(std::wstring name, Object object)
 {
-    Description description = values_.Describe(object);
+    Description description = DescribeObject(object, 0);
     if (object.address == 0 && object.bytes.empty()) {
         description.value      = L"<not available>";
         description.expandable = false;
     }
     Variable variable{.id = objects_.size(), .name = std::move(name), .value = std::move(description.value),
-                      .type = std::move(description.type), .expandable = description.expandable};
+                      .type = std::move(description.type), .expandable = description.expandable,
+                      .calls = object.kind == Object::Kind::Getter};
     objects_.push_back(std::move(object));
     return variable;
 }
 
-void Debugger::Session::Select(size_t thread, size_t frame)
+/// Leaves the selected thread as it is.
+void Debugger::Session::TellStacks()
+{
+    if (!paused_) {
+        return;
+    }
+    Stacks stacks;
+    for (const ULONG thread : threads_) {
+        system_->SetCurrentThreadId(thread);
+        std::vector<Frame>& frames = stacks.frames.emplace_back();
+        const std::vector<DEBUG_STACK_FRAME> calls = Stack();
+        for (size_t i = 0; i < calls.size(); ++i) {
+            frames.push_back(Describe(calls[i], i == 0));
+        }
+    }
+    if (thread_ < threads_.size()) {
+        system_->SetCurrentThreadId(threads_[thread_]);
+        symbols_->SetScopeFrameByIndex(static_cast<ULONG>(frame_));
+    }
+    Emit(std::move(stacks));
+}
+
+void Debugger::Session::Select(size_t thread, std::optional<size_t> wanted)
 {
     if (!paused_ || thread >= threads_.size()) {
         return;
     }
+    size_t frame = wanted.value_or(0);
     if (thread != thread_) {
         thread_ = thread;
         system_->SetCurrentThreadId(threads_[thread]);
         frames_ = Stack();
-        frame   = 0;
+    }
+    if (!wanted) {
         while (frame + 1 < frames_.size() && LineOf(frames_[frame].InstructionOffset - (frame == 0 ? 0 : 1)).second == 0) {
             ++frame;
         }
@@ -1403,13 +1499,387 @@ void Debugger::Session::Expand(unsigned generation, size_t variable)
         return;
     }
     Children children{.generation = generation, .parent = variable};
-    for (Member& member : values_.Children(Object(objects_[variable]))) {
-        children.variables.push_back(Add(std::move(member.name), std::move(member.object)));
+    const Object object(objects_[variable]); // the vector grows
+    if (object.kind == Object::Kind::Getter) {
+        std::wstring problem;
+        if (std::optional<Object> value = CallGetter(object, problem)) {
+            children.variables.push_back(Add(L"Result", std::move(*value)));
+        } else {
+            children.variables.push_back({.id = static_cast<size_t>(-1), .name = L"Result", .value = L"<" + problem + L">"});
+        }
+    } else {
+        children.variables = ChildrenOf(object);
     }
     Emit(std::move(children));
 }
 
-// --- Expressions: names, members, elements, * and & ---
+std::vector<Variable> Debugger::Session::ChildrenOf(const Object& object)
+{
+    std::vector<Member> members;
+    if (const std::optional<Visual> visual = VisualOf(object); visual && !visual->visualizer->parts.empty()) {
+        members = ItemsOf(*visual, 0);
+        if (!members.empty() && !visual->visualizer->hideRaw) {
+            Object raw = object;
+            raw.raw    = true;
+            members.push_back({L"[Raw View]", std::move(raw)});
+        }
+    }
+    if (members.empty()) {
+        members = values_.Children(object);
+    }
+    std::vector<Variable> variables;
+    for (Member& member : members) {
+        variables.push_back(Add(std::move(member.name), std::move(member.object)));
+    }
+    return variables;
+}
+
+// --- Visualizers ---
+
+/// For the class of the object or the nearest base class that has one.
+std::optional<Debugger::Session::Visual> Debugger::Session::VisualOf(const Object& object) const
+{
+    const std::optional<Object> instance = object.raw ? std::nullopt : values_.Instance(object);
+    if (!instance || instance->address == 0) {
+        return std::nullopt;
+    }
+    for (const Member& type : values_.Classes(*instance)) {
+        const auto found = std::ranges::find_if(visualizers_, [&type](const Visualizer& other) { return other.Matches(type.name); });
+        if (found != visualizers_.end()) {
+            return Visual{&*found, type.object};
+        }
+    }
+    return std::nullopt;
+}
+
+Description Debugger::Session::DescribeObject(const Object& object, int depth) const
+{
+    Description description = values_.Describe(object);
+    const std::optional<Visual> visual = depth > kMaxVisualDepth ? std::nullopt : VisualOf(object);
+    if (!visual) {
+        return description;
+    }
+    for (const Visualizer::Text& text : visual->visualizer->texts) {
+        if (IsMet(text.condition, visual->object)) {
+            if (const std::optional<std::wstring> filled = FillText(text.text, visual->object, depth)) {
+                const bool pointer = description.value.starts_with(L"0x");
+                description.value = (pointer ? description.value.substr(0, description.value.find(L' ')) + L" " : L"") + *filled;
+            }
+            break;
+        }
+    }
+    description.expandable = description.expandable || !visual->visualizer->parts.empty();
+    return description;
+}
+
+/// Nothing if one of the expressions in the text has no value.
+std::optional<std::wstring> Debugger::Session::FillText(const std::wstring& text, const Object& context, int depth) const
+{
+    std::wstring result;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const wchar_t c = text[i];
+        if ((c == L'{' || c == L'}') && i + 1 < text.size() && text[i + 1] == c) {
+            result += c;
+            ++i;
+        } else if (c == L'{') {
+            const size_t end = text.find(L'}', i);
+            if (end == text.npos) {
+                return std::nullopt;
+            }
+            const std::wstring expression = text.substr(i + 1, end - i - 1);
+            const std::optional<Object> object = ValueOf(expression, &context);
+            if (!object) {
+                return std::nullopt;
+            }
+            std::wstring value = DescribeObject(*object, depth + 1).value;
+            if (const size_t quote = value.find(L'"'); value.starts_with(L"0x") && quote != value.npos) { // a pointer to a text
+                value.erase(0, value[quote - 1] == L'L' ? quote - 1 : quote);
+            }
+            const size_t comma = expression.rfind(L',');
+            const std::wstring format = comma == expression.npos ? std::wstring() : expression.substr(comma + 1);
+            if (const size_t quote = value.find(L'"'); format.ends_with(L'b') && quote <= 1 && value.ends_with(L'"') &&
+                                                       value.size() >= quote + 2) { // such as "sub", without quotation marks
+                value = value.substr(quote + 1, value.size() - quote - 2);
+            }
+            result += value;
+            i = end;
+        } else {
+            result += c;
+        }
+    }
+    return result;
+}
+
+/// Comparisons of two values, or one that is not 0, joined with && and ||, but without parentheses around them.
+bool Debugger::Session::IsMet(const std::wstring& condition, const Object& context) const
+{
+    if (condition.empty()) {
+        return true;
+    }
+    if (const size_t either = condition.find(L"||"); either != condition.npos) {
+        return IsMet(condition.substr(0, either), context) || IsMet(condition.substr(either + 2), context);
+    }
+    if (const size_t both = condition.find(L"&&"); both != condition.npos) {
+        return IsMet(condition.substr(0, both), context) && IsMet(condition.substr(both + 2), context);
+    }
+    for (const std::wstring_view sign : {L"==", L"!=", L"<=", L">=", L"<", L">"}) {
+        size_t at = condition.find(sign);
+        if (sign == L">" && at != condition.npos && at > 0 && condition[at - 1] == L'-') { // "->"
+            at = condition.find(sign, at + 1);
+        }
+        if (at == condition.npos) {
+            continue;
+        }
+        const std::optional<long long> a = NumberOf(condition.substr(0, at), context);
+        const std::optional<long long> b = NumberOf(condition.substr(at + sign.size()), context);
+        if (!a || !b) {
+            return false;
+        }
+        return sign == L"==" ? *a == *b : sign == L"!=" ? *a != *b : sign == L"<=" ? *a <= *b : sign == L">=" ? *a >= *b
+                                                                   : sign == L"<" ? *a < *b : *a > *b;
+    }
+    const size_t first = condition.find_first_not_of(L' ');
+    const bool negated = first != condition.npos && condition[first] == L'!';
+    const std::optional<long long> value = NumberOf(negated ? condition.substr(first + 1) : condition, context);
+    return value && (*value != 0) != negated;
+}
+
+std::optional<long long> Debugger::Session::NumberOf(std::wstring text, const Object& context) const
+{
+    std::erase_if(text, [](wchar_t c) { return std::iswspace(c) != 0; });
+    if (text == L"nullptr" || text == L"false") {
+        return 0;
+    }
+    if (text == L"true") {
+        return 1;
+    }
+    wchar_t* end = nullptr;
+    if (const long long number = std::wcstoll(text.c_str(), &end, 0); !text.empty() && *end == L'\0') {
+        return number;
+    }
+    const std::optional<Object> object = ValueOf(text, &context);
+    return object ? values_.Integer(*object) : std::nullopt;
+}
+
+/// What the visualizer shows inside. Parts without a value are left out.
+std::vector<Member> Debugger::Session::ItemsOf(const Visual& visual, int depth) const
+{
+    using Kind = Visualizer::Part::Kind;
+    std::vector<Member> members;
+    const Object& context = visual.object;
+    for (const Visualizer::Part& part : visual.visualizer->parts) {
+        if (!IsMet(part.condition, context)) {
+            continue;
+        }
+        const long long size  = part.size.empty() ? static_cast<long long>(kMaxItems) : NumberOf(part.size, context).value_or(0);
+        const auto count      = static_cast<size_t>(std::clamp<long long>(size, 0, kMaxItems));
+        std::optional<Object> value = part.kind == Kind::Item || part.kind == Kind::Expanded ? ValueOf(part.value, &context)
+                                      : part.kind == Kind::Indexed ? std::nullopt : ValueOf(part.first, &context);
+        const auto add = [&members](size_t i, std::optional<Object> element) {
+            if (element) {
+                members.push_back({std::format(L"[{}]", i), std::move(*element)});
+            }
+        };
+        switch (part.kind) {
+        case Kind::Item:
+            if (value) {
+                members.push_back({part.name, std::move(*value)});
+            }
+            break;
+        case Kind::Expanded:
+            if (value) {
+                const std::optional<Visual> inner = depth < kMaxVisualDepth ? VisualOf(*value) : std::nullopt;
+                std::vector<Member> more = inner ? ItemsOf(*inner, depth + 1) : std::vector<Member>();
+                if (more.empty()) {
+                    more = values_.Children(*value);
+                }
+                std::ranges::move(more, std::back_inserter(members));
+            }
+            break;
+        case Kind::Array:
+            for (size_t i = 0; value && i < count; ++i) {
+                add(i, values_.Element(*value, static_cast<long long>(i)));
+            }
+            break;
+        case Kind::Indexed:
+            for (size_t i = 0; i < count; ++i) {
+                std::wstring expression = part.value;
+                for (size_t at = expression.find(L"$i"); at != expression.npos; at = expression.find(L"$i", at)) {
+                    expression.replace(at, 2, std::to_wstring(i));
+                }
+                add(i, ValueOf(expression, &context));
+            }
+            break;
+        case Kind::Linked: {
+            const std::optional<long long> head = value ? values_.Integer(*value) : std::nullopt;
+            for (size_t i = 0; value && i < count; ++i) {
+                const std::optional<Object> node = values_.Instance(*value);
+                if (!node) { // the last one
+                    break;
+                }
+                add(i, part.value.empty() || part.value == L"this" ? node : ValueOf(part.value, &*node));
+                value = ValueOf(part.next, &*node);
+                if (value && values_.Integer(*value) == head) { // a ring
+                    break;
+                }
+            }
+            break;
+        }
+        }
+    }
+    return members;
+}
+
+// --- Getters of properties ---
+
+/// Runs the program for a moment: the thread that is stopped calls the getter in place of what it would do next. All other
+/// threads run too, as the getter may wait for one of them.
+std::optional<Object> Debugger::Session::CallGetter(const Object& getter, std::wstring& problem)
+{
+#ifdef _M_X64
+    ComPtr<IDebugAdvanced> advanced;
+    const Values::ResultPlace place = values_.DelphiResultPlace(getter.info);
+    if (!canCall_ || thread_ >= threads_.size() || threads_[thread_] != *canCall_) {
+        problem = L"only possible in the thread that has stopped at a breakpoint or after a step";
+        return std::nullopt;
+    }
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 headers{};
+    ULONG read = 0;
+    alignas(16) CONTEXT saved{};
+    saved.ContextFlags = CONTEXT_FULL;
+    if (place == Values::ResultPlace::None || FAILED(client_.As(&advanced)) ||
+        FAILED(memory_->ReadVirtual(program_, &dos, sizeof(dos), &read)) ||
+        FAILED(memory_->ReadVirtual(program_ + static_cast<ULONG64>(dos.e_lfanew), &headers, sizeof(headers), &read)) ||
+        FAILED(advanced->GetThreadContext(&saved, sizeof(saved)))) {
+        problem = L"cannot be called";
+        return std::nullopt;
+    }
+    // It returns to the start of the program, which does not run a second time.
+    const ULONG64 back   = program_ + headers.OptionalHeader.AddressOfEntryPoint;
+    const ULONG64 stack  = (saved.Rsp - 0x1000) & ~0xFull;
+    const ULONG64 result = stack + 0x100;
+    BYTE zero[0x200]{};
+    ULONG written = 0;
+    alignas(16) CONTEXT context = saved;
+    context.Rip = getter.code;
+    context.Rsp = stack - 8;
+    context.EFlags &= ~0x100u; // not step by step
+    context.Rcx = getter.address;
+    const ULONG64 index = getter.index ? static_cast<ULONG64>(static_cast<long long>(*getter.index)) : 0;
+    (place == Values::ResultPlace::Memory ? context.Rdx : context.R8) = result;
+    (place == Values::ResultPlace::Memory ? context.R8 : context.Rdx) = index;
+    const std::optional<ULONG> stop = AddAt(back);
+    if (!stop || FAILED(memory_->WriteVirtual(stack, zero, sizeof(zero), &written)) ||
+        FAILED(memory_->WriteVirtual(stack - 8, const_cast<ULONG64*>(&back), sizeof(back), &written)) ||
+        FAILED(advanced->SetThreadContext(&context, sizeof(context)))) {
+        if (stop) {
+            Remove(*stop);
+        }
+        problem = L"cannot be called";
+        return std::nullopt;
+    }
+    calling_ = *canCall_;
+    control_->SetExecutionStatus(DEBUG_STATUS_GO);
+    const bool returned = WaitForCall(*stop);
+    std::optional<Object> value;
+    if (returned) {
+        alignas(16) CONTEXT after{};
+        after.ContextFlags = CONTEXT_FULL;
+        advanced->GetThreadContext(&after, sizeof(after));
+        value = Object{.kind = Object::Kind::Delphi, .info = getter.info};
+        value->bytes.resize(16);
+        if (place == Values::ResultPlace::Memory) {
+            memory_->ReadVirtual(result, value->bytes.data(), 16, &read);
+        } else if (place == Values::ResultPlace::Xmm) {
+            std::copy_n(reinterpret_cast<const std::byte*>(&after.Xmm0), 16, value->bytes.data());
+        } else {
+            std::copy_n(reinterpret_cast<const std::byte*>(&after.Rax), 8, value->bytes.data());
+        }
+    } else if (!exited_) {
+        problem = exception_ ? TextOf(*exception_) : std::wstring(L"the getter did not return in time");
+    }
+    if (!exited_) {
+        system_->SetCurrentThreadId(*calling_);
+        if (!returned) {
+            // The exception belongs to the call, so it must not get to the program. The thread leaves it with a "ret" that leads
+            // to the same breakpoint; the engine would pass over one that is where the thread goes on.
+            std::vector<BYTE> code(0x1000);
+            memory_->ReadVirtual(back, code.data(), static_cast<ULONG>(code.size()), &read);
+            const auto leave = std::ranges::find(code, BYTE{0xC3});
+            context.Rip = back + static_cast<ULONG64>(leave - code.begin());
+            memory_->WriteVirtual(stack - 8, const_cast<ULONG64*>(&back), sizeof(back), &written);
+            const bool ready = leave != code.end() && SUCCEEDED(advanced->SetThreadContext(&context, sizeof(context)));
+            if (ready) {
+                control_->SetExecutionStatus(DEBUG_STATUS_GO_HANDLED);
+            }
+            if (!ready || !WaitForCall(*stop)) { // such as in a wait without end
+                problem += L"; the program may not be able to go on";
+                canCall_.reset();
+            }
+        }
+        if (!exited_) {
+            system_->SetCurrentThreadId(*calling_);
+            advanced->SetThreadContext(&saved, sizeof(saved));
+        }
+        Remove(*stop);
+        symbols_->ResetScope();
+        symbols_->SetScopeFrameByIndex(static_cast<ULONG>(frame_));
+    } else {
+        paused_ = false;
+        problem = L"the program has ended";
+    }
+    calling_.reset();
+    hits_.clear();
+    exception_.reset();
+    return value;
+#else
+    (void)getter;
+    problem = L"only possible in the x64 version of CbprojEditor";
+    return std::nullopt;
+#endif
+}
+
+/// Until the thread of the call comes to the breakpoint; false if something else has stopped it.
+bool Debugger::Session::WaitForCall(ULONG id)
+{
+    hits_.clear();
+    exception_.reset();
+    auto end         = std::chrono::steady_clock::now() + kCallTime;
+    bool interrupted = false;
+    while (!exited_) {
+        if (std::chrono::steady_clock::now() > end) {
+            if (interrupted || !DebugBreakProcess(process_)) {
+                return false;
+            }
+            interrupted = true;
+            end += kCallTime;
+        }
+        const HRESULT result = control_->WaitForEvent(DEBUG_WAIT_DEFAULT, kWaitTime);
+        if (FAILED(result)) {
+            return false;
+        }
+        if (result == S_FALSE || exited_) {
+            continue;
+        }
+        ULONG thread = DEBUG_ANY_ID;
+        system_->GetCurrentThreadId(&thread);
+        if (thread == *calling_ && std::ranges::find(hits_, id) != hits_.end()) {
+            return true;
+        }
+        if (exception_) {
+            if (interrupted && exception_->code == EXCEPTION_BREAKPOINT) {
+                exception_.reset(); // it is not that of the getter
+            }
+            return false;
+        }
+        hits_.clear(); // a breakpoint of the user does not count now
+        control_->SetExecutionStatus(DEBUG_STATUS_GO);
+    }
+    return false;
+}
+
+// --- Expressions: names, members, elements and * ---
 
 namespace {
 
@@ -1480,11 +1950,11 @@ std::optional<Object> Debugger::Session::Find(const std::wstring& name) const
     return std::nullopt;
 }
 
-std::optional<Object> Debugger::Session::ParsePrimary(std::wstring_view& rest) const
+std::optional<Object> Debugger::Session::ParsePrimary(std::wstring_view& rest, const Object* context) const
 {
     std::optional<Object> object;
     if (TakeSign(rest, L"(")) {
-        object = Parse(rest);
+        object = Parse(rest, context);
         if (!TakeSign(rest, L")")) {
             return std::nullopt;
         }
@@ -1493,7 +1963,7 @@ std::optional<Object> Debugger::Session::ParsePrimary(std::wstring_view& rest) c
         if (name.empty() || std::iswdigit(name.front())) {
             return std::nullopt;
         }
-        object = Find(name);
+        object = !context ? Find(name) : name == L"this" ? std::optional(*context) : values_.Find(*context, name);
     }
     while (object) {
         if (TakeSign(rest, L"->") || TakeSign(rest, L".")) {
@@ -1508,7 +1978,7 @@ std::optional<Object> Debugger::Session::ParsePrimary(std::wstring_view& rest) c
                     index = *index * 10 + (rest.front() - L'0');
                     rest.remove_prefix(1);
                 }
-            } else if (const std::optional<Object> value = Parse(rest)) {
+            } else if (const std::optional<Object> value = Parse(rest, context)) {
                 index = values_.Integer(*value);
             }
             if (!index || !TakeSign(rest, L"]")) {
@@ -1522,13 +1992,22 @@ std::optional<Object> Debugger::Session::ParsePrimary(std::wstring_view& rest) c
     return object;
 }
 
-std::optional<Object> Debugger::Session::Parse(std::wstring_view& rest) const
+std::optional<Object> Debugger::Session::Parse(std::wstring_view& rest, const Object* context) const
 {
     if (TakeSign(rest, L"*")) {
-        const std::optional<Object> object = Parse(rest);
+        const std::optional<Object> object = Parse(rest, context);
         return object ? values_.Dereference(*object) : std::nullopt;
     }
-    return ParsePrimary(rest);
+    return ParsePrimary(rest, context);
+}
+
+/// For a visualizer, a format after a comma such as ",su" has no meaning here.
+std::optional<Object> Debugger::Session::ValueOf(const std::wstring& expression, const Object* context) const
+{
+    std::wstring_view rest(expression);
+    std::optional<Object> object = Parse(rest, context);
+    SkipSpace(rest);
+    return rest.empty() || (context && rest.starts_with(L',')) ? std::move(object) : std::nullopt;
 }
 
 std::optional<Variable> Debugger::Session::Evaluate(const std::wstring& expression)
@@ -1536,10 +2015,8 @@ std::optional<Variable> Debugger::Session::Evaluate(const std::wstring& expressi
     if (!paused_) {
         return std::nullopt;
     }
-    std::wstring_view rest(expression);
-    std::optional<Object> object = Parse(rest);
-    SkipSpace(rest);
-    if (!object || !rest.empty()) {
+    std::optional<Object> object = ValueOf(expression, nullptr);
+    if (!object) {
         return std::nullopt;
     }
     return Add(expression, std::move(*object));
@@ -1557,7 +2034,8 @@ Debugger::~Debugger()
 void Debugger::Start(HWND window, UINT message, const tools::Call& call, std::vector<Breakpoint> breakpoints, bool stopAtExceptions)
 {
     Close();
-    session_ = std::make_shared<Session>(window, message, call, std::move(breakpoints), stopAtExceptions, watches_);
+    session_ = std::make_shared<Session>(window, message, call, std::move(breakpoints), stopAtExceptions, watches_,
+                                         visualizers_);
     active_  = true;
     stopped_ = false;
     thread_  = std::thread([session = session_] { session->Run(); });
@@ -1645,9 +2123,14 @@ void Debugger::SetWatches(std::vector<std::wstring> expressions)
     Send([watches = watches_](Session& session) { session.SetWatches(watches); });
 }
 
-void Debugger::Select(size_t thread, size_t frame)
+void Debugger::Select(size_t thread, std::optional<size_t> frame)
 {
     Send([=](Session& session) { session.Select(thread, frame); });
+}
+
+void Debugger::ReadStacks()
+{
+    Send([](Session& session) { session.TellStacks(); });
 }
 
 void Debugger::Expand(unsigned generation, size_t variable)

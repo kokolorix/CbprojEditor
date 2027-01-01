@@ -119,7 +119,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
                             DocumentTabs::Register(hInstance) && WorkingFilesView::Register(hInstance) &&
                             SearchesView::Register(hInstance) && FormDesigner::Register(hInstance) &&
                             BuildMonitor::Register(hInstance) && BuildOutput::Register(hInstance) &&
-                            ReferencesView::Register(hInstance) && DebugView::Register(hInstance) && FloatingPanel::Register(hInstance) &&
+                            ReferencesView::Register(hInstance) && DebugView::Register(hInstance) && ParallelStacks::Register(hInstance) &&
+                            FloatingPanel::Register(hInstance) &&
                             PanelTitle::Register(hInstance) && ToolbarArea::Register(hInstance) &&
                             ChangesView::Register(hInstance) && ChatView::Register(hInstance);
     const int result = registered ? Run(hInstance, nCmdShow) : 1;

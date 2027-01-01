@@ -335,6 +335,7 @@ View LoadView()
     view.referencesFloat = Listed(Read(kView, L"Floating"), PanelName(Panel::References));
     view.debugFloats     = Listed(Read(kView, L"Floating"), PanelName(Panel::Debug));
     view.stopAtExceptions = ReadInt(kView, L"StopAtExceptions", view.stopAtExceptions, 0, 1) != 0;
+    view.externalCode     = ReadInt(kView, L"ExternalCode", view.externalCode, 0, 1) != 0;
     for (size_t i = 0; i < kPanels; ++i) {
         std::wistringstream bounds(Read(kView, (L"Float" + std::wstring(PanelName(static_cast<Panel>(i)))).c_str()));
         view.floatBounds[i] = ReadBounds(bounds);
@@ -421,6 +422,7 @@ void SaveView(const View& view)
     Write(kView, L"Floating", floating);
     Write(kView, L"FloatingOpen", open);
     WriteInt(kView, L"StopAtExceptions", view.stopAtExceptions);
+    WriteInt(kView, L"ExternalCode", view.externalCode);
     WriteInt(kView, L"ProjectsByName", view.projectsByName);
     WriteInt(kView, L"SearchContents", view.searchContents);
     WriteInt(kView, L"SearchRequires", view.searchRequires);

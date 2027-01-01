@@ -433,6 +433,7 @@
 #define IDM_DEBUG_WATCH       41911
 #define IDM_DEBUG_EXCEPTIONS  41912
 #define IDM_VIEW_DEBUG        41913
+#define IDM_DEBUG_EXTERNAL    41914
 #define IDM_CLAUDE_KEY        41801
 #define IDM_CLAUDE_MODEL_FIRST 41802 // consecutive in the order of claude::kModels
 #define IDM_CLAUDE_MODEL_LAST 41804
