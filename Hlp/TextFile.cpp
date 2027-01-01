@@ -2,6 +2,8 @@
 
 #include <cwctype>
 #include <format>
+#include <map>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -57,6 +59,24 @@ std::wstring Decode(std::string_view bytes, UINT codePage)
     text.resize(static_cast<size_t>(MultiByteToWideChar(codePage, 0, bytes.data(), length, nullptr, 0)));
     MultiByteToWideChar(codePage, 0, bytes.data(), length, text.data(), static_cast<int>(text.size()));
     return text;
+}
+
+struct LessPath {
+    bool operator()(const std::wstring& a, const std::wstring& b) const
+    {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    }
+};
+
+std::mutex chosenMutex_;
+std::map<std::wstring, UINT, LessPath> chosen_; ///< See ChooseCodePage().
+
+std::string_view MarkOf(UINT codePage)
+{
+    return codePage == CP_UTF8    ? "\xEF\xBB\xBF"
+           : codePage == kUtf16Le ? "\xFF\xFE"
+           : codePage == kUtf16Be ? "\xFE\xFF"
+                                  : "";
 }
 
 LineEnds FindLineEnds(std::string_view text)
@@ -163,36 +183,66 @@ std::wstring FromUtf8(std::string_view text)
     return Decode(text, CP_UTF8);
 }
 
+void ChooseCodePage(const std::filesystem::path& file, std::optional<UINT> codePage)
+{
+    const std::scoped_lock lock(chosenMutex_);
+    if (codePage) {
+        chosen_[file.native()] = *codePage;
+    } else {
+        chosen_.erase(file.native());
+    }
+}
+
+std::optional<UINT> ChosenCodePage(const std::filesystem::path& file)
+{
+    const std::scoped_lock lock(chosenMutex_);
+    const auto it = chosen_.find(file.native());
+    return it != chosen_.end() ? std::optional(it->second) : std::nullopt;
+}
+
 TextFile ReadTextFile(const std::filesystem::path& path)
 {
     TextFile file;
     std::string bytes;
     file.error = ReadFileBytes(path, bytes);
-    return file.error.empty() ? DecodeTextFile(std::move(bytes)) : file;
+    return file.error.empty() ? DecodeTextFile(path, std::move(bytes)) : file;
+}
+
+TextFile DecodeTextFile(const std::filesystem::path& path, std::string bytes)
+{
+    const std::optional<UINT> codePage = ChosenCodePage(path);
+    TextFile file = codePage ? DecodeTextFile(std::move(bytes), *codePage) : DecodeTextFile(std::move(bytes));
+    file.chosen   = codePage.has_value();
+    return file;
 }
 
 TextFile DecodeTextFile(std::string bytes)
 {
-    TextFile file;
-    size_t start = 0;
-    if (bytes.starts_with("\xEF\xBB\xBF")) {
-        start = 3;
-    } else if (bytes.starts_with("\xFF\xFE")) {
-        start = 2;
-        file.codePage = kUtf16Le;
-    } else if (bytes.starts_with("\xFE\xFF")) {
-        start = 2;
-        file.codePage = kUtf16Be;
-    } else if (std::string_view(bytes).substr(0, kBinarySample).find('\0') != std::string_view::npos) {
+    for (const UINT codePage : {UINT{CP_UTF8}, kUtf16Le, kUtf16Be}) {
+        if (bytes.starts_with(MarkOf(codePage))) {
+            return DecodeTextFile(std::move(bytes), codePage);
+        }
+    }
+    if (std::string_view(bytes).substr(0, kBinarySample).find('\0') != std::string_view::npos) {
+        TextFile file;
         file.error = kBinary; // found out without decoding all of it
         return file;
-    } else if (!IsUtf8(bytes)) {
-        file.codePage = GetACP();
     }
-    file.byteOrderMark = start > 0;
-    bytes.erase(0, start);
+    const UINT codePage = IsUtf8(bytes) ? CP_UTF8 : GetACP();
+    return DecodeTextFile(std::move(bytes), codePage);
+}
 
-    file.text = file.codePage == CP_UTF8 ? std::move(bytes) : ToUtf8(Decode(bytes, file.codePage));
+TextFile DecodeTextFile(std::string bytes, UINT codePage)
+{
+    TextFile file;
+    file.codePage = codePage;
+    const std::string_view mark = MarkOf(codePage);
+    file.byteOrderMark = !mark.empty() && bytes.starts_with(mark);
+    if (file.byteOrderMark) {
+        bytes.erase(0, mark.size());
+    }
+
+    file.text = file.codePage == CP_UTF8 && IsUtf8(bytes) ? std::move(bytes) : ToUtf8(Decode(bytes, file.codePage));
     if (file.text.find('\0') != std::string::npos) {
         file.text.clear();
         file.error = kBinary;

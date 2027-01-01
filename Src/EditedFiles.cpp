@@ -78,7 +78,7 @@ void EditedFiles::Change(std::vector<Edit> edits)
             }
             file->saved = edit.before;
         }
-        Part part{edit.path, 0, {}, {}, !edit.before};
+        Part part{edit.path, 0, {}, {}, !edit.before, edit.codePages};
         const std::string_view before = edit.before ? std::string_view(*edit.before) : std::string_view();
         const std::string_view after  = edit.after;
         part.at = static_cast<size_t>(std::ranges::mismatch(before, after).in1 - before.begin());
@@ -89,6 +89,9 @@ void EditedFiles::Change(std::vector<Edit> edits)
         }
         part.before = before.substr(part.at, before.size() - end - part.at);
         part.after  = after.substr(part.at, after.size() - end - part.at);
+        if (part.codePages) {
+            ChooseCodePage(edit.path, part.codePages->after);
+        }
         step.parts.push_back(std::move(part));
         file->current = std::move(edit.after);
     }
@@ -136,6 +139,9 @@ std::vector<std::filesystem::path> EditedFiles::Go(const std::filesystem::path& 
             const std::string& from = undo ? part.after : part.before;
             std::string text        = current.value_or(std::string());
             current = text.replace(part.at, from.size(), undo ? part.before : part.after);
+        }
+        if (part.codePages) {
+            ChooseCodePage(part.path, undo ? part.codePages->before : part.codePages->after);
         }
         files.push_back(part.path);
     }

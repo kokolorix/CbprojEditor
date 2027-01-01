@@ -907,7 +907,12 @@ std::optional<vc::Original> ReadOriginal(const std::filesystem::path& file, cons
     if (pristine.empty() || !ReadFileBytes(Extended(pristine), bytes).empty()) {
         return std::nullopt;
     }
-    const TextFile text = DecodeTextFile(std::move(bytes));
+    TextFile text = DecodeTextFile(bytes);
+    // What the user has chosen may be only for the file as it is now, if it was saved with another encoding.
+    if (const std::optional<UINT> chosen = ChosenCodePage(path);
+        chosen && *chosen != CP_UTF8 && text.codePage == GetACP() && !text.byteOrderMark) {
+        text = DecodeTextFile(std::move(bytes), *chosen);
+    }
     if (!text.error.empty()) {
         return std::nullopt;
     }
