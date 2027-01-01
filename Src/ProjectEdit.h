@@ -41,6 +41,38 @@ std::string RemoveElements(std::string_view text, const std::vector<size_t>& pos
 std::string UpdateBuildEvents(const std::filesystem::path& project, std::string_view before, std::string_view after,
                               const UnsavedText& unsaved = {});
 
+/// Adds a build configuration. It has no settings of its own, except that one which derives from "Base" gets the compiler
+/// and the packages of the configurations next to it, without which it could not be built.
+///
+/// @param parent  The name of the one that it derives from, such as "Base".
+std::string AddConfiguration(std::string_view text, const std::filesystem::path& project, const std::wstring& parent,
+                             const std::wstring& name, const UnsavedText& unsaved = {});
+
+/// Lets a configuration import an option set, before it sets its own values. Returns the same text if it does already.
+///
+/// @param configuration  Its name, such as "Base".
+/// @param content        The text of the option set.
+std::string ReferenceOptionSet(std::string_view text, const std::filesystem::path& project, const std::wstring& configuration,
+                               const std::filesystem::path& file, std::string_view content, const UnsavedText& unsaved = {});
+/// Sets the values of an option set in a configuration, which then does not depend on the file.
+///
+/// @param replace  Otherwise the configuration keeps the values that it sets itself.
+std::string CopyOptionSet(std::string_view text, const std::filesystem::path& project, const std::wstring& configuration,
+                          std::string_view content, bool replace, const UnsavedText& unsaved = {});
+/// The text of a new option set, without options.
+std::string NewOptionSet();
+
+/// The platforms that can be added: those of Windows, and without the VCL the other ones that the project names.
+std::vector<std::wstring> PlatformsToAdd(const Project& project);
+/// Enables a platform. One of Windows gets the settings that C++Builder makes, if the project has none for it.
+///
+/// @param platform  Its MSBuild name, such as "Win64x".
+std::string AddPlatform(std::string_view text, const std::filesystem::path& project, const std::wstring& platform,
+                        const UnsavedText& unsaved = {});
+/// Disables a platform and removes all that is set for it. If the project names it as the active one, that is the first of
+/// the others then. Throws xml::Error if there is no other one.
+std::string RemovePlatform(std::string_view text, const std::wstring& platform);
+
 /// Adds files, except those that are there already. A source file comes with its header and its form,
 /// so that these are not added a second time. The other files keep their BuildOrder.
 ///

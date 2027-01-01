@@ -267,27 +267,10 @@ void AddBase(Text& text, Kind kind, const Traits& traits, const std::wstring& na
     }
     text.Close();
     for (const Platform& platform : kPlatforms) {
-        const bool modern = std::wstring_view(platform.name) == L"Win64x";
-        const bool win32  = std::wstring_view(platform.name) == L"Win32";
         OpenSettings(text, L"Base_" + std::wstring(platform.name));
-        if (traits.vcl && !modern) {
-            text.Add(L"IncludePath", L"$(BDSINCLUDE)\\windows\\vcl;$(IncludePath)");
+        for (const auto& [property, value] : PlatformDefaults(kind, platform.name, name + L"PCH1.h")) {
+            text.Add(property, value);
         }
-        text.Add(L"DCC_Namespace", std::wstring(L"Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;") +
-                                       (win32 ? L"Bde;" : L"") + L"$(DCC_Namespace)");
-        if (kind != Kind::StaticLibrary) {
-            text.Add(L"BT_BuildType", L"Debug");
-            text.Add(L"VerInfo_IncludeVerInfo", L"true");
-            text.Add(L"VerInfo_Keys",
-                     L"CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;"
-                     L"LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);"
-                     L"ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=");
-            text.Add(L"VerInfo_Locale", L"1033");
-        }
-        if (kind == Kind::Vcl || kind == Kind::WinApi) {
-            text.Add(L"Manifest_File", L"$(BDS)\\bin\\default_app.manifest");
-        }
-        text.Add(L"BCC_PCHName_Clang", name + L"PCH1.h");
         text.Close();
     }
 }
@@ -458,6 +441,34 @@ std::string ProjectText(Kind kind, const std::wstring& name, const std::wstring&
 }
 
 } // namespace
+
+std::vector<std::pair<std::wstring, std::wstring>> PlatformDefaults(Kind kind, std::wstring_view platform,
+                                                                    const std::wstring& pch)
+{
+    const bool vcl = TraitsOf(kind).vcl;
+    std::vector<std::pair<std::wstring, std::wstring>> properties;
+    if (vcl && platform != L"Win64x") {
+        properties.emplace_back(L"IncludePath", L"$(BDSINCLUDE)\\windows\\vcl;$(IncludePath)");
+    }
+    properties.emplace_back(L"DCC_Namespace", std::wstring(L"Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;") +
+                                                  (platform == L"Win32" ? L"Bde;" : L"") + L"$(DCC_Namespace)");
+    if (kind != Kind::StaticLibrary) {
+        properties.emplace_back(L"BT_BuildType", L"Debug");
+        properties.emplace_back(L"VerInfo_IncludeVerInfo", L"true");
+        properties.emplace_back(L"VerInfo_Keys",
+                                L"CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;"
+                                L"LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);"
+                                L"ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=");
+        properties.emplace_back(L"VerInfo_Locale", L"1033");
+    }
+    if (kind == Kind::Vcl || kind == Kind::WinApi) {
+        properties.emplace_back(L"Manifest_File", L"$(BDS)\\bin\\default_app.manifest");
+    }
+    if (!pch.empty()) {
+        properties.emplace_back(L"BCC_PCHName_Clang", pch);
+    }
+    return properties;
+}
 
 std::vector<unit::File> Create(Kind kind, const fs::path& project, const std::wstring& guid)
 {

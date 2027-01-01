@@ -388,6 +388,17 @@ private:
     void FillMoveMenu(HMENU menu);
     bool CanMoveSelected() const;
     void FillActiveMenus();
+
+    // Configurations, platforms and option sets, see MainWindowLevels.cpp
+    std::wstring ChosenConfiguration() const;
+    void AddConfiguration();
+    void AddOptionSet();
+    void ApplyOptionSet();
+    bool CanAddPlatform() const;
+    void AddPlatform();
+    bool CanDeletePlatform() const;
+    void DeletePlatform();
+
     std::vector<const Project*> ProjectsToActivate() const;
     size_t ProjectsWithoutSelectedLevel() const;
     void ActivateSelectedLevel();
