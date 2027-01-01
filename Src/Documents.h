@@ -27,7 +27,7 @@ struct Document {
     uint64_t used = 0; ///< The higher, the later it was shown.
 };
 
-/// The open files in the order of their tabs, one of which is shown.
+/// The open files in the order of their tabs, one of which is shown. The preview is always the last one.
 class Documents {
 public:
     static constexpr size_t kNone = static_cast<size_t>(-1);
@@ -40,8 +40,8 @@ public:
     const Document* Active() const { return active_ == kNone ? nullptr : &documents_[active_]; }
     Document* At(size_t index) { return index < documents_.size() ? &documents_[index] : nullptr; }
 
-    /// Shows a file. One that is open already stays where it is, with its state; otherwise the file comes in place of
-    /// the preview, or next to the one that is shown.
+    /// Shows a file. One that is open already stays where it is, with its state; otherwise a preview comes in place
+    /// of the one before, and any other file next to the one that is shown.
     void Open(Document document);
     /// @param use  Whether that counts for the order of Ctrl+Tab.
     void Activate(size_t index, bool use = true);
@@ -51,6 +51,7 @@ public:
     void Clear();
     /// In place of what is open. The one with the highest use is shown.
     void Restore(std::vector<Document> documents);
+    /// Neither may be the preview.
     void Move(size_t from, size_t to);
     /// Their indexes, the one used last first.
     std::vector<size_t> ByUse() const;

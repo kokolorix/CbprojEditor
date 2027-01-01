@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <utility>
 
 #include "Theme.h"
@@ -14,7 +15,7 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"CbprojEditorDocumentTabs";
 constexpr int kPadding   = 10;  // at 96 DPI, left of a name
-constexpr int kCross     = 16;  // at 96 DPI, the button for closing
+constexpr int kCross     = 16;  // at 96 DPI, the button for closing and the one for keeping
 constexpr int kCrossGap  = 4;   // at 96 DPI, on both sides of it
 constexpr int kMaxName   = 260; // at 96 DPI
 constexpr int kAccent    = 2;   // at 96 DPI, the line above the active tab
@@ -104,8 +105,9 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
         if (auto& tip = *reinterpret_cast<NMTTDISPINFOW*>(lParam); tip.hdr.hwndFrom == tips_ && tip.hdr.code == TTN_GETDISPINFOW) {
             tip.lpszText = hot_.tab == kMore         ? const_cast<LPWSTR>(L"All open files")
-                           : hot_.tab < tabs_.size() ? tabs_[hot_.tab].tip.data()
-                                                     : const_cast<LPWSTR>(L"");
+                           : hot_.tab >= tabs_.size() ? const_cast<LPWSTR>(L"")
+                           : hot_.part == Part::Keep  ? const_cast<LPWSTR>(L"Keep Open (Ctrl+Alt+Home)")
+                                                      : tabs_[hot_.tab].tip.data();
         }
         return 0;
     case WM_LBUTTONDOWN: {
@@ -121,13 +123,13 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         pressed_  = hit;
         pressedX_ = point.x;
         InvalidateRect(hwnd_, nullptr, FALSE);
-        if (!hit.cross) {
+        if (hit.part == Part::Name) {
             owner_->OnTabSelected(hit.tab);
         }
         return 0;
     }
     case WM_LBUTTONDBLCLK:
-        if (const Hit hit = HitAt(point); hit.tab < tabs_.size() && !hit.cross) {
+        if (const Hit hit = HitAt(point); hit.tab < tabs_.size() && hit.part == Part::Name) {
             if (wParam & MK_CONTROL) {
                 owner_->OnTabFloated(hit.tab);
             } else {
@@ -140,8 +142,13 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONUP:
         if (const Hit pressed = pressed_; pressed.tab != kNone) {
             ReleaseCapture();
-            if (pressed.cross && HitAt(point) == pressed) {
+            if (HitAt(point) != pressed) {
+                return 0;
+            }
+            if (pressed.part == Part::Cross) {
                 owner_->OnTabClosed(pressed.tab);
+            } else if (pressed.part == Part::Keep) {
+                owner_->OnTabKept(pressed.tab);
             }
         }
         return 0;
@@ -176,7 +183,7 @@ LRESULT DocumentTabs::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
         TrackMouseEvent(&track);
         SetHot(HitAt(point));
-        if (pressed_.tab < tabs_.size() && !pressed_.cross) {
+        if (pressed_.tab < tabs_.size() && pressed_.part == Part::Name) {
             Drag(point);
         }
         return 0;
@@ -248,6 +255,7 @@ int DocumentTabs::Height() const
 void DocumentTabs::Measure()
 {
     ends_.clear();
+    previewWidth_ = 0;
     HDC dc = GetDC(hwnd_);
     const int state = SaveDC(dc);
     int end = 0;
@@ -255,20 +263,40 @@ void DocumentTabs::Measure()
         SelectObject(dc, tab.preview && italic_ ? italic_ : font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));
         SIZE size{};
         GetTextExtentPoint32W(dc, tab.name.c_str(), static_cast<int>(tab.name.size()), &size);
-        end += Scale(kPadding) + std::min<int>(size.cx + Scale(2), Scale(kMaxName)) + Scale(kCross + 2 * kCrossGap);
-        ends_.push_back(end);
+        const int width =
+            Scale(kPadding) + std::min<int>(size.cx + Scale(2), Scale(kMaxName)) + Scale(kCross + 2 * kCrossGap);
+        if (HasPreview() && &tab == &tabs_.back()) {
+            previewWidth_ = width + Scale(kCross);
+        } else {
+            end += width;
+            ends_.push_back(end);
+        }
     }
     RestoreDC(dc, state);
     ReleaseDC(hwnd_, dc);
 }
 
-/// Without the arrow, which is there only if it is needed.
+/// The preview leaves half of the width to the others.
+int DocumentTabs::PreviewWidth() const
+{
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    return std::min<int>(previewWidth_, ends_.empty() ? client.right : client.right / 2);
+}
+
+bool DocumentTabs::HasMore() const
+{
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    return !ends_.empty() && ends_.back() > client.right - PreviewWidth();
+}
+
+/// For those on the left, without the preview and the arrow, which is there only if it is needed.
 int DocumentTabs::RoomForTabs() const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    const bool all = ends_.empty() || ends_.back() <= client.right;
-    return all ? client.right : std::max<int>(0, client.right - Scale(kMoreWidth));
+    return std::max<int>(0, client.right - PreviewWidth() - (HasMore() ? Scale(kMoreWidth) : 0));
 }
 
 void DocumentTabs::ScrollTo(int scroll)
@@ -299,6 +327,10 @@ RECT DocumentTabs::TabRect(size_t index) const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
+    if (index >= ends_.size()) { // the preview
+        const int left = RoomForTabs();
+        return {left, 0, left + PreviewWidth(), client.bottom};
+    }
     return {(index > 0 ? ends_[index - 1] : 0) - scroll_, 0, ends_[index] - scroll_, client.bottom};
 }
 
@@ -310,26 +342,35 @@ RECT DocumentTabs::CrossRect(const RECT& tab) const
     return {right - size, top, right, top + size};
 }
 
+/// Only the preview has it, left of the cross.
+RECT DocumentTabs::KeepRect(const RECT& tab) const
+{
+    RECT keep = CrossRect(tab);
+    OffsetRect(&keep, -Scale(kCross), 0);
+    return keep;
+}
+
 /// Empty if there is room for all tabs.
 RECT DocumentTabs::MoreRect() const
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    return {RoomForTabs(), 0, client.right, client.bottom};
+    return {client.right - (HasMore() ? Scale(kMoreWidth) : 0), 0, client.right, client.bottom};
 }
 
 DocumentTabs::Hit DocumentTabs::HitAt(POINT point) const
 {
     if (const RECT more = MoreRect(); PtInRect(&more, point)) {
-        return {kMore, false};
+        return {kMore};
     }
-    if (point.x >= RoomForTabs()) {
-        return {};
-    }
-    for (size_t i = 0; i < ends_.size(); ++i) {
+    const bool kept = point.x < RoomForTabs();
+    for (size_t i = kept ? 0 : ends_.size(); i < (kept ? ends_.size() : tabs_.size()); ++i) {
         if (const RECT tab = TabRect(i); PtInRect(&tab, point)) {
             const RECT cross = CrossRect(tab);
-            return {i, PtInRect(&cross, point) != FALSE};
+            const RECT keep  = KeepRect(tab);
+            return {i, PtInRect(&cross, point)           ? Part::Cross
+                       : !kept && PtInRect(&keep, point) ? Part::Keep
+                                                         : Part::Name};
         }
     }
     return {};
@@ -340,14 +381,15 @@ void DocumentTabs::SetHot(Hit hit)
     if (hit == hot_) {
         return;
     }
-    if (hit.tab != hot_.tab) {
+    if (hit.tab != hot_.tab || (hit.part == Part::Keep) != (hot_.part == Part::Keep)) {
         SendMessageW(tips_, TTM_POP, 0, 0); // the next one has another text
     }
     hot_ = hit;
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-/// Swaps places once the mouse is so far in the other tab that it stays in the dragged one after that.
+/// Swaps places once the mouse is so far in the other tab that it stays in the dragged one after that. The preview is
+/// kept once the mouse leaves it to the left, and is dragged on from there.
 void DocumentTabs::Drag(POINT point)
 {
     if (!dragging_ && std::abs(point.x - pressedX_) < GetSystemMetrics(SM_CXDRAG)) {
@@ -355,10 +397,16 @@ void DocumentTabs::Drag(POINT point)
     }
     dragging_ = true;
     const size_t from = pressed_.tab;
+    if (from >= ends_.size()) {
+        if (point.x < TabRect(from).left) {
+            owner_->OnTabKept(from);
+        }
+        return;
+    }
     const RECT own    = TabRect(from);
     const LONG width  = own.right - own.left;
     size_t to = from;
-    for (size_t i = 0; i < tabs_.size(); ++i) {
+    for (size_t i = 0; i < ends_.size(); ++i) {
         const RECT other = TabRect(i);
         if (i < from && point.x < other.left + width) {
             to = i;
@@ -409,37 +457,16 @@ void DocumentTabs::Paint(HDC dc) const
     const int state = SaveDC(dc);
     SetBkMode(dc, TRANSPARENT);
     IntersectClipRect(dc, 0, 0, RoomForTabs(), client.bottom);
-    for (size_t i = 0; i < tabs_.size(); ++i) {
-        const RECT tab = TabRect(i);
-        if (tab.right <= 0 || tab.left >= client.right) {
-            continue;
-        }
-        const bool active = i == active_;
-        const bool hot    = i == hot_.tab;
-        if (active) {
-            FillRect(dc, &tab, Theme::Brush(colors.window));
-            const RECT accent{tab.left, 0, tab.right, Scale(kAccent)};
-            FillRect(dc, &accent, Theme::Brush(colors.accent));
-        } else if (hot) {
-            const RECT back{tab.left, 0, tab.right, tab.bottom - 1};
-            FillRect(dc, &back, Theme::Brush(colors.faceHot));
-        }
-        const COLORREF color = active ? colors.text : colors.faceText;
-        const RECT cross = CrossRect(tab);
-        if (active || hot) {
-            if (hot && hot_.cross) {
-                const bool pressed = pressed_ == hot_;
-                FillRect(dc, &cross, Theme::Brush(pressed ? colors.facePressed : active ? colors.faceHot : colors.faceChecked));
-            }
-            PaintCross(dc, cross, color);
-        }
-        SelectObject(dc, tabs_[i].preview && italic_ ? italic_ : font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));
-        SetTextColor(dc, color);
-        RECT text{tab.left + Scale(kPadding), tab.top, cross.left - Scale(kCrossGap), tab.bottom};
-        DrawTextW(dc, tabs_[i].name.c_str(), static_cast<int>(tabs_[i].name.size()), &text,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    for (size_t i = 0; i < ends_.size(); ++i) {
+        PaintTab(dc, i);
     }
     RestoreDC(dc, state);
+    if (HasPreview()) {
+        const int before = SaveDC(dc);
+        SetBkMode(dc, TRANSPARENT);
+        PaintTab(dc, ends_.size());
+        RestoreDC(dc, before);
+    }
 
     if (RECT more = MoreRect(); more.left < more.right) {
         const RECT back{more.left, 0, more.right, more.bottom - 1};
@@ -451,6 +478,70 @@ void DocumentTabs::Paint(HDC dc) const
         DrawTextW(dc, L"\u25BE", 1, &more, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         RestoreDC(dc, before);
     }
+}
+
+void DocumentTabs::PaintTab(HDC dc, size_t index) const
+{
+    const RECT tab = TabRect(index);
+    if (!RectVisible(dc, &tab)) {
+        return;
+    }
+    const Palette& colors = Theme::Colors();
+    const bool preview = index >= ends_.size();
+    const bool active  = index == active_;
+    const bool hot     = index == hot_.tab;
+    if (active) {
+        FillRect(dc, &tab, Theme::Brush(colors.window));
+        const RECT accent{tab.left, 0, tab.right, Scale(kAccent)};
+        FillRect(dc, &accent, Theme::Brush(colors.accent));
+    } else if (hot) {
+        const RECT back{tab.left, 0, tab.right, tab.bottom - 1};
+        FillRect(dc, &back, Theme::Brush(colors.faceHot));
+    }
+    if (preview) { // apart from the others
+        const RECT edge{tab.left, 0, tab.left + std::max(1, Scale(1)), tab.bottom};
+        FillRect(dc, &edge, Theme::Brush(colors.shadow));
+    }
+    const COLORREF color = active ? colors.text : colors.faceText;
+    const RECT cross = CrossRect(tab);
+    const RECT keep  = KeepRect(tab);
+    if (active || hot) {
+        if (hot && hot_.part != Part::Name) {
+            const RECT& button = hot_.part == Part::Cross ? cross : keep;
+            const bool pressed = pressed_ == hot_;
+            const COLORREF back = pressed ? colors.facePressed : active ? colors.faceHot : colors.faceChecked;
+            FillRect(dc, &button, Theme::Brush(back));
+        }
+        PaintCross(dc, cross, color);
+        if (preview) {
+            PaintKeep(dc, keep, color);
+        }
+    }
+    SelectObject(dc, preview && italic_ ? italic_ : font_ ? font_ : GetStockObject(DEFAULT_GUI_FONT));
+    SetTextColor(dc, color);
+    RECT text{tab.left + Scale(kPadding), tab.top, (preview ? keep : cross).left - Scale(kCrossGap), tab.bottom};
+    DrawTextW(dc, tabs_[index].name.c_str(), static_cast<int>(tabs_[index].name.size()), &text,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+/// An arrow to the left that comes from below, as in Visual Studio.
+void DocumentTabs::PaintKeep(HDC dc, const RECT& keep, COLORREF color) const
+{
+    const int inset = Scale(4);
+    const int head  = Scale(3);
+    const int left  = keep.left + inset;
+    const int right = keep.right - inset;
+    const int top   = keep.top + inset + head;
+    const HPEN pen  = CreatePen(PS_SOLID, std::max(1, Scale(1)), color);
+    const HGDIOBJ previous = SelectObject(dc, pen);
+    MoveToEx(dc, left + head, top - head, nullptr);
+    LineTo(dc, left, top);
+    LineTo(dc, left + head + 1, top + head + 1);
+    const POINT shaft[]{{left, top}, {right - Scale(2), top},
+                        {right, top + Scale(2)}, {right, keep.bottom - inset + 1}};
+    Polyline(dc, shaft, static_cast<int>(std::size(shaft)));
+    SelectObject(dc, previous);
+    DeleteObject(pen);
 }
 
 void DocumentTabs::PaintCross(HDC dc, const RECT& cross, COLORREF color) const

@@ -2135,6 +2135,9 @@ void MainWindow::OnCommand(int id)
     case IDM_RIGHT_CHAT:
         MovePage(Page::Chat, !view_.pages.OnRight(Page::Chat));
         break;
+    case IDM_DOCUMENT_KEEP:
+        KeepDocument(documents_.ActiveIndex());
+        break;
     case IDM_DOCUMENT_NEXT:
     case IDM_DOCUMENT_PREVIOUS:
         NextDocument(id == IDM_DOCUMENT_NEXT);
@@ -3240,6 +3243,7 @@ void MainWindow::ShowDocuments()
     const HMENU menu = GetMenu(hwnd_);
     for (const auto& [id, enabled] : {std::pair{IDM_DOCUMENT_NEXT, all.size() > 1},
                                       {IDM_DOCUMENT_PREVIOUS, all.size() > 1},
+                                      {IDM_DOCUMENT_KEEP, documents_.Active() && documents_.Active()->preview},
                                       {IDM_DOCUMENT_CLOSE, !all.empty()},
                                       {IDM_DOCUMENT_CLOSE_OTHERS, all.size() > 1},
                                       {IDM_DOCUMENT_CLOSE_ALL, !all.empty()}}) {
@@ -3450,7 +3454,7 @@ void MainWindow::OnWorkingFileMenu(const std::filesystem::path& path, POINT poin
     add(IDM_DOCUMENT_CLOSE_OTHERS, L"Close &Others", document && documents_.All().size() > 1);
     add(IDM_DOCUMENT_CLOSE_ALL, L"Close &All", !documents_.Empty());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    add(IDM_DOCUMENT_KEEP, L"&Keep Open", document && document->preview);
+    add(IDM_DOCUMENT_KEEP, L"&Keep Open\tCtrl+Alt+Home", document && document->preview);
     enum : UINT { kMaximize = 1, kFloat, kDock };
     if (document) {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
