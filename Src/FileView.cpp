@@ -42,6 +42,12 @@ constexpr int kMinEditorWidth  = 80; // at 96 DPI
 constexpr int kVisibleSlop     = 4;  // lines between a match and the edge of the view
 constexpr sptr_t kMaxWordSearch = 8 * 1024 * 1024; // the selected word is not marked in larger files
 constexpr int kMaxWordMatches   = 5000;
+constexpr wchar_t kSeparator[]  = L"  |  "; // in the status bar
+
+bool IsAscii(std::string_view text)
+{
+    return std::ranges::none_of(text, [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
+}
 
 /// The line that includes a header.
 std::wstring IncludeText(const symbols::Header& header)
@@ -301,14 +307,28 @@ LRESULT CALLBACK FileView::EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
+/// The text of a file, with the encoding in which a change is to be written.
+static TextFile Read(const std::wstring& path, std::string bytes)
+{
+    TextFile file = DecodeTextFile(path, std::move(bytes));
+    // C++Builder reads its sources as ANSI if nothing tells otherwise, so that is how to write the first
+    // letter beyond ASCII.
+    const Language language = LanguageOf(path);
+    if ((language == Language::Cpp || language == Language::Pascal || language == Language::Form) && !file.chosen &&
+        !file.byteOrderMark && file.codePage == CP_UTF8 && IsAscii(file.text)) {
+        file.codePage = GetACP();
+    }
+    return file;
+}
+
 bool FileView::Show(const std::wstring& path, const std::string& bytes)
 {
     const size_t hash = std::hash<std::string>()(bytes);
     if (path == path_ && unsaved_ == hash) {
         return true;
     }
-    TextFile file = DecodeTextFile(bytes);
-    const bool kept = path == path_ && HasText() && ReplaceText(file);
+    TextFile file = Read(path, bytes);
+    const bool kept = path == path_ && HasText() && ReplaceText(file, bytes);
     if (kept) {
         base_    = bytes;
         changed_ = false;
@@ -332,7 +352,7 @@ void FileView::Show(const std::wstring& path)
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     std::string bytes;
     if (std::wstring error = ReadFileBytes(path, bytes); error.empty()) {
-        TextFile file = DecodeTextFile(bytes);
+        TextFile file = Read(path, bytes);
         SetFile(path, std::move(file), std::move(bytes));
     } else {
         ShowProblem(path, error);
@@ -355,13 +375,6 @@ void FileView::SetFile(const std::wstring& path, TextFile file, std::string byte
     file_     = std::move(file);
     language_ = LanguageOf(path);
     base_     = std::move(bytes);
-    // C++Builder reads its sources as ANSI if nothing tells otherwise, so that is how to write the first
-    // letter beyond ASCII.
-    if ((language_ == Language::Cpp || language_ == Language::Pascal || language_ == Language::Form) &&
-        !file_.byteOrderMark &&
-        std::ranges::none_of(file_.text, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
-        file_.codePage = file_.codePage == CP_UTF8 ? GetACP() : file_.codePage;
-    }
     exact_ = file_.error.empty() && EncodeTextFile(file_.text, file_) == base_;
     SetText();
 
@@ -436,18 +449,25 @@ void FileView::SetText()
     }
 }
 
-/// Puts another text of the same file in place of the present one. Returns false if that needs more,
-/// as the encoding is another one.
-bool FileView::ReplaceText(const TextFile& file)
+/// Puts another text of the same file in place of the present one, also if its encoding is another one. Returns false if
+/// there is no text.
+bool FileView::ReplaceText(const TextFile& file, const std::string& bytes)
 {
-    const bool ascii = std::ranges::none_of(file.text, [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
-    if (!file.error.empty() || file.byteOrderMark != file_.byteOrderMark || (file.codePage != file_.codePage && !ascii)) {
+    if (!file.error.empty()) {
         return false;
     }
+    // ASCII alone does not tell that the encoding is another one now.
+    if (!IsAscii(file.text) || file.chosen || file_.chosen || file.byteOrderMark || file_.byteOrderMark) {
+        file_.codePage      = file.codePage;
+        file_.byteOrderMark = file.byteOrderMark;
+    }
+    file_.chosen = file.chosen;
+    exact_       = EncodeTextFile(file.text, file_) == bytes;
     const std::string present = Text();
     const Difference difference = Compare(present, file.text);
     file_.lineEnds = file.lineEnds;
     if (difference.before == 0 && difference.after == 0) {
+        UpdateReadOnly();
         return true;
     }
     const sptr_t line = sci_(SCI_GETFIRSTVISIBLELINE);
@@ -486,6 +506,20 @@ bool FileView::ReplaceText(const TextFile& file)
         Search();
     }
     return true;
+}
+
+void FileView::Reread()
+{
+    if (!HasText()) {
+        return;
+    }
+    const TextPosition caret = Caret();
+    State state = GetState();
+    if (ReplaceText(Read(path_, base_), base_)) {
+        state.caret = state.anchor = PositionOf(caret); // a character may have another number of bytes now
+        Restore(state);
+        Notify(kStatusChanged);
+    }
 }
 
 // --- For the debugger ---
@@ -1059,6 +1093,17 @@ std::optional<LRESULT> FileView::OnLinkMessage(UINT msg, WPARAM wParam, LPARAM l
     return std::nullopt;
 }
 
+/// The end of the line if it is shorter.
+sptr_t FileView::PositionOf(const TextPosition& position) const
+{
+    const sptr_t line  = std::min(static_cast<sptr_t>(position.line), sci_(SCI_GETLINECOUNT) - 1);
+    const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    const sptr_t last  = sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
+    const sptr_t found = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
+                              static_cast<sptr_t>(position.column)); // 0 beyond the end of the text
+    return found < first ? last : std::min(found, last);
+}
+
 void FileView::Reveal(const TextPosition& position)
 {
     if (!HasText()) {
@@ -1069,12 +1114,8 @@ void FileView::Reveal(const TextPosition& position)
         UpdateLineFilter();
         UpdateFindStatus();
     }
-    const sptr_t line  = std::min(static_cast<sptr_t>(position.line), sci_(SCI_GETLINECOUNT) - 1);
-    const sptr_t first = sci_(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
-    const sptr_t last  = sci_(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
-    const sptr_t found = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(first),
-                              static_cast<sptr_t>(position.column)); // 0 beyond the end of the text
-    const sptr_t start = found < first ? last : std::min(found, last);
+    const sptr_t start = PositionOf(position);
+    const sptr_t line  = sci_(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
     const sptr_t end   = sci_(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(start),
                               static_cast<sptr_t>(position.length));
     sci_(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));
@@ -1188,6 +1229,14 @@ void FileView::Clear()
     ShowWindow(hwnd_, SW_HIDE);
 }
 
+std::pair<size_t, size_t> FileView::EncodingPlace() const
+{
+    const std::wstring text = Description();
+    const size_t begin = std::min(text.find(kSeparator), text.size());
+    const size_t end   = std::min(text.rfind(kSeparator), text.size());
+    return begin < end ? std::pair(begin + std::size(kSeparator) - 1, end) : std::pair(text.size(), text.size());
+}
+
 std::wstring FileView::Description() const
 {
     if (!HasText()) {
@@ -1197,7 +1246,7 @@ std::wstring FileView::Description() const
                               : file_.lineEnds == LineEnds::Lf ? L"LF"
                               : file_.lineEnds == LineEnds::Cr ? L"CR"
                                                                : L"Mixed line ends";
-    return std::wstring(LanguageName(language_)) + L"  |  " + EncodingName(file_) + L"  |  " + lineEnds;
+    return LanguageName(language_) + std::wstring(kSeparator) + EncodingName(file_) + kSeparator + lineEnds;
 }
 
 void FileView::Notify(int code) const

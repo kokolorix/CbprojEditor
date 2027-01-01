@@ -155,7 +155,7 @@ symbols::Unsaved MainWindow::UnsavedSymbols(const std::filesystem::path& except)
             const auto known  = parsed_.find(path.native());
             const auto file   = known != parsed_.end() && known->second.first == hash
                                     ? known->second.second
-                                    : symbols::Parse(path, DecodeTextFile(*bytes).text);
+                                    : symbols::Parse(path, DecodeTextFile(path, *bytes).text);
             parsed.emplace(path.native(), std::pair(hash, file));
             unsaved.push_back(file);
         }
@@ -184,7 +184,7 @@ FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
             return symbols::DescriptionAt(view.Text(), at, name);
         }
         std::string bytes;
-        return OnReadForm(path, bytes) ? symbols::DescriptionAt(DecodeTextFile(bytes).text, at, name) : symbols::Description();
+        return OnReadForm(path, bytes) ? symbols::DescriptionAt(DecodeTextFile(path, bytes).text, at, name) : symbols::Description();
     };
     knowledge.reading = [this] { return symbols_.Busy(); };
     knowledge.header = [this, &view]() -> std::pair<std::string, std::string> {
@@ -193,7 +193,7 @@ FileView::Knowledge MainWindow::KnowledgeFor(const Editor& editor)
         if (!other || !IsHeader(*other) || !OnReadForm(*other, bytes)) {
             return {};
         }
-        return {ToUtf8(other->filename().wstring()), DecodeTextFile(bytes).text};
+        return {ToUtf8(other->filename().wstring()), DecodeTextFile(*other, bytes).text};
     };
     return knowledge;
 }
@@ -218,7 +218,7 @@ void MainWindow::FindSymbol()
     if (target && references) {
         if (std::string bytes; OnReadForm(target->path, bytes)) {
             symbols::Unsaved unsaved = UnsavedSymbols();
-            symbols::Subject subject = symbols::SubjectOf(*symbols_.Get(), unsaved, *target, DecodeTextFile(bytes).text);
+            symbols::Subject subject = symbols::SubjectOf(*symbols_.Get(), unsaved, *target, DecodeTextFile(target->path, bytes).text);
             SearchReferences(std::move(subject), std::move(unsaved));
         }
     } else if (target) {
@@ -290,7 +290,7 @@ ReferenceSearch::Job MainWindow::ReferenceJob(symbols::Subject subject, symbols:
     }
     for (const std::filesystem::path& path : edited_.Modified()) {
         if (const std::string* bytes = edited_.Text(path)) {
-            job.texts.emplace(symbols::KeyOf(path), DecodeTextFile(*bytes).text);
+            job.texts.emplace(symbols::KeyOf(path), DecodeTextFile(path, *bytes).text);
         }
     }
     job.unsaved = std::move(unsaved);
@@ -323,7 +323,7 @@ void MainWindow::SearchReferencesAgain()
     symbols::Unsaved unsaved = UnsavedSymbols();
     symbols::Subject subject;
     if (std::string bytes; OnReadForm(referencesView_.Subject().from, bytes)) {
-        subject = symbols::Again(*symbols_.Get(), unsaved, referencesView_.Subject(), DecodeTextFile(bytes).text);
+        subject = symbols::Again(*symbols_.Get(), unsaved, referencesView_.Subject(), DecodeTextFile(referencesView_.Subject().from, bytes).text);
     }
     SearchReferences(std::move(subject), std::move(unsaved), true);
 }
@@ -360,7 +360,7 @@ void MainWindow::GoToReference()
     CommitText();
     TextPosition position = selected->reference->position;
     if (std::string bytes; OnReadForm(selected->path, bytes)) {
-        position = symbols::PlaceIn(DecodeTextFile(bytes).text, referencesView_.Subject(), *selected->reference);
+        position = symbols::PlaceIn(DecodeTextFile(selected->path, bytes).text, referencesView_.Subject(), *selected->reference);
     }
     GoFrom(selected->path, position, false);
 }
@@ -464,7 +464,7 @@ void MainWindow::GoToTarget(const symbols::Target& target)
     if (SamePath(target.path, editor_->file.Path())) {
         position = symbols::PlaceIn(*symbols::Parse(target.path, editor_->file.Text()), target);
     } else if (OnReadForm(target.path, bytes)) {
-        position = symbols::PlaceIn(*symbols::Parse(target.path, DecodeTextFile(bytes).text), target);
+        position = symbols::PlaceIn(*symbols::Parse(target.path, DecodeTextFile(target.path, bytes).text), target);
     }
     GoFrom(target.path, position, false);
 }

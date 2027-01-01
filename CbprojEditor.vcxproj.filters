@@ -315,6 +315,9 @@
     <ClCompile Include="Src\MainWindowClaude.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\MainWindowEncoding.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Refactoring.cpp">
       <Filter>Src</Filter>
     </ClCompile>
