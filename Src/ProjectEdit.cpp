@@ -773,7 +773,7 @@ std::vector<Setting> PlatformSettings(const options::Editor& editor, const xml::
         }
         if (win32) { // without it MSBuild takes the classic compiler, which does not know modern C++
             set(level, L"BCC_UseClassicCompiler", L"false");
-            if (editor.Own({configuration.key, {}}, L"ILINK_LibraryPath").value_or(std::wstring()).find(L"$(BDSLIB)\\$(PLATFORM)\\debug") !=
+            if (editor.Own(Level{configuration.key, {}}, L"ILINK_LibraryPath").value_or(std::wstring()).find(L"$(BDSLIB)\\$(PLATFORM)\\debug") !=
                 std::wstring::npos) {
                 set(level, L"ILINK_LibraryPath", L"$(BDSLIB)\\$(PLATFORM)$(CC_SUFFIX)\\debug;$(ILINK_LibraryPath)");
             }
