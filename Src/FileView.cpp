@@ -1388,7 +1388,11 @@ void FileView::Layout()
     const int bar    = symbolsVisible_ ? symbolBar_.Height() : 0;
     const int top    = bar + (findVisible_ ? find_.Height() : 0);
     const int height = std::max(0L, client.bottom - top);
+    const bool editDue = KillTimer(hwnd_, kEditTimer) != FALSE; // the bar with the symbols can appear right after typing
     CloseAssistance();
+    if (editDue) {
+        EditSoon();
+    }
     if (symbolsVisible_) {
         MoveWindow(symbolBar_.Handle(), 0, 0, width, bar, TRUE);
     }
