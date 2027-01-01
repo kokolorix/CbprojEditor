@@ -49,7 +49,7 @@ std::optional<std::string> MainWindow::ReadCode(const std::filesystem::path& fil
     if (!OnReadForm(file, bytes)) {
         return std::nullopt;
     }
-    TextFile text = DecodeTextFile(std::move(bytes));
+    TextFile text = DecodeTextFile(file, std::move(bytes));
     return text.error.empty() ? std::optional(std::move(text.text)) : std::nullopt;
 }
 
@@ -176,7 +176,7 @@ void MainWindow::ApplyChanges(const std::vector<refactoring::FileChange>& change
         for (const refactoring::FileChange& change : changes) {
             const std::wstring name = change.path.filename().wstring();
             std::string before = edited_.Open(change.path);
-            const TextFile file = DecodeTextFile(before);
+            const TextFile file = DecodeTextFile(change.path, before);
             if (!file.error.empty() || file.text != change.before) {
                 throw xml::Error(name + L" has changed in the meantime.");
             }

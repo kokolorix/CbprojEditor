@@ -205,6 +205,7 @@
     <ClCompile Include="Src\ClaudeKey.cpp" />
     <ClCompile Include="Src\ClaudeKeyDialog.cpp" />
     <ClCompile Include="Src\MainWindowClaude.cpp" />
+    <ClCompile Include="Src\MainWindowEncoding.cpp" />
     <ClCompile Include="Src\Refactoring.cpp" />
     <ClCompile Include="Src\ClaudeTasks.cpp" />
     <ClCompile Include="Src\ClaudeDialog.cpp" />

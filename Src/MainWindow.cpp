@@ -210,8 +210,6 @@ const VirtualFolder* FolderAbove(const std::vector<VirtualFolder>& folders, cons
     return nullptr;
 }
 
-/// The parts of the status bar.
-enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
 constexpr int kRecentPosition  = 3;   // of the submenu in the File menu
 constexpr int kProjectMenu     = 2;   // in the menu bar
 constexpr int kViewMenu        = 4;
@@ -2903,8 +2901,15 @@ void MainWindow::ShowFileStatus()
 }
 
 /// On the zoom, a click opens a menu and a double click goes back to 100 %, as in ClipWatch.
+/// One on the encoding opens the menu for that.
 void MainWindow::OnStatusClick(const NMMOUSE& mouse)
 {
+    if (mouse.dwItemSpec == kDescriptionPart && mouse.hdr.code == NM_CLICK) {
+        if (const std::optional<POINT> corner = EncodingCorner(mouse.pt.x)) {
+            ShowEncodingMenu(*corner);
+        }
+        return;
+    }
     if (mouse.dwItemSpec != kZoomPart || !(Designing() ? editor_->designer.HasForm() : editor_->file.HasText())) {
         return;
     }

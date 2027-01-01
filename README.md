@@ -118,6 +118,15 @@ double click goes back to 100 %. Without a byte order mark a file
 counts as UTF-8 if it is valid as such, otherwise as ANSI. Binary files are not
 shown.
 
+A click on the encoding in the status bar opens a menu with two commands, as in Visual Studio. *Reopen with Encoding* shows
+the same bytes in another encoding and changes nothing in the file; CbprojEditor remembers it until it is closed, and
+*Detect Automatically* forgets it. *Save with Encoding* writes the text in another encoding, with or without a byte order
+mark, along with all other changed files as *Save* does. If the encoding does not have all characters of the text,
+it asks first. Undo brings the old encoding back, unless the
+bytes are the same in both; then there is nothing to undo, and *Detect Automatically* does it. Projects, groups and option sets can only be saved as UTF-8, and forms
+as UTF-8 with a byte order mark or in the ANSI code page of Windows, as C++Builder does not read others; these files cannot be reopened with
+another encoding.
+
 Edit → Find (Ctrl+F), or the magnifier in the toolbar, opens the search bar
 above the file, as in ClipWatch. All matches are marked while typing; Enter or
 F3 goes to the next one, with Shift to the previous one. The options are match

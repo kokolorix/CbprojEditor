@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -20,15 +21,25 @@ struct TextFile {
     std::string text;       ///< UTF-8, without a byte order mark.
     UINT codePage = CP_UTF8; ///< Of the file: CP_UTF8, 1200 or 1201 for UTF-16 LE or BE, or the ANSI code page.
     bool byteOrderMark = false;
+    bool chosen = false;    ///< By the user, see ChooseCodePage().
     LineEnds lineEnds = LineEnds::CrLf;
     std::wstring error;     ///< Why there is no text; empty if there is one.
 };
 
-/// Reads a text file. Without a byte order mark it is UTF-8 if it is valid as such, otherwise it
-/// has the ANSI code page of the system, as C++Builder writes it. A binary file is an error.
+/// The code page that the user has chosen for a file, or nothing to find it out from the content again. It is known
+/// until the program ends, to all threads.
+void ChooseCodePage(const std::filesystem::path& file, std::optional<UINT> codePage);
+std::optional<UINT> ChosenCodePage(const std::filesystem::path& file);
+
+/// Reads a text file. Unless the user has chosen something else, it is UTF-8 without a byte order mark if it is valid
+/// as such, otherwise it has the ANSI code page of the system, as C++Builder writes it. A binary file is an error.
 TextFile ReadTextFile(const std::filesystem::path& file);
-/// Likewise for the content of a file.
+/// Likewise for the content of a file, such as one that is not saved yet.
+TextFile DecodeTextFile(const std::filesystem::path& file, std::string bytes);
+/// Likewise for a content that has nothing to do with what the user has chosen.
 TextFile DecodeTextFile(std::string bytes);
+/// The content in this code page, with or without its byte order mark.
+TextFile DecodeTextFile(std::string bytes, UINT codePage);
 /// The bytes for a text in UTF-8, with the code page and the byte order mark of the file. A character
 /// that the code page does not have becomes a question mark, see Encodable().
 std::string EncodeTextFile(std::string_view text, const TextFile& file);

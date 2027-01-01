@@ -155,6 +155,16 @@ public:
     bool HasText() const { return Visible() && file_.error.empty(); }
     /// Language, encoding and line ends for the status bar; empty if there is no text.
     std::wstring Description() const;
+    /// Where the encoding is in that: the first character and the one after the last.
+    std::pair<size_t, size_t> EncodingPlace() const;
+    /// The encoding of the file, without its text.
+    const TextFile& Encoding() const { return file_; }
+    /// The bytes of the file, without what was typed since the last step.
+    const std::string& Bytes() const { return base_; }
+    /// Shows the same bytes again after the user has chosen another encoding, at the same place in the text.
+    void Reread();
+    /// Whether the text is all there and may be written, also in another encoding.
+    bool CanRecode() const { return HasText() && editable_ && !locked_ && exact_; }
     /// Line and column of the caret or of the selection, and how much is selected; empty if there is
     /// no text.
     std::wstring SelectionText() const;
@@ -281,7 +291,8 @@ private:
     void Layout();
     void SetFile(const std::wstring& path, TextFile file, std::string bytes);
     void SetText();
-    bool ReplaceText(const TextFile& file);
+    bool ReplaceText(const TextFile& file, const std::string& bytes);
+    sptr_t PositionOf(const TextPosition& position) const;
     void UpdateReadOnly();
     void OnTyped(const SCNotification& change);
     void OnInsertCheck(const SCNotification& change);

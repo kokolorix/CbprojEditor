@@ -122,6 +122,8 @@ public:
     static bool HandOver(const CommandLine& line);
 
 private:
+    /// The parts of the status bar.
+    enum StatusPart { kTextPart, kSelectionPart, kDescriptionPart, kZoomPart, kStatusParts };
     /// After a double click, as the tree takes the focus once more. The other messages are in MainWindow.cpp.
     static constexpr UINT kToFileMessage = WM_APP + 10;
     /// See OnReferencesFound().
@@ -237,6 +239,11 @@ private:
     void LayoutStatus();
     void ShowFileStatus();
     void OnStatusClick(const NMMOUSE& mouse);
+    // Of the file, see MainWindowEncoding.cpp
+    std::optional<POINT> EncodingCorner(int x) const;
+    void ShowEncodingMenu(POINT corner);
+    void ReopenWithEncoding(std::optional<UINT> codePage);
+    void SaveWithEncoding(UINT codePage, bool byteOrderMark);
     void UpdateState();
     void ShowSelection(bool open = false);
     void ShowProjectSelection(bool open);

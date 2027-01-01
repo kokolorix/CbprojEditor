@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 #include <deque>
 #include <filesystem>
 #include <optional>
@@ -23,6 +25,12 @@ public:
         std::filesystem::path path;
         std::optional<std::string> before; ///< What Open() has returned; nothing for a new file.
         std::string after;
+        /// What the user has chosen for the file, see ChooseCodePage(), if the change is another encoding.
+        struct CodePages {
+            std::optional<UINT> before;
+            std::optional<UINT> after;
+        };
+        std::optional<CodePages> codePages = std::nullopt;
     };
     /// Sets new texts, which are undone together.
     void Change(std::vector<Edit> edits);
@@ -62,6 +70,7 @@ private:
         std::string before;
         std::string after;
         bool created = false; ///< The file did not exist before.
+        std::optional<Edit::CodePages> codePages = std::nullopt;
     };
     struct Step {
         std::vector<Part> parts;
