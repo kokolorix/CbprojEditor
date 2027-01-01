@@ -22,6 +22,7 @@ constexpr const wchar_t* kImports     = L"LinkPackageImports";
 constexpr const wchar_t* kStatics     = L"LinkPackageStatics";
 constexpr const wchar_t* kLibraries   = L"AllPackageLibs"; // instead of the imports, without runtime packages
 constexpr const wchar_t* kLibraryPath = L"ILINK_LibraryPath";
+constexpr const wchar_t* kUsePackages = L"UsePackages";
 
 /// A configuration with a platform, for which the project can be built.
 struct Target {
@@ -293,7 +294,7 @@ std::string Add(std::string_view text, const Project& project, const std::vector
     const List usual = UsualImports(editor);
     for (const Target& target : targets) {
         for (const Reference& reference : references) {
-            if (!project.package && EqualNoCase(editor.Get(target.level, L"UsePackages"), L"true")) {
+            if (!project.package && EqualNoCase(editor.Get(target.level, kUsePackages), L"true")) {
                 AddEntry(editor, target, kImports, reference.name + L".bpi", {target.level, usual});
             } else if (!project.package) {
                 const std::wstring base =
@@ -315,8 +316,61 @@ bool UsesLibraries(std::string_view text, const fs::path& project, const Unsaved
     }
     const options::Editor editor(project, text, unsaved);
     return std::ranges::any_of(TargetsOf(editor.Levels(), true), [&editor](const Target& target) {
-        return !EqualNoCase(editor.Get(target.level, L"UsePackages"), L"true");
+        return !EqualNoCase(editor.Get(target.level, kUsePackages), L"true");
     });
+}
+
+void CompleteLists(options::Editor& editor, const options::Editor& before)
+{
+    const std::vector<Property>& general = editor.Levels().general;
+    const auto framework = std::ranges::find(general, L"FrameworkType", &Property::name);
+    const bool vcl = framework != general.end() && EqualNoCase(framework->value, L"VCL");
+    if (!vcl && (framework == general.end() || !EqualNoCase(framework->value, L"FMX"))) {
+        return; // it is linked with none
+    }
+    const options::Editor changed = editor; // the lists without those that are added here
+    for (const Target& target : TargetsOf(editor.Levels(), true)) {
+        const auto linked = [&target](const options::Editor& other) {
+            return EqualNoCase(other.Get(target.level, kUsePackages), L"true");
+        };
+        const bool link = linked(changed);
+        if (!EqualNoCase(target.level.platform.substr(0, 3), L"Win") || link == linked(before)) {
+            continue;
+        }
+        const wchar_t* property = link ? kImports : kLibraries;
+        if (!msbuild::SplitList(changed.Get(target.level, property)).empty()) {
+            continue;
+        }
+        List entries;
+        for (const std::wstring& entry : msbuild::SplitList(changed.Get(target.level, link ? kLibraries : kImports))) {
+            if (entry.find(L"$(") == std::wstring::npos && !Contains(entries, Stem(entry))) {
+                entries.push_back(Stem(entry) + (link ? L".bpi" : L".lib"));
+            }
+        }
+        for (const wchar_t* usual : {L"rtl", vcl ? L"vcl" : L"fmx"}) {
+            if (!Contains(entries, usual)) {
+                entries.push_back(std::wstring(usual) + (link ? L".bpi" : L".lib"));
+            }
+        }
+        editor.Set(target.level, property, Join(entries));
+    }
+}
+
+std::string LinkWithPackages(std::string_view text, const Project& project, bool link, const UnsavedText& unsaved)
+{
+    options::Editor editor(project.path, text, unsaved);
+    const std::wstring platform = project.activePlatform.empty() ? L"Win32" : project.activePlatform;
+    const std::vector<Target> targets = TargetsOf(editor.Levels(), false);
+    const auto target = std::ranges::find_if(targets, [&](const Target& other) {
+        return EqualNoCase(other.configuration, project.activeConfiguration) && EqualNoCase(other.level.platform, platform);
+    });
+    if (target == targets.end()) {
+        throw xml::Error(L"The project has no configuration \"" + project.activeConfiguration + L"\".");
+    }
+    const options::Editor before = editor;
+    editor.Set(target->level, kUsePackages, link ? L"true" : L"false");
+    CompleteLists(editor, before);
+    return editor.Changed() ? editor.Apply(text, unsaved) : std::string(text);
 }
 
 std::string Remove(std::string_view text, const Project& project, const std::wstring& name, const UnsavedText& unsaved)

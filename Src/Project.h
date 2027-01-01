@@ -112,6 +112,8 @@ struct Project {
     std::filesystem::path program;       ///< See ProgramPath(), for what is active.
     StartOptions start;                  ///< Likewise for what is active.
     std::vector<std::wstring> variables; ///< The macros in its options that it does not set itself, each one once.
+    std::vector<PropertySection> packageSections; ///< How it is linked with packages; none for a package or a static library.
+    bool runtimePackages = false;        ///< They are linked as such, for what is active, not as static libraries.
     bool package = false;                ///< Only a package lists what it requires.
     size_t hash = 0;                     ///< Of the text it was read from, see TextHash().
     bool modified = false;               ///< Differs from the file on the disk.

@@ -25,7 +25,10 @@ for a package. An application or a DLL requires the packages it is linked with
 (`LinkPackageImports`), or without runtime packages the static libraries
 (`LinkPackageStatics`, `AllPackageLibs`). If the
 active configuration and platform have no such list, it is taken from another
-one, and the properties name it.
+one, and the properties name it. *Link with Runtime Packages* in the context menu of *Requires*
+and in the Project menu switches between the two, for the active configuration and platform. If
+these have no list for that yet, they get the packages of the other one. The properties of the node
+show where the setting comes from, and all levels that have one or a list can be changed there.
 
 *Contains* shows the virtual folders first, as they are nested in the project,
 then the directories of the files that are in none of them, and at last the files
@@ -465,6 +468,8 @@ all changes as one step to undo; as always, the file is written with File → Sa
   shown.
 - **Debugger:** the host application, the parameters, the folders and the launcher, on pages of
   their own the symbol tables and the environment variables.
+- **Runtime Packages:** whether the program is linked with runtime packages (`UsePackages`), and the
+  import libraries that C++Builder chooses from (`PackageImports`). *Options* on *Requires* opens this page.
 
 The title, the help file, the default style and the forms are not in the project, but in its
 main source, for all configurations and platforms. Only the lines concerned change there. A
