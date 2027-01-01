@@ -154,6 +154,15 @@ BEGIN
         MENUITEM "R&un\tF9",                  IDM_PROJECT_RUN // the text names the program
         MENUITEM "Close Started Programs\tCtrl+F2", IDM_PROGRAMS_END // likewise
         MENUITEM "Start Parameters...",       IDM_PROJECT_START
+        POPUP "Configurations and Platforms"
+        BEGIN
+            MENUITEM "&New Configuration...", IDM_CONFIGURATION_NEW
+            MENUITEM "New &Option Set...",    IDM_OPTION_SET_NEW
+            MENUITEM "&Apply Option Set...",  IDM_OPTION_SET_APPLY
+            MENUITEM SEPARATOR
+            MENUITEM "Add &Platform...",      IDM_PLATFORM_ADD
+            MENUITEM "&Delete Platform...",   IDM_PLATFORM_DELETE
+        END
         POPUP "Act&ive Configuration"
         BEGIN
             MENUITEM "(none)",            IDM_CONFIGURATION_FIRST // those of the project are added when it opens
@@ -737,6 +746,34 @@ BEGIN
     PUSHBUTTON    "&Remove", IDC_CLAUDE_KEY_REMOVE, 122, 100, 50, 14
     DEFPUSHBUTTON "OK", IDOK, 206, 100, 50, 14
     PUSHBUTTON    "Cancel", IDCANCEL, 262, 100, 50, 14
+END
+
+IDD_PLATFORM DIALOGEX 0, 0, 220, 76
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Select Platform"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT         "&Select a platform:", IDC_STATIC, 8, 8, 204, 9
+    COMBOBOX      IDC_PLATFORM_LIST, 8, 20, 204, 160, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX  "&Make the selected platform active", IDC_PLATFORM_ACTIVE, 8, 38, 204, 10
+    DEFPUSHBUTTON "OK", IDOK, 106, 54, 50, 14
+    PUSHBUTTON    "Cancel", IDCANCEL, 162, 54, 50, 14
+END
+
+IDD_OPTION_SET DIALOGEX 0, 0, 320, 114
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Apply Option Set"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "&Option set:", IDC_STATIC, 8, 8, 304, 9
+    EDITTEXT        IDC_OPTION_SET_FILE, 8, 20, 244, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "&Browse...", IDC_OPTION_SET_BROWSE, 258, 19, 54, 14
+    AUTORADIOBUTTON "&Refer to the file, so that its changes apply here as well", IDC_OPTION_SET_REFERENCE, 8, 40, 304, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&Copy its values, also over those that are set here", IDC_OPTION_SET_REPLACE, 8, 52, 304, 10
+    AUTORADIOBUTTON "Copy its values, but &keep those that are set here", IDC_OPTION_SET_KEEP, 8, 64, 304, 10
+    LTEXT           "", IDC_OPTION_SET_NOTE, 8, 79, 304, 9, SS_NOPREFIX
+    DEFPUSHBUTTON   "OK", IDOK, 206, 94, 50, 14, WS_GROUP
+    PUSHBUTTON      "Cancel", IDCANCEL, 262, 94, 50, 14
 END
 
 IDD_RENAME DIALOGEX 0, 0, 460, 280

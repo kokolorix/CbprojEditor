@@ -94,6 +94,9 @@ public:
     /// for all projects of the group.
     const std::wstring* SelectedConfiguration() const;
     const std::wstring* SelectedPlatform() const;
+    /// Whether the node above all configurations or platforms of a project is selected.
+    bool ConfigurationsNodeSelected() const;
+    bool PlatformsNodeSelected() const;
     /// The option set that is selected, otherwise nullptr.
     const OptionSet* SelectedOptionSet() const;
     const std::wstring& SelectedText() const;
@@ -123,6 +126,9 @@ public:
     /// @return False if the tree does not show it, such as with a filter.
     bool Select(const std::filesystem::path& project, const std::filesystem::path& file);
     void SelectFolder(const std::wstring& id);
+    /// Likewise a configuration or a platform in the project of the selected node.
+    void SelectConfiguration(const std::wstring& name);
+    void SelectPlatform(const std::wstring& name);
     /// Whether the selected node is a project itself.
     bool ProjectNodeSelected() const;
     /// Where the filter has found its text in the selected file.

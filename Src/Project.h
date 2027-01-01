@@ -101,6 +101,7 @@ struct Project {
     std::wstring ownPlatform;            ///< Likewise.
     std::vector<BuildConfiguration> configurations; ///< Without "Base", which every one derives from.
     std::vector<TargetPlatform> platforms; ///< The enabled ones.
+    std::vector<std::wstring> otherPlatforms; ///< Those that the project names as not enabled.
     std::vector<SourceFile> files;       ///< By name, as in C++Builder.
     std::vector<VirtualFolder> folders;  ///< Those of the files, in the order of the project file.
     std::vector<SourceFile> references;  ///< The .bpi and .lib files it is linked with, by name.

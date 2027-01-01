@@ -824,7 +824,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (header->hwndFrom == tree_.Handle() && header->code == TVN_KEYDOWN) {
             if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_DELETE) {
-                OnCommand(IDM_PROJECT_REMOVE);
+                OnCommand(tree_.SelectedPlatform() ? IDM_PLATFORM_DELETE : IDM_PROJECT_REMOVE);
             } else if (reinterpret_cast<const NMTVKEYDOWN*>(lParam)->wVKey == VK_F2) {
                 OnCommand(IDM_FOLDER_RENAME);
             }
@@ -1920,6 +1920,21 @@ void MainWindow::OnCommand(int id)
     case IDM_NEW_FOLDER:
         AddFolder();
         break;
+    case IDM_CONFIGURATION_NEW:
+        AddConfiguration();
+        break;
+    case IDM_OPTION_SET_NEW:
+        AddOptionSet();
+        break;
+    case IDM_OPTION_SET_APPLY:
+        ApplyOptionSet();
+        break;
+    case IDM_PLATFORM_ADD:
+        AddPlatform();
+        break;
+    case IDM_PLATFORM_DELETE:
+        DeletePlatform();
+        break;
     case IDM_FOLDER_RENAME:
         RenameFolder();
         break;
@@ -2358,6 +2373,8 @@ void MainWindow::ShowTreeMenu(POINT point)
             AppendMenuW(menu, MF_STRING, IDM_LEVEL_ACTIVATE, L"&Set as Active");
             appendSeparator();
         }
+        appendPossible({IDM_CONFIGURATION_NEW, IDM_OPTION_SET_NEW, IDM_OPTION_SET_APPLY, IDM_PLATFORM_ADD, IDM_PLATFORM_DELETE});
+        appendSeparator();
         appendPossible({IDM_PROPERTY_ADD, IDM_PROJECT_OPTIONS});
         appendFile(false);
         break;
@@ -4996,6 +5013,11 @@ void MainWindow::UpdateEditCommands()
                                       {IDM_NEW_OTHER, writable},
                                       {IDM_NEW_FOLDER, writable},
                                       {IDM_FOLDER_RENAME, folder},
+                                      {IDM_CONFIGURATION_NEW, !ChosenConfiguration().empty()},
+                                      {IDM_OPTION_SET_NEW, !ChosenConfiguration().empty()},
+                                      {IDM_OPTION_SET_APPLY, !ChosenConfiguration().empty()},
+                                      {IDM_PLATFORM_ADD, CanAddPlatform()},
+                                      {IDM_PLATFORM_DELETE, CanDeletePlatform()},
                                       {IDM_PROJECT_CLONE, CanCloneSelected()},
                                       {IDM_PROJECT_REMOVE, CanRemoveSelected()},
                                       {IDM_GENERATE_SOLUTION, CanGenerate(true)},
