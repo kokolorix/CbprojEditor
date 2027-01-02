@@ -58,7 +58,7 @@ void MainWindow::BackUpSettings()
 void MainWindow::CompareSettings()
 {
     const HWND owner = GetLastActivePopup(hwnd_);
-    SaveView();
+    // Without saving the view first: the file would be newer than its backup, even if nothing was changed.
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     const std::wstring error = SettingsBackup::Compare();
     SetCursor(previous);

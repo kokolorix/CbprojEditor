@@ -124,8 +124,12 @@ std::wstring Compare()
         return L"Beyond Compare 5 or 4 is not installed.";
     }
     // Without the files that are not in the backup, above all the many ones of the chat.
-    const std::wstring arguments = std::format(LR"(/filters="-WebView2\;CbprojEditor.*;*.natvis" "{}" "{}")", backup.native(),
-                                               Settings::File().parent_path().native());
+    std::wstring filters = L"-WebView2\\;*.natvis";
+    for (const wchar_t* extension : kExtensions) {
+        filters += L";" + Settings::File().filename().replace_extension(extension).native();
+    }
+    const std::wstring arguments =
+        std::format(LR"(/filters="{}" "{}" "{}")", filters, backup.native(), Settings::File().parent_path().native());
     const auto result = reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", program.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL));
     return result > 32 ? std::wstring() : std::format(L"{} cannot be started (error {}).", program.native(), result);

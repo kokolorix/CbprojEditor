@@ -690,10 +690,16 @@ int SettingsPage::MaxScroll() const
 void SettingsPage::SetScroll(int scroll)
 {
     scroll_ = std::clamp(scroll, 0, MaxScroll());
-    // The section at the top, or the last one at the end, where it may not reach the top.
+    // The section at the top. Near the end, where the last ones do not reach the top, the line that counts moves down to
+    // the bottom, so that each of them gets its turn.
+    const RECT area  = ScrollArea();
+    const int height = area.bottom - area.top;
+    const int range  = MaxScroll();
+    const int span   = std::min(height, range);
+    const int down   = span > 0 ? MulDiv(height, std::max(0, scroll_ - (range - span)), span) : 0;
     section_ = 0;
     for (int i = 1; i < static_cast<int>(headings_.size()); ++i) {
-        if (headings_[static_cast<size_t>(i)].rect.top <= scroll_ + Scale(kGroupHeight) || (scroll_ > 0 && scroll_ == MaxScroll())) {
+        if (headings_[static_cast<size_t>(i)].rect.top <= scroll_ + down + Scale(kGroupHeight)) {
             section_ = i;
         }
     }
