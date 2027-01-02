@@ -28,6 +28,8 @@ constexpr wchar_t kFloatingFiles[] = L"FloatingFiles";
 constexpr wchar_t kWorkingFolders[] = L"WorkingFolders"; ///< Each entry is the folder, "|" and the group.
 constexpr wchar_t kExplorer[] = L"Explorer";
 constexpr wchar_t kClaude[] = L"Claude";
+constexpr wchar_t kBackup[] = L"Backup";
+constexpr wchar_t kBackupFolder[] = L"P:\\Sachen\\Settings\\CbprojEditor"; ///< Beside that of WinAlign.
 constexpr size_t kMaxRoots      = 50;
 constexpr int kMinWindowWidth  = 200;
 constexpr int kMinWindowHeight = 150;
@@ -793,6 +795,19 @@ std::wstring LoadClaudeUrl()
     // The key must not travel in the clear, except within this computer.
     const bool safe = url.starts_with(L"https://") || url.starts_with(L"http://localhost:") || url.starts_with(L"http://127.0.0.1:");
     return safe ? url : L"https://api.anthropic.com";
+}
+
+std::filesystem::path LoadBackupFolder()
+{
+    std::wstring folder = Read(kBackup, L"Folder");
+    return folder.empty() ? kBackupFolder : std::move(folder);
+}
+
+void SaveBackupFolder(const std::filesystem::path& folder)
+{
+    Prepare();
+    const bool usual = EqualNoCase(folder.native(), kBackupFolder);
+    WritePrivateProfileStringW(kBackup, L"Folder", usual ? nullptr : folder.c_str(), File().c_str());
 }
 
 std::filesystem::path LoadBdsLib()

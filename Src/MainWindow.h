@@ -431,6 +431,10 @@ private:
     void UpdateToolIcons();
     void ConfigureTools();
     void ConfigureOutputColors();
+    std::wstring DescribeSetting(UINT command) const;
+    void BackUpSettings();
+    void CompareSettings();
+    void ChooseBackupFolder();
     void RunTool(const Tool& tool);
     void RunProject();
     void UpdateRunCommands();
@@ -779,6 +783,7 @@ private:
     std::wstring synchronized_;   ///< The file that the explorer has selected last because it was shown.
     std::optional<SearchParameters> keptSearch_; ///< Is saved automatically after a while.
     SettingsPage settingsPage_;
+    std::wstring backupNote_; ///< When and to where the settings were backed up; empty if they were not since the start.
     HMENU moveMenu_ = nullptr; ///< Project > Move to Folder.
     std::vector<std::wstring> moveTargets_; ///< The IDs of the folders in it, read when it opens.
     HMENU toolsMenu_ = nullptr;

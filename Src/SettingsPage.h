@@ -2,12 +2,16 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
 /// The settings as a page of cards in the style of Windows 11, taken over from ClipWatch. It covers
 /// the client area of its owner; the back button, Escape, Backspace, Alt+Left and the back button of
 /// the mouse close it.
+///
+/// The list on the left has the sections, if the window is wide enough for it, and marks the one that the page shows. A
+/// click scrolls to it.
 ///
 /// The field at the top shows only the cards that contain all of its words, in their texts, in the heading or in
 /// the texts of their options. Typing on the page goes there as well. Escape clears it first.
@@ -22,8 +26,11 @@ public:
     SettingsPage(const SettingsPage&) = delete;
     SettingsPage& operator=(const SettingsPage&) = delete;
 
+    /// The text of a card below its title for the first command of it, if it is not always the same; otherwise empty.
+    using Describe = std::function<std::wstring(UINT command)>;
+
     /// Opens the page, or brings it to the front.
-    void Show(HWND owner);
+    void Show(HWND owner, Describe describe);
     /// If it is open.
     void Close();
     /// Follows the owner after it was moved, resized or got another DPI.
@@ -35,16 +42,17 @@ public:
     bool HandleFindKey(const MSG& message);
 
 private:
-    enum class Part { Back, Card, Option };
+    enum class Part { Back, Section, Card, Option };
     /// Something that reacts to a click. A card's rectangle is in the scrolled content.
     struct Hit {
         Part part = Part::Card;
         int card = -1;
-        int option = -1; ///< Index into the card's commands.
+        int option = -1; ///< Index into the card's commands, or that of the section in headings_.
         RECT rect{};
     };
     struct Heading {
         const wchar_t* text;
+        wchar_t glyph; ///< In the list on the left.
         RECT rect;
     };
 
@@ -61,6 +69,7 @@ private:
     void DeleteFonts();
     void Layout();
     void Paint(HDC dc);
+    void PaintSection(HDC dc, int index);
     void PaintCard(HDC dc, int card);
     void PaintOption(HDC dc, const Hit& hit);
     void DrawLine(HDC dc, const std::wstring& text, RECT area, HFONT font, COLORREF color, UINT format) const;
@@ -71,11 +80,15 @@ private:
     RECT ScrollArea() const;
     RECT HitRect(int hit) const; ///< In client coordinates.
     int HitAt(POINT point) const;
+    /// Whether it moves with the cards.
+    static bool Scrolls(const Hit& hit) { return hit.part == Part::Card || hit.part == Part::Option; }
+    int FirstCard() const;
     int Find(Part part, int card, int option = -1) const;
     bool Enabled(const Hit& hit) const;
     bool IsEnabled(UINT command) const;
     bool IsChecked(UINT command) const;
     std::wstring Label(UINT command) const;
+    std::wstring Description(int card) const;
     int MaxScroll() const;
     void SetScroll(int scroll);
     void ScrollIntoView(int hit);
@@ -85,6 +98,7 @@ private:
     void Invalidate() const { InvalidateRect(hwnd_, nullptr, FALSE); }
 
     HWND owner_ = nullptr;
+    Describe describe_;
     HWND hwnd_ = nullptr; ///< Null while the page is closed.
     HWND filter_ = nullptr; ///< The field.
     bool filterHadFocus_ = false; ///< When the page was left for another window.
@@ -98,6 +112,7 @@ private:
     std::vector<Hit> hits_; ///< The back button is the first.
     int contentHeight_ = 0;
     int scroll_ = 0;
+    int section_ = 0; ///< The one that the list on the left marks, as an index into headings_.
     int hot_ = -1; ///< This and the next two are indexes into hits_.
     int pressed_ = -1;
     int focus_ = -1;

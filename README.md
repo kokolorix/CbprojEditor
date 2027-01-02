@@ -1124,6 +1124,9 @@ designer, and for the file view word wrap (Alt+Z), the minimap, the tab size and
 visible spaces, line ends and indent guides. Escape or the back button closes
 the page.
 
+The list on the left has the sections of the page. A click goes to one of them, and while the page is scrolled
+the list marks the one that is shown. A narrow window has no list.
+
 The field at the top (Ctrl+F, or just start to type) filters the page: only the settings that contain all the
 words stay, and the words are marked. They are looked for in the name, the description, the heading and the options; a setting
 where only an option matches is unfolded. Down or Enter goes from the field to the settings, and Escape
@@ -1162,6 +1165,14 @@ searches as XML with the folders nested as in the tab, `History.txt` the visited
 and `LastPlaces.txt` the last one in each project or group, see
 `Src/NavigationHistory.h`, `WorkingFiles.txt` the files that were open in each of them,
 see `Src/WorkingFiles.h`, and `Debug.txt` the watches and the breakpoints that were set without a project.
+
+**Backup:** File → Backup of the Settings, also on the settings page, copies the settings to
+`P:\Sachen\Settings\CbprojEditor`, beside those of WinAlign. *Backup folder* there chooses another one, which is kept as
+`Folder` in the section `[Backup]`. Each computer has a folder with its name in it, with the files as they are called here:
+`CbprojEditor.ini`, `.tools`, `.colors`, `.searches` and `.starts`, and the folder `Visualizers`. The visited places, the
+open files, the watches and the sign-in of the chat are not part of it, nor is the API key for Claude, which is in the Credential Manager of Windows.
+*Compare with the backup* opens the folder of this computer against the present settings in Beyond Compare 5 or 4.
+To restore the settings, copy the files back while CbprojEditor is not running.
 
 The library folder is the one of the newest C++Builder in the registry, unless
 the environment variable `BDSLIB` or `BDS` is set. To use another one, set it in

@@ -432,6 +432,9 @@
     <ClCompile Include="Src\Settings.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Src\SettingsBackup.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Src\SettingsPage.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -496,6 +499,9 @@
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\ChatView.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\MainWindowBackup.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\MainWindowChat.cpp">
@@ -944,6 +950,9 @@
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\Settings.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\SettingsBackup.h">
       <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Src\SettingsPage.h">

@@ -47,6 +47,9 @@ constexpr int kSwitchHeight = 20; // also the size of a radio button
 constexpr int kTitleWidth   = 120;
 constexpr int kFilterWidth  = 280;
 constexpr int kFilterHeight = 28;
+constexpr int kListWidth    = 200;  // of the sections on the left
+constexpr int kListItem     = 40;   // height of one of them
+constexpr int kListMinWidth = 760;  // of the window; a narrower one has no list
 
 // Of the icon fonts of Windows
 constexpr wchar_t kChevronDown  = L'\xE70D';
@@ -61,8 +64,22 @@ enum class Kind {
     Action,  ///< A command that does something.
 };
 
+/// A heading, which the list on the left has as well.
+struct Section {
+    const wchar_t* title;
+    wchar_t glyph;
+};
+
+constexpr Section kAppearance{L"Appearance", L'\xE790'};
+constexpr Section kFileView{L"File view", L'\xE890'};
+constexpr Section kFiles{L"Files", L'\xE8A5'};
+constexpr Section kBackupSection{L"Backup", L'\xE74E'};
+constexpr Section kTools{L"Tools", L'\xE90F'};
+constexpr Section kClaude{L"Claude", L'\xE99A'};
+constexpr Section kAbout{L"About", L'\xE946'};
+
 struct Card {
-    const wchar_t* group; ///< The heading above it; null if it belongs to the card before.
+    const Section* section; ///< The heading above it; null if it belongs to the card before.
     Kind kind;
     wchar_t glyph;
     const wchar_t* title;
@@ -73,7 +90,7 @@ struct Card {
 const std::vector<Card>& Cards()
 {
     static const std::vector<Card> cards{
-        {L"Appearance", Kind::Choice, L'\xE790', L"Theme", L"Light, dark, or as the app mode of Windows",
+        {&kAppearance, Kind::Choice, L'\xE790', L"Theme", L"Light, dark, or as the app mode of Windows",
          {IDM_THEME_SYSTEM, IDM_THEME_LIGHT, IDM_THEME_DARK}},
         {nullptr, Kind::Toggle, L'\xE946', L"Properties", L"Those of the selected node, on one of the sides (F4)",
          {IDM_VIEW_PROPERTIES}},
@@ -90,7 +107,7 @@ const std::vector<Card>& Cards()
           IDM_RIGHT_CHAT, IDM_RIGHT_OUTLINE}},
         {nullptr, Kind::Choice, L'\xE8CB', L"Sort projects", L"Order in which the tree shows the projects of a group",
          {IDM_SORT_BUILD_ORDER, IDM_SORT_NAME}},
-        {L"File view", Kind::Toggle, L'\xE8A9', L"Form designer",
+        {&kFileView, Kind::Toggle, L'\xE8A9', L"Form designer",
          L"Form files are shown as in C++Builder and not as text (Alt+F12)", {IDM_VIEW_DESIGNER}},
         {nullptr, Kind::Toggle, L'\xE80A', L"Form grid", L"Dots on the form every 8 pixels, where controls snap",
          {IDM_VIEW_FORM_GRID}},
@@ -112,18 +129,22 @@ const std::vector<Card>& Cards()
           IDM_TAB_SIZE_1 + 5, IDM_TAB_SIZE_1 + 6, IDM_TAB_SIZE_8}},
         {nullptr, Kind::Toggles, L'\xE8FD', L"Show symbols", L"Spaces, tabs, line ends and indent guides",
          {IDM_SHOW_SPACE_TAB, IDM_SHOW_LINE_ENDS, IDM_SHOW_INDENT_GUIDES}},
-        {L"Files", Kind::Choice, L'\xE81C', L"History length", L"How many of the visited places View > History keeps",
+        {&kFiles, Kind::Choice, L'\xE81C', L"History length", L"How many of the visited places View > History keeps",
          {IDM_HISTORY_LENGTH_FIRST, IDM_HISTORY_LENGTH_FIRST + 1, IDM_HISTORY_LENGTH_FIRST + 2,
           IDM_HISTORY_LENGTH_FIRST + 3, IDM_HISTORY_LENGTH_LAST}},
         {nullptr, Kind::Action, L'\xE81C', L"Clear the list of recent files", L"File > Recent Files is empty then",
          {IDM_RECENT_CLEAR}},
-        {L"Tools", Kind::Action, L'\xE756', L"External tools", L"Programs, PowerShell and cmd commands in the menu Tools",
+        {&kBackupSection, Kind::Action, L'\xE74E', L"Back up the settings", L"Copies them to the folder of this computer",
+         {IDM_SETTINGS_BACKUP}},
+        {nullptr, Kind::Action, L'\xE8AB', L"Compare with the backup", L"In Beyond Compare", {IDM_SETTINGS_COMPARE}},
+        {nullptr, Kind::Action, L'\xE8B7', L"Backup folder", L"With a folder for each computer", {IDM_SETTINGS_BACKUP_FOLDER}},
+        {&kTools, Kind::Action, L'\xE756', L"External tools", L"Programs, PowerShell and cmd commands in the menu Tools",
          {IDM_TOOLS_CONFIGURE}},
         {nullptr, Kind::Action, L'\xE771', L"Output colors",
          L"Rules and colors for the lines that a build writes, for light and dark", {IDM_OUTPUT_COLORS}},
         {nullptr, Kind::Toggle, L'\xEBE8', L"Stop at exceptions",
          L"The debugger stops where C++ and Delphi exceptions are thrown, also if the program handles them", {IDM_DEBUG_EXCEPTIONS}},
-        {L"Claude", Kind::Action, L'\xE8D7', L"API key", L"For the commands in Edit > Claude; Windows keeps it encrypted",
+        {&kClaude, Kind::Action, L'\xE8D7', L"API key", L"For the commands in Edit > Claude; Windows keeps it encrypted",
          {IDM_CLAUDE_KEY}},
         {nullptr, Kind::Choice, L'\xE99A', L"Model", L"The better one costs more, see the prices of Anthropic",
          {IDM_CLAUDE_MODEL_FIRST, IDM_CLAUDE_MODEL_FIRST + 1, IDM_CLAUDE_MODEL_LAST}},
@@ -133,7 +154,7 @@ const std::vector<Card>& Cards()
         {nullptr, Kind::Toggle, L'\xE70F', L"Suggest changes while typing",
          L"Claude Haiku suggests the next change after each of yours, which sends the code around it; otherwise only with Ctrl+Shift+Enter",
          {IDM_CLAUDE_EDIT_AUTO}},
-        {L"About", Kind::Action, L'\xE72C', L"Check for updates", L"Asks GitHub for the latest release",
+        {&kAbout, Kind::Action, L'\xE72C', L"Check for updates", L"Asks GitHub for the latest release",
          {IDM_HELP_UPDATES}},
         {nullptr, Kind::Toggle, L'\xE895', L"Check for updates automatically",
          L"20 seconds after the start and every six hours", {IDM_HELP_UPDATES_AUTO}},
@@ -283,10 +304,11 @@ void SettingsPage::Close()
     }
 }
 
-void SettingsPage::Show(HWND owner)
+void SettingsPage::Show(HWND owner, Describe describe)
 {
     if (!hwnd_) {
-        owner_ = owner;
+        owner_    = owner;
+        describe_ = std::move(describe);
         expanded_.assign(Cards().size(), false);
         visible_.assign(Cards().size(), true);
         words_.clear();
@@ -400,6 +422,12 @@ std::wstring SettingsPage::Label(UINT command) const
     return text;
 }
 
+std::wstring SettingsPage::Description(int card) const
+{
+    std::wstring text = describe_(CardAt(card).commands.front());
+    return text.empty() ? CardAt(card).description : text;
+}
+
 // --- Filter ---
 
 bool SettingsPage::CreateFilter()
@@ -466,7 +494,7 @@ bool SettingsPage::OnFilterKey(WPARAM key)
     case VK_DOWN:
         if (!headings_.empty()) { // otherwise there is only the back button
             SetFocus(hwnd_);
-            FocusNext(0, 1);
+            FocusNext(Find(Part::Card, FirstCard()) - 1, 1); // not to the list on the left
         }
         return true;
     case VK_PRIOR:
@@ -507,14 +535,14 @@ void SettingsPage::ApplyFilter()
     words_    = SplitWords(text);
     expanded_ = unfiltered_;
 
-    std::wstring group;
+    std::wstring section;
     for (size_t i = 0; i < Cards().size(); ++i) {
         const Card& card = Cards()[i];
-        if (card.group) {
-            group = card.group;
+        if (card.section) {
+            section = card.section->title;
         }
         // A line end is in no word, so that none matches across two texts.
-        std::wstring texts = group + L'\n' + card.title + L'\n' + card.description;
+        std::wstring texts = section + L'\n' + card.title + L'\n' + Description(static_cast<int>(i));
         visible_[i] = ContainsAll(texts, words_);
         if (!visible_[i] && (card.kind == Kind::Choice || card.kind == Kind::Toggles)) {
             for (const UINT command : card.commands) {
@@ -538,12 +566,14 @@ void SettingsPage::Layout()
 {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    const int width = std::clamp<int>(client.right - 2 * Scale(kMargin), 0, Scale(kMaxWidth));
-    const int left  = std::max<int>(Scale(kMargin), (client.right - width) / 2);
+    const int back  = (Scale(kHeaderHeight) - Scale(kBackSize)) / 2;
+    const bool list = client.right >= Scale(kListMinWidth);
+    const int start = list ? back + Scale(kListWidth) : 0; // of the part with the cards
+    const int width = std::clamp<int>(client.right - start - 2 * Scale(kMargin), 0, Scale(kMaxWidth));
+    const int left  = start + std::max<int>(Scale(kMargin), (client.right - start - width) / 2);
 
     headings_.clear();
     hits_.clear();
-    const int back = (Scale(kHeaderHeight) - Scale(kBackSize)) / 2;
     hits_.push_back({Part::Back, -1, -1, {back, back, back + Scale(kBackSize), back + Scale(kBackSize)}});
 
     const int filterLeft = std::max(back + Scale(kBackSize) + Scale(kSpacing) + Scale(kTitleWidth),
@@ -551,19 +581,34 @@ void SettingsPage::Layout()
     MoveWindow(filter_, filterLeft, (Scale(kHeaderHeight) - Scale(kFilterHeight)) / 2,
                std::max(0, left + width - filterLeft), Scale(kFilterHeight), TRUE);
 
+    const Section* section = nullptr; // whose heading is still to come
+    if (list) { // before the cards, in the order of the keyboard
+        int top = Scale(kHeaderHeight);
+        int count = 0;
+        for (size_t i = 0; i < Cards().size(); ++i) {
+            section = Cards()[i].section ? Cards()[i].section : section;
+            if (visible_[i] && section) {
+                hits_.push_back({Part::Section, -1, count++, {back, top, back + Scale(kListWidth), top + Scale(kListItem)}});
+                top += Scale(kListItem);
+                section = nullptr;
+            }
+        }
+        section = nullptr;
+    }
+
     int y = 0;
-    const wchar_t* group = nullptr; // whose heading is still to come
     for (int i = 0; i < static_cast<int>(Cards().size()); ++i) {
         const Card& card = CardAt(i);
-        if (card.group) {
-            group = card.group;
+        if (card.section) {
+            section = card.section;
         }
         if (!visible_[static_cast<size_t>(i)]) {
             continue;
         }
-        if (group) {
-            headings_.push_back({std::exchange(group, nullptr), {left, y, left + width, y + Scale(kGroupHeight)}});
+        if (section) {
+            headings_.push_back({section->title, section->glyph, {left, y, left + width, y + Scale(kGroupHeight)}});
             y += Scale(kGroupHeight);
+            section = nullptr;
         }
         hits_.push_back({Part::Card, i, -1, {left, y, left + width, y + Scale(kCardHeight)}});
         y += Scale(kCardHeight);
@@ -591,7 +636,7 @@ RECT SettingsPage::ScrollArea() const
 RECT SettingsPage::HitRect(int hit) const
 {
     RECT rect = hits_[static_cast<size_t>(hit)].rect;
-    if (hits_[static_cast<size_t>(hit)].part != Part::Back) {
+    if (Scrolls(hits_[static_cast<size_t>(hit)])) {
         OffsetRect(&rect, 0, ScrollArea().top - scroll_);
     }
     return rect;
@@ -604,11 +649,18 @@ int SettingsPage::HitAt(POINT point) const
     for (int i = 0; i < static_cast<int>(hits_.size()); ++i) {
         const Hit& hit  = hits_[static_cast<size_t>(i)];
         const RECT rect = HitRect(i);
-        if (PtInRect(&rect, point) && (hit.part == Part::Back || PtInRect(&area, point))) {
+        if (PtInRect(&rect, point) && (!Scrolls(hit) || PtInRect(&area, point))) {
             return Enabled(hit) ? i : -1;
         }
     }
     return -1;
+}
+
+/// Of those that the filter leaves, or -1.
+int SettingsPage::FirstCard() const
+{
+    const auto first = std::ranges::find(visible_, true);
+    return first == visible_.end() ? -1 : static_cast<int>(first - visible_.begin());
 }
 
 int SettingsPage::Find(Part part, int card, int option) const
@@ -621,7 +673,7 @@ int SettingsPage::Find(Part part, int card, int option) const
 
 bool SettingsPage::Enabled(const Hit& hit) const
 {
-    if (hit.part == Part::Back) {
+    if (!Scrolls(hit)) {
         return true;
     }
     const std::vector<UINT>& commands = CardAt(hit.card).commands;
@@ -638,12 +690,25 @@ int SettingsPage::MaxScroll() const
 void SettingsPage::SetScroll(int scroll)
 {
     scroll_ = std::clamp(scroll, 0, MaxScroll());
+    // The section at the top. Near the end, where the last ones do not reach the top, the line that counts moves down to
+    // the bottom, so that each of them gets its turn.
+    const RECT area  = ScrollArea();
+    const int height = area.bottom - area.top;
+    const int range  = MaxScroll();
+    const int span   = std::min(height, range);
+    const int down   = span > 0 ? MulDiv(height, std::max(0, scroll_ - (range - span)), span) : 0;
+    section_ = 0;
+    for (int i = 1; i < static_cast<int>(headings_.size()); ++i) {
+        if (headings_[static_cast<size_t>(i)].rect.top <= scroll_ + down + Scale(kGroupHeight)) {
+            section_ = i;
+        }
+    }
     Invalidate();
 }
 
 void SettingsPage::ScrollIntoView(int hit)
 {
-    if (hit <= 0) { // nothing or the back button
+    if (hit < 0 || !Scrolls(hits_[static_cast<size_t>(hit)])) {
         return;
     }
     const RECT area  = ScrollArea();
@@ -692,6 +757,11 @@ void SettingsPage::Activate(int index)
     const Hit hit = hits_[static_cast<size_t>(index)];
     if (hit.part == Part::Back) {
         DestroyWindow(hwnd_);
+        return;
+    }
+    if (hit.part == Part::Section) {
+        SetScroll(headings_[static_cast<size_t>(hit.option)].rect.top);
+        section_ = hit.option; // also if the page ends before it reaches the top
         return;
     }
     const Card& card = CardAt(hit.card);
@@ -787,6 +857,12 @@ void SettingsPage::Paint(HDC dc)
     DrawLine(dc, L"Settings", {back.right + Scale(kSpacing), 0, client.right - Scale(kMargin), area.top}, titleFont_,
              colors.faceText, DT_VCENTER);
 
+    for (int i = 0; i < static_cast<int>(hits_.size()); ++i) {
+        if (hits_[static_cast<size_t>(i)].part == Part::Section) {
+            PaintSection(dc, i);
+        }
+    }
+
     const int state = SaveDC(dc);
     IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
     for (const Heading& heading : headings_) {
@@ -813,6 +889,31 @@ void SettingsPage::Paint(HDC dc)
                     colors.grayText);
     }
     RestoreDC(dc, state);
+}
+
+/// An entry of the list on the left. The one that the page shows has a bar, as in the settings of Windows.
+void SettingsPage::PaintSection(HDC dc, int index)
+{
+    const Palette& colors  = Theme::Colors();
+    const int section      = hits_[static_cast<size_t>(index)].option;
+    const Heading& heading = headings_[static_cast<size_t>(section)];
+    RECT rect = HitRect(index);
+    InflateRect(&rect, 0, -Scale(2));
+    if (index == focus_) {
+        FillRounded(dc, rect, Scale(kRadius), colors.faceText);
+        InflateRect(&rect, -1, -1);
+    }
+    if (const bool shown = section == section_; shown || index == hot_ || index == pressed_ || index == focus_) {
+        FillRounded(dc, rect, Scale(kRadius), index == pressed_ ? colors.facePressed : colors.faceHot);
+        if (shown) {
+            const int middle = (rect.top + rect.bottom) / 2;
+            FillRounded(dc, {rect.left, middle - Scale(8), rect.left + Scale(3), middle + Scale(8)}, Scale(2), colors.accent);
+        }
+    }
+    DrawLine(dc, {heading.glyph}, {rect.left, rect.top, rect.left + Scale(kListItem), rect.bottom}, iconFont_, colors.faceText,
+             DT_CENTER | DT_VCENTER);
+    DrawMarked(dc, heading.text, {rect.left + Scale(kListItem) + Scale(4), rect.top, rect.right - Scale(4), rect.bottom}, font_,
+               colors.faceText, DT_VCENTER);
 }
 
 void SettingsPage::PaintCard(HDC dc, int index)
@@ -882,7 +983,7 @@ void SettingsPage::PaintCard(HDC dc, int index)
     }
     const int split = middle + Scale(2);
     DrawMarked(dc, card.title, {left, top.top, right, split}, font_, text, DT_BOTTOM);
-    DrawMarked(dc, card.description, {left, split, right, top.bottom}, smallFont_, colors.grayText, DT_TOP);
+    DrawMarked(dc, Description(index), {left, split, right, top.bottom}, smallFont_, colors.grayText, DT_TOP);
 }
 
 /// A radio button or a switch, below a line.
