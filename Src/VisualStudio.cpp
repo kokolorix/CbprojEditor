@@ -106,23 +106,36 @@ fs::path BaseOfSettings(const json::Value& root, const fs::path& file, const fs:
         return entry.second.empty() || entry.second.find(L"$(") != std::wstring::npos;
     });
     const auto missingIn = [&named](const fs::path& base) {
-        return std::ranges::find_if(named, [&base](const auto& entry) {
+        std::vector<std::pair<std::wstring, std::wstring>> missing;
+        std::ranges::copy_if(named, std::back_inserter(missing), [&base](const auto& entry) {
             std::error_code error;
             return !fs::exists(base / entry.second, error);
         });
+        return missing;
     };
     std::vector<fs::path> bases{folder};
     while (bases.back() != file.parent_path()) {
         bases.push_back(bases.back().parent_path());
     }
+    // If none has all, the message is about the one that lacks the fewest, and of several the nearest to the group.
+    fs::path nearest;
+    std::vector<std::pair<std::wstring, std::wstring>> missing;
     for (auto base = bases.rbegin(); base != bases.rend(); ++base) {
-        if (missingIn(*base) == named.end()) {
+        auto lacking = missingIn(*base);
+        if (lacking.empty()) {
             return *base;
         }
+        if (nearest.empty() || lacking.size() <= missing.size()) {
+            nearest = *base;
+            missing = std::move(lacking);
+        }
     }
-    const auto& [entry, path] = *missingIn(file.parent_path());
-    throw xml::Error(std::format(L"{}\nThe entry {} names a file that does not exist: {}", file.wstring(), entry,
-                                 (file.parent_path() / path).lexically_normal().wstring()));
+    std::wstring message = file.wstring();
+    for (const auto& [entry, path] : missing) {
+        message += std::format(L"\nThe entry {} names a file that does not exist: {}", entry,
+                               (nearest / path).lexically_normal().wstring());
+    }
+    throw xml::Error(message);
 }
 
 /// The settings from the folder or the nearest one above it that has some.

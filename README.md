@@ -1077,6 +1077,7 @@ What is special about a source tree stands in the file `CbprojEditor.VisualStudi
 to the group or in a folder above it. Its paths begin at its folder.
 If the files they name are not there, they begin at the folder below it that leads to the group and has all of
 them, so that one settings file can serve several source trees next to each other.
+If no folder has all of them, the message names the files that are missing in the one that lacks the fewest.
 `{name}` stands for the
 name of the project, and each entry is optional:
 
