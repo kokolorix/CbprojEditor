@@ -1721,7 +1721,16 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_FILE_SETTINGS:
         FillRecentMenu();
-        settingsPage_.Show(hwnd_);
+        settingsPage_.Show(hwnd_, [this](UINT command) { return DescribeSetting(command); });
+        break;
+    case IDM_SETTINGS_BACKUP:
+        BackUpSettings();
+        break;
+    case IDM_SETTINGS_COMPARE:
+        CompareSettings();
+        break;
+    case IDM_SETTINGS_BACKUP_FOLDER:
+        ChooseBackupFolder();
         break;
     case IDM_LEVEL_ACTIVATE:
         ActivateSelectedLevel();

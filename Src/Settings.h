@@ -110,6 +110,8 @@ struct ReferenceOptions {
 ///     Url=https://claude.ai/new
 ///     [Environment]
 ///     BDSLIB=C:\Program Files (x86)\Embarcadero\Studio\37.0\lib
+///     [Backup]
+///     Folder=P:\Sachen\Settings\CbprojEditor
 ///     [Claude]
 ///     Model=claude-opus-5-6
 ///     Url=https://api.anthropic.com
@@ -143,6 +145,7 @@ struct ReferenceOptions {
 /// CbprojEditor.starts has the start parameters that the projects had, see StartHistory.h.
 /// The API key for Claude is not in the file, see ClaudeKey.h. Url is only read; it is for a gateway that is in front of the API.
 /// That in the section Chat is the page of the chat, see ChatView, and only read as well.
+/// Folder in the section Backup is there only if it is not the default, see SettingsBackup.h.
 /// BDSLIB is only read, never written; without it the folder is looked up, see BdsLibFolder().
 ///
 /// Each function reads or writes only its own keys, so the rest of the file stays as it is, also
@@ -301,6 +304,10 @@ size_t LoadClaudeModel();
 void SaveClaudeModel(size_t model);
 /// Of the API, without a slash at the end.
 std::wstring LoadClaudeUrl();
+
+/// Where the backups of the settings of all computers are, see SettingsBackup.h.
+std::filesystem::path LoadBackupFolder();
+void SaveBackupFolder(const std::filesystem::path& folder);
 
 /// The folder with the libraries of C++Builder, if it is set.
 std::filesystem::path LoadBdsLib();

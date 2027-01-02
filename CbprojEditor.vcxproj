@@ -181,6 +181,7 @@
     <ClCompile Include="Src\ChangesView.cpp" />
     <ClCompile Include="Src\ChatText.cpp" />
     <ClCompile Include="Src\ChatView.cpp" />
+    <ClCompile Include="Src\MainWindowBackup.cpp" />
     <ClCompile Include="Src\MainWindowChat.cpp" />
     <ClCompile Include="Src\Subversion.cpp" />
     <ClCompile Include="Src\VersionControl.cpp" />
@@ -240,6 +241,7 @@
     <ClCompile Include="Src\SearchesView.cpp" />
     <ClCompile Include="Src\ReferencesView.cpp" />
     <ClCompile Include="Src\Settings.cpp" />
+    <ClCompile Include="Src\SettingsBackup.cpp" />
     <ClCompile Include="Src\SettingsPage.cpp" />
     <ClCompile Include="Src\ShellMenu.cpp" />
     <ClCompile Include="Src\Theme.cpp" />
@@ -397,6 +399,7 @@
     <ClInclude Include="Src\SearchesView.h" />
     <ClInclude Include="Src\ReferencesView.h" />
     <ClInclude Include="Src\Settings.h" />
+    <ClInclude Include="Src\SettingsBackup.h" />
     <ClInclude Include="Src\SettingsPage.h" />
     <ClInclude Include="Src\ShellMenu.h" />
     <ClInclude Include="Src\Updater.h" />

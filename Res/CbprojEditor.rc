@@ -21,6 +21,12 @@ BEGIN
         MENUITEM "&Close",           IDM_FILE_CLOSE
         MENUITEM SEPARATOR
         MENUITEM "Se&ttings...\tCtrl+,", IDM_FILE_SETTINGS
+        POPUP "&Backup of the Settings"
+        BEGIN
+            MENUITEM "&Back Up Now",                 IDM_SETTINGS_BACKUP
+            MENUITEM "&Compare in Beyond Compare",   IDM_SETTINGS_COMPARE
+            MENUITEM "Choose &Folder...",            IDM_SETTINGS_BACKUP_FOLDER
+        END
         MENUITEM SEPARATOR
         MENUITEM "E&xit",            IDM_FILE_EXIT
     END
